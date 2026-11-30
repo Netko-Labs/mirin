@@ -25,6 +25,12 @@ test("a null where a value goes is left out", () => {
   ).toBe('{"type":"image","props":{"src":"a.png"}}');
 });
 
+test("an entry of a list that cannot be read is taken out, not written as null", () => {
+  // A replacer that returns undefined for an array's entry gets `null` there.
+  const node = { props: { gridColumns: [16, Number.NaN, "1fr", null, [1 / 0, 2]] } };
+  expect(wireJson(node)).toBe('{"props":{"gridColumns":[16,"1fr",[2]]}}');
+});
+
 test("half of a surrogate pair goes out as the replacement character", () => {
   // A preview cut with `.slice(0, n)` through an emoji.
   const cut = "ok 😀".slice(0, 4);
