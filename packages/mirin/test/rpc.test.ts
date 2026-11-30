@@ -3,7 +3,7 @@ import { rpcEmitters } from "../src/app/lib/rpc-emitters.ts";
 import type { BroadcastEmitters } from "../src/app/types.ts";
 import { type ClientFor, client } from "../src/client.ts";
 import { type Router, rpc } from "../src/rpc.ts";
-import { RpcServer } from "../src/rpc-server.ts";
+import { parseFrame, RpcServer } from "../src/rpc-server.ts";
 
 // The router from Netko-Labs/mirin#21: two controllers composed under their names.
 const windowController = rpc.router({
@@ -137,6 +137,32 @@ describe("the RPC server", () => {
     expect(await call("window.close", null)).toBe("closed");
     expect(await call("install.close", null)).toBe("install closed");
     expect(await call("install.channels.get", "beta")).toBe("channel beta");
+  });
+
+  test("drops frames that are not requests, and keeps serving", async () => {
+    const call = await connect(controller);
+    for (const junk of ["null", "7", "[]", '"request"', "{", '{"kind":"request"}']) {
+      socket?.send(junk);
+    }
+    socket?.send(JSON.stringify({ kind: "request", id: "1", method: "greet" }));
+    socket?.send(JSON.stringify({ kind: "request", id: 1, method: { toString: 1 } }));
+    expect(await call("greet", "you")).toBe("Hello, you!");
+  });
+
+  test("reads a control frame's numbers, and only numbers", () => {
+    expect(parseFrame('{"kind":"control","action":"window.maybeStartDrag","x":4,"y":"9"}')).toEqual(
+      {
+        kind: "control",
+        action: "window.maybeStartDrag",
+        x: 4,
+        y: undefined,
+        verb: undefined,
+        detail: undefined,
+        ht: undefined,
+      },
+    );
+    expect(parseFrame('{"kind":"control","action":7}')).toBeNull();
+    expect(parseFrame('{"kind":"event","method":"x"}')).toBeNull();
   });
 
   test("explains paths that are not procedures", async () => {

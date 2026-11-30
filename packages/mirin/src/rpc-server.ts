@@ -37,7 +37,7 @@ interface ControlFrame {
   ht?: number;
 }
 
-type IncomingFrame = RequestFrame | ControlFrame;
+export type IncomingFrame = RequestFrame | ControlFrame;
 
 /** Handles an internal control action for the webview that sent it. */
 export type ControlHandler = (frame: ControlFrame, webview: number) => void;
@@ -74,7 +74,11 @@ export class RpcServer {
           sockets.add(ws);
         },
         message(ws, message) {
-          onMessage(ws, message);
+          // A frame is the webview's to send: nothing in one may reject into the
+          // Worker, where an unhandled rejection takes the main process down.
+          onMessage(ws, message).catch((error) => {
+            console.error("[mirin] rpc frame failed:", error);
+          });
         },
         close(ws) {
           sockets.delete(ws);
@@ -142,19 +146,14 @@ export class RpcServer {
   }
 
   async #onMessage(ws: ServerWebSocket<SocketData>, raw: string | Buffer): Promise<void> {
-    let frame: IncomingFrame;
-    try {
-      frame = JSON.parse(typeof raw === "string" ? raw : raw.toString());
-    } catch {
-      return;
-    }
+    const frame = parseFrame(typeof raw === "string" ? raw : raw.toString());
+    if (!frame) return;
     // Internal control side channel (window drag, …) from the preload bootstrap.
     if (frame.kind === "control") {
       traceControl(frame, ws.data.webview);
       this.#control?.(frame, ws.data.webview);
       return;
     }
-    if (frame.kind !== "request") return;
 
     const reply = (ok: boolean, body: { result?: unknown; error?: string }) =>
       ws.send(JSON.stringify({ kind: "response", id: frame.id, ok, ...body }));
@@ -182,6 +181,41 @@ export class RpcServer {
       reply(false, { error });
     }
   }
+}
+
+/** A finite number, or nothing: control fields reach native i32 arguments. */
+function finite(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** Read one frame off the socket. The renderer is untrusted, so anything that is
+ *  not a well-formed request or control frame is dropped rather than cast. */
+export function parseFrame(raw: string): IncomingFrame | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const frame = value as Record<string, unknown>;
+  if (frame.kind === "request") {
+    if (typeof frame.id !== "number" || typeof frame.method !== "string") return null;
+    return { kind: "request", id: frame.id, method: frame.method, input: frame.input };
+  }
+  if (frame.kind === "control") {
+    if (typeof frame.action !== "string") return null;
+    return {
+      kind: "control",
+      action: frame.action,
+      x: finite(frame.x),
+      y: finite(frame.y),
+      verb: typeof frame.verb === "string" ? frame.verb : undefined,
+      detail: finite(frame.detail),
+      ht: finite(frame.ht),
+    };
+  }
+  return null;
 }
 
 /** Round to a tenth of a millisecond — enough to spot a slow handler. */
