@@ -105,7 +105,7 @@ wrap_task! {
             match self.command {
                 WindowCommand::Close => {
                     if let Some(handler) = MirinHandler::instance() {
-                        MirinHandler::close_all_browsers(&handler, false);
+                        MirinHandler::close_browser_for_window(&handler, _id);
                     }
                 }
                 WindowCommand::LoadUrl => {

@@ -193,13 +193,17 @@ fn percent_decode(input: &str) -> String {
     let mut index = 0;
     while index < bytes.len() {
         let byte = bytes[index];
-        if byte == b'%' && index + 2 < bytes.len() {
-            let hex = &input[index + 1..index + 3];
-            if let Ok(value) = u8::from_str_radix(hex, 16) {
-                out.push(value);
-                index += 3;
-                continue;
-            }
+        // Read the two digits as bytes: a `str` slice here would panic on a
+        // `%` followed by a multibyte character.
+        let escape = bytes
+            .get(index + 1..index + 3)
+            .filter(|_| byte == b'%')
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(value) = escape {
+            out.push(value);
+            index += 3;
+            continue;
         }
         out.push(byte);
         index += 1;
@@ -283,6 +287,13 @@ fn kdialog_message(title: &str, text: &str, buttons: &[String]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_an_escape_at_the_end_and_keeps_a_broken_one() {
+        assert_eq!(percent_decode("/tmp/a%20"), "/tmp/a ");
+        assert_eq!(percent_decode("/tmp/%a\u{e9}"), "/tmp/%a\u{e9}");
+        assert_eq!(percent_decode("/tmp/100%"), "/tmp/100%");
+    }
 
     #[test]
     fn decodes_file_uris() {

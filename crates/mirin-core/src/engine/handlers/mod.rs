@@ -162,7 +162,8 @@ impl MirinHandler {
         }
     }
 
-    /// Close every live browser. Snapshot the browser list under a short lock,
+    /// Close every live browser, which ends the message loop once the last one
+    /// is gone (`on_before_close`). Snapshot the browser list under a short lock,
     /// release, then close, because `close_browser` can re-enter this handler.
     pub fn close_all_browsers(this: &Arc<Mutex<Self>>, force_close: bool) {
         if currently_on(ThreadId::UI) == 0 {
@@ -173,6 +174,13 @@ impl MirinHandler {
             let handler = this.lock().expect("failed to lock MirinHandler");
             handler.browser_list.clone()
         };
+        if browsers.is_empty() {
+            // Nothing to close means no `on_before_close` will ever end the
+            // loop: a quit before the first browser exists, or after its
+            // creation failed, has to end it here.
+            quit_message_loop();
+            return;
+        }
         for browser in browsers {
             if let Some(host) = browser.host() {
                 host.close_browser(force_close.into());
@@ -208,7 +216,8 @@ impl MirinHandler {
             .cloned()
     }
 
-    #[cfg(target_os = "windows")]
+    /// Close the one browser a mirin window hosts. The browser is cloned out
+    /// from under the lock first, because `close_browser` re-enters this handler.
     pub fn close_browser_for_window(this: &Arc<Mutex<Self>>, window_id: u32) {
         if let Some(browser) = Self::browser_for_window(this, window_id) {
             if let Some(host) = browser.host() {

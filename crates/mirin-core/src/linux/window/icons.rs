@@ -21,15 +21,20 @@ fn net_wm_icon_data() -> Option<Vec<c_long>> {
         return None;
     }
     let file = std::fs::File::open(&path).ok()?;
-    let mut reader = png::Decoder::new(file).read_info().ok()?;
+    decode_icon(file)
+}
+
+/// A PNG as `_NET_WM_ICON` data: width, height, then one ARGB word per pixel.
+fn decode_icon(png: impl std::io::Read) -> Option<Vec<c_long>> {
+    let mut decoder = png::Decoder::new(png);
+    // One byte per sample, palettes and low bit depths expanded: the loop below
+    // reads whole bytes, and a 1/2/4-bit row is shorter than `w * spp`.
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0u8; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
     let (w, h) = (info.width as usize, info.height as usize);
-    let bps = if info.bit_depth == png::BitDepth::Sixteen {
-        2
-    } else {
-        1
-    };
+    let bps = 1;
     let spp = match info.color_type {
         png::ColorType::Grayscale => 1,
         png::ColorType::GrayscaleAlpha => 2,
@@ -37,7 +42,10 @@ fn net_wm_icon_data() -> Option<Vec<c_long>> {
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => return None,
     };
-    let stride = w * spp * bps;
+    let stride = info.line_size;
+    if buf.len() < stride.checked_mul(h)? || stride < w * spp * bps {
+        return None;
+    }
     let mut data: Vec<c_long> = Vec::with_capacity(2 + w * h);
     data.push(w as c_long);
     data.push(h as c_long);
@@ -144,5 +152,51 @@ wrap_task! {
         fn execute(&self) {
             write_window_props(self.xid);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encoded(color: png::ColorType, depth: png::BitDepth, rows: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 9, 2);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        let mut writer = encoder.write_header().expect("header");
+        writer.write_image_data(rows).expect("rows");
+        drop(writer);
+        out
+    }
+
+    #[test]
+    fn decodes_a_one_bit_icon_without_reading_past_its_rows() {
+        // 9 pixels a row at one bit each: two bytes a row, not nine.
+        let png = encoded(
+            png::ColorType::Grayscale,
+            png::BitDepth::One,
+            &[0xFF, 0x80, 0x00, 0x00],
+        );
+        let data = decode_icon(png.as_slice()).expect("icon");
+        assert_eq!(data.len(), 2 + 9 * 2);
+        assert_eq!((data[0], data[1]), (9, 2));
+        assert_eq!(data[2] as u32, 0xFFFF_FFFF);
+        assert_eq!(data[2 + 9] as u32, 0xFF00_0000);
+    }
+
+    #[test]
+    fn decodes_sixteen_bit_colour_as_eight() {
+        let rows: Vec<u8> = (0..9 * 2)
+            .flat_map(|_| [0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC])
+            .collect();
+        let png = encoded(png::ColorType::Rgb, png::BitDepth::Sixteen, &rows);
+        let data = decode_icon(png.as_slice()).expect("icon");
+        assert_eq!(data[2] as u32, 0xFF12_569A);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_png_is_no_icon() {
+        assert_eq!(decode_icon(&b"not a png"[..]), None);
     }
 }
