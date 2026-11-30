@@ -27,6 +27,7 @@ import { compileWorkers, normalizeResources, normalizeSidecars } from "./extras.
 import { resolveIconFallback, resolveIconSource } from "./icons/sources.ts";
 import { makeWindowsIcon } from "./icons/windows/index.ts";
 import { buildLinuxPackages, resolveLinuxFormats } from "./package/linux/index.ts";
+import { releaseVersion, safeAppId, safeAppName, safeChannel } from "./shared/identity.ts";
 import { sweepBuildTemps } from "./temps.ts";
 
 const IS_WINDOWS = process.platform === "win32";
@@ -184,13 +185,18 @@ export async function build(
   sweepBuildTemps(projectDir);
 
   const config = (await import(join(projectDir, "mirin.config.ts"))).default;
-  const appName: string = config.name ?? "Mirin App";
-  const bundleId: string = config.id ?? "dev.mirin.app";
+  const appName = safeAppName(config.name ?? "Mirin App");
+  const bundleId = safeAppId(config.id ?? "dev.mirin.app");
   const mainEntry = join(projectDir, config.main ?? "main/main.ts");
-  const version = opts.version ?? appVersion(projectDir);
   // A release pipeline builds several channels from one config: the env wins.
-  const channel: string = process.env.MIRIN_RELEASE_CHANNEL || config.release?.channel || "stable";
+  const channel = safeChannel(
+    process.env.MIRIN_RELEASE_CHANNEL || config.release?.channel || "stable",
+  );
   const baseUrl: string | undefined = process.env.MIRIN_RELEASE_BASE_URL || config.release?.baseUrl;
+  // With a release feed the version goes into version.json and the update
+  // manifest, and the updater reads both as semver or not at all.
+  const rawVersion = opts.version ?? appVersion(projectDir);
+  const version = baseUrl ? releaseVersion(rawVersion) : rawVersion;
   const releaseNotes: string | undefined = config.release?.notes;
   const dmg: boolean | import("mirinjs").DmgConfig = config.dmg ?? true;
   const nsis: boolean | import("mirinjs").NsisConfig = config.nsis ?? true;
