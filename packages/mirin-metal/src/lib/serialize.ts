@@ -27,6 +27,7 @@ import type {
 } from "./instances.ts";
 import { ownText } from "./instances.ts";
 import { type AccessNodeProps, accessOf, viewHeadJson } from "./view-props.ts";
+import { wireJson } from "./wire.ts";
 
 interface TextNodeProps {
   /** Only to address the node in a patch; sent to a patching host only. */
@@ -199,7 +200,8 @@ export function headJson(
   if (node.kind === "view") {
     return viewHeadJson(node.key, node.props, options.root, options.scrolls);
   }
-  return JSON.stringify(head(node, parent, options));
+  // Never undefined: a head is an object.
+  return wireJson(head(node, parent, options)) ?? "{}";
 }
 
 function head(

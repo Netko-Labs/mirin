@@ -11,7 +11,6 @@
 
 import type { Locale } from "date-fns";
 import { format } from "date-fns/format";
-import { isAfter } from "date-fns/isAfter";
 import { isBefore } from "date-fns/isBefore";
 import { isSameDay } from "date-fns/isSameDay";
 import { startOfDay } from "date-fns/startOfDay";
@@ -395,8 +394,9 @@ export function DayPickerWith(props: DayPickerProps, system: CalendarSystem) {
     const disabled =
       matches(day.date, props.disabled) ||
       (startMonth !== undefined && isBefore(day.date, system.startOfMonth(startMonth))) ||
+      // From the first of the month after, that day included.
       (endMonth !== undefined &&
-        isAfter(day.date, system.addMonths(system.startOfMonth(endMonth), 1)));
+        !isBefore(day.date, system.addMonths(system.startOfMonth(endMonth), 1)));
     const hidden = matches(day.date, props.hidden) || (outside && !props.showOutsideDays);
     const custom = Object.fromEntries(
       Object.entries(props.modifiers ?? {}).map(([name, matcher]) => [

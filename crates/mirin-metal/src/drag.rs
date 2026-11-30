@@ -19,6 +19,15 @@ use crate::window::RootView;
 const THRESHOLD: f32 = 6.0;
 const ICON_SIZE: u32 = 48;
 
+/// The largest icon a drag takes: the platform multiplies the size by the
+/// display's scale before it bounds it, and a driver's `3e9` overflows there.
+const MAX_ICON_SIZE: u32 = 512;
+
+/// The drag icon's size, in logical pixels: the driver's, within bounds.
+fn icon_size(asked: Option<u32>) -> u32 {
+    asked.unwrap_or(ICON_SIZE).clamp(1, MAX_ICON_SIZE)
+}
+
 impl RootView {
     /// A left press on `id`, a view with `dragFiles`.
     pub(crate) fn press_draggable(&mut self, id: &str, at: Point<Pixels>) {
@@ -53,7 +62,7 @@ impl RootView {
             return;
         }
         let icon = files.icon.as_deref().map(Path::new);
-        if !window.start_file_drag(&paths, icon, files.icon_size.unwrap_or(ICON_SIZE)) {
+        if !window.start_file_drag(&paths, icon, icon_size(files.icon_size)) {
             eprintln!("[mirin-metal] dragFiles: this platform can't start a drag");
         }
     }

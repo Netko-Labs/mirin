@@ -313,7 +313,9 @@ patches change it in place, in order (section "Patches").
   (Shift+↑ ↓ select to its start or end). Backspace and Delete remove the
   selection, Ctrl+Backspace/Delete a word. Ctrl/Cmd+A selects all,
   Ctrl/Cmd+C copies the selection and Ctrl/Cmd+X cuts it to the system
-  clipboard (never from a `secure` field), and Ctrl/Cmd+V pastes over it;
+  clipboard (never from a `secure` field), and Ctrl/Cmd+V pastes over it
+  (line ends of any kind become `\n`, or a space in a one-line field, which
+  takes a tab as a space too; other control characters are dropped);
   typing and a composition replace it too. A compositor that maps Mac keys
   (Dashi turns ❖← into Home, ❖↑ into Ctrl+Home, ⌥← into Ctrl+←) gets the
   Mac's moves from these. The selection is drawn behind the text in
@@ -831,6 +833,20 @@ node stress bench a card's highlight is ~0.2 KB instead of 1.3 MB (5b).
   its whole trees as before. An old host given a patch line would refuse it
   (a line it can't parse), never draw it wrong; the announcement keeps a new
   driver from sending one.
+- **Values the host cannot read.** The host parses a line strictly and drops
+  one it cannot read, whole, without a word to the driver, so the driver
+  never writes one (`lib/wire.ts`): a number that is not finite (`NaN`,
+  `Infinity`) and a `null` are left out, so the field is at its default (a
+  list holding one is left out whole: its entries are read by position), and
+  half of a surrogate pair in a string goes out as U+FFFD. (JSON would write
+  `null` for the first two and a `\ud83d` escape for the third; the host
+  takes neither.) The host still does not answer a line it rejects with
+  `resync`: a third-party driver that sends one is out of step until a later
+  patch fails to apply.
+- **Suspense.** A boundary shows its fallback and then what it waited for.
+  Content hidden while it stays mounted (a boundary that suspends again, a
+  hidden `<Activity>`) stays drawn: the protocol has no hidden node yet, and
+  the driver says so once on the console.
 - **Ids.** Every node has an id: views and inputs their `id`, and a
   patching driver also gives `text`, `svg` and `image` nodes an `id` prop
   (only patches address them by it; they take no events). `@mirinjs/metal`

@@ -250,6 +250,18 @@ fn paste_keeps_a_line_on_one_line() {
 }
 
 #[test]
+fn paste_takes_any_line_end_as_one_and_drops_control_characters() {
+    let mut field = Field::new("");
+    let mut board = Board(Some("a\r\nb\rc\td\0\u{1b}e".to_owned()));
+    press_in(&mut field, &ctrl("v"), false, &mut board, None);
+    assert_eq!(field.buffer, "a b c de");
+
+    let mut field = Field::new("");
+    press_in(&mut field, &ctrl("v"), true, &mut board, None);
+    assert_eq!(field.buffer, "a\nb\nc\tde");
+}
+
+#[test]
 fn a_composition_shows_underlined_at_the_caret_and_is_not_the_text() {
     let mut field = Field::new("ab");
     field.cursor = 1;

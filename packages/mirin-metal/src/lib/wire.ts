@@ -1,0 +1,42 @@
+/**
+ * Values as the host can read them.
+ *
+ * The host parses each line strictly, and a line it cannot parse is dropped
+ * whole: one `NaN` in a style would lose every other change of that commit.
+ * Three things `JSON.stringify` writes are not values to the host: `null` for
+ * `NaN` and the infinities, `null` itself where a number is expected, and a
+ * lone surrogate's `\ud83d` escape, which is not a Rust string. They are left
+ * out (a field the host then takes at its default; a list holding one is left
+ * out whole, since its entries are read by position) or replaced (U+FFFD).
+ */
+
+/** `JSON.stringify(value)`, without what the host cannot read. */
+export function wireJson(value: unknown): string | undefined {
+  const text = JSON.stringify(value);
+  // The common line has neither; only one that might is written again, slowly.
+  if (text === undefined || !(text.includes("null") || text.includes("\\ud"))) return text;
+  return JSON.stringify(value, wireSafe);
+}
+
+/** One number, as its JSON; undefined for one the host cannot read. */
+export function wireNumber(value: number): string | undefined {
+  return Number.isFinite(value) ? String(value) : undefined;
+}
+
+function wireSafe(_key: string, value: unknown): unknown {
+  // A list is read by position (a grid's tracks, a text's runs), so one with an
+  // entry the host cannot read is left out whole: JSON would write `null` in
+  // the entry's place, and taking the entry out would move the rest up a slot.
+  if (Array.isArray(value)) return value.every(readable) ? value : undefined;
+  if (value === null) return undefined;
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string") return value.isWellFormed() ? value : value.toWellFormed();
+  return value;
+}
+
+/** Whether a list's entry is one the host can read, a list within it too. */
+function readable(entry: unknown): boolean {
+  if (entry === null || entry === undefined) return false;
+  if (Array.isArray(entry)) return entry.every(readable);
+  return typeof entry !== "number" || Number.isFinite(entry);
+}

@@ -253,6 +253,8 @@ function Input({
     onKeyDown: (event: SyntheticEvent) => {
       (onKeyDown as ((e: SyntheticEvent) => void) | undefined)?.(event);
       if (event.defaultPrevented || event.key !== "Enter") return;
+      // As cmdk does: Enter picks the item, and is not also the form's submit.
+      event.preventDefault();
       const id = command.selectedId();
       if (id) command.select(id);
     },

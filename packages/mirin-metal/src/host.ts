@@ -493,11 +493,19 @@ export function spawnNativeHost(
   let protocol: NativeEvent | null = null;
   const toplevelListeners: Array<(event: ToplevelEvent) => void> = [];
   const closeListeners: Array<() => void> = [];
-  void child.exited.then(() => {
-    for (const listener of closeListeners) {
-      listener();
+  // A listener is the app's code, called from a reader nothing awaits: a throw
+  // would be an unhandled rejection, which ends the driver and leaves the host
+  // with a window nobody answers.
+  const tell = <T>(all: Array<(value: T) => void>, value: T): void => {
+    for (const listener of all) {
+      try {
+        listener(value);
+      } catch (error) {
+        console.error("[mirin-metal] a transport listener threw:", error);
+      }
     }
-  });
+  };
+  void child.exited.then(() => tell(closeListeners, undefined));
 
   void (async () => {
     const decoder = new TextDecoder();
@@ -516,15 +524,13 @@ export function spawnNativeHost(
         if (!record) continue;
         const toplevel = parseToplevelEvent(record);
         if (toplevel) {
-          for (const listener of toplevelListeners) listener(toplevel);
+          tell(toplevelListeners, toplevel);
           continue;
         }
         const event = nativeEventFromRecord(record);
         if (event) {
           if (event.type === "protocol") protocol = event;
-          for (const listener of listeners) {
-            listener(event);
-          }
+          tell(listeners, event);
         }
       }
     }

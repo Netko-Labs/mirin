@@ -21,7 +21,14 @@ export function useControllableState<T>({
       const resolved =
         typeof next === "function" ? (next as (previous: T) => T)(latest.current) : next;
       if (Object.is(resolved, latest.current)) return;
-      if (!controlled) setOwn(resolved);
+      if (!controlled) {
+        // Two sets before a render (a hover in and out read from one chunk of
+        // the host's events): the second must compare against the first, not
+        // against what was last rendered, or it is dropped as no change.
+        // Controlled state is the owner's to keep, so it waits for the render.
+        latest.current = resolved;
+        setOwn(resolved);
+      }
       onChange?.(resolved);
     },
     [controlled, onChange],

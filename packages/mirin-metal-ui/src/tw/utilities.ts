@@ -666,7 +666,10 @@ export function applyUtility(
   m = token.match(/^leading-(.+)$/);
   if (m) {
     const keyword = LEADING[m[1] ?? ""];
+    const multiplier = (m[1] ?? "").match(/^\[(\d+(?:\.\d+)?)\]$/);
     if (keyword !== undefined) acc.leading = keyword;
+    // A bare number is a multiple of the font size (`leading-[1.2]`), as in CSS.
+    else if (multiplier) acc.leading = Number(multiplier[1]);
     else {
       const px = spacing(m[1] ?? "");
       if (px !== undefined) text.lineHeight = px;

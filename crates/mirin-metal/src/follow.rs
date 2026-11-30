@@ -51,7 +51,15 @@ pub(crate) fn follow(scroll: f32, line: Line) -> f32 {
             next = caret - line.shown_left;
         }
     }
-    next.clamp(left - line.shown_left, right - line.shown_right)
+    // Not `clamp`, which panics when its bounds cross or are NaN: a field with
+    // an infinite padding (a driver's `1e39` narrows to it) gives `inf - inf`.
+    let (least, most) = (left - line.shown_left, right - line.shown_right);
+    let next = next.max(least).min(most);
+    if next.is_finite() {
+        next
+    } else {
+        0.0
+    }
 }
 
 /// After a paint: take the shift that keeps the caret (before byte `caret`
@@ -90,6 +98,18 @@ pub(crate) fn follow_after_paint(
 #[cfg(test)]
 mod tests {
     use super::{follow, Line};
+
+    #[test]
+    fn a_line_with_no_finite_place_is_not_shifted() {
+        let line = Line {
+            left: f32::NEG_INFINITY,
+            right: f32::INFINITY,
+            caret: Some(f32::NAN),
+            shown_left: f32::INFINITY,
+            shown_right: f32::NEG_INFINITY,
+        };
+        assert_eq!(follow(0.0, line), 0.0);
+    }
 
     /// A 100 px field showing 0..98, and a 300 px text drawn from `left`.
     fn line(left: f32, caret_from_start: Option<f32>) -> Line {
