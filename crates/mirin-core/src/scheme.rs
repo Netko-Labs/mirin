@@ -183,29 +183,71 @@ fn load_asset(root: &str, url: &str) -> (i32, Vec<u8>, &'static str) {
 
     // SPA fallback: extensionless route -> host's index.html.
     if Path::new(rel).extension().is_none() {
-        if let Some(host) = rel.split('/').next() {
-            let index = base.join(host).join("index.html");
-            if let Ok(bytes) = std::fs::read(&index) {
-                return (200, bytes, "text/html");
-            }
+        let index = rel
+            .split('/')
+            .next()
+            .and_then(|host| safe_join(&base, host))
+            .map(|host| host.join("index.html"));
+        if let Some(bytes) = index.and_then(|index| std::fs::read(index).ok()) {
+            return (200, bytes, "text/html");
         }
     }
 
     (404, b"not found".to_vec(), "text/plain")
 }
 
-/// Join `rel` under `base`, rejecting any traversal outside it.
+/// Join the URL path `rel` under `base`, rejecting any traversal outside it.
+///
+/// The path is split on `/` and each segment percent-decoded on its own, so an
+/// escaped separator can never add a level. A decoded segment must be one plain
+/// file name: `..`, a separator, a NUL, and on Windows a `:` (a drive or stream
+/// name, which `PathBuf::push` would let replace the whole path) are refused.
 fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
     let mut out = base.to_path_buf();
-    for comp in Path::new(rel).components() {
-        match comp {
-            Component::Normal(c) => out.push(c),
-            Component::CurDir => {}
-            // reject .., absolute, prefix, root
+    for raw in rel.split('/') {
+        let segment = percent_decode(raw)?;
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." || segment.contains(['/', '\\', '\0']) {
+            return None;
+        }
+        if cfg!(target_os = "windows") && segment.contains(':') {
+            return None;
+        }
+        let mut components = Path::new(&segment).components();
+        match (components.next(), components.next()) {
+            (Some(Component::Normal(_)), None) => out.push(&segment),
             _ => return None,
         }
     }
     Some(out)
+}
+
+/// Percent-decode one URL path segment. `None` when the result is not UTF-8;
+/// a `%` that does not start an escape is kept as written.
+fn percent_decode(segment: &str) -> Option<String> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escape = bytes
+            .get(index + 1..index + 3)
+            .filter(|_| bytes[index] == b'%')
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escape {
+            Some(value) => {
+                out.push(value);
+                index += 3;
+            }
+            None => {
+                out.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn mime_for(path: &Path) -> &'static str {
@@ -227,5 +269,50 @@ fn mime_for(path: &Path) -> &'static str {
         "map" => "application/json",
         "txt" => "text/plain",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn joined(rel: &str) -> Option<String> {
+        safe_join(Path::new("/root"), rel).map(|path| path.to_string_lossy().replace('\\', "/"))
+    }
+
+    #[test]
+    fn joins_plain_and_escaped_names() {
+        assert_eq!(
+            joined("ui/index.html").as_deref(),
+            Some("/root/ui/index.html")
+        );
+        assert_eq!(
+            joined("ui/My%20Photo.png").as_deref(),
+            Some("/root/ui/My Photo.png")
+        );
+        assert_eq!(
+            joined("ui/caf%C3%A9.png").as_deref(),
+            Some("/root/ui/café.png")
+        );
+        assert_eq!(joined("ui//./a.js").as_deref(), Some("/root/ui/a.js"));
+        assert_eq!(joined("ui/100%.txt").as_deref(), Some("/root/ui/100%.txt"));
+    }
+
+    #[test]
+    fn refuses_to_leave_the_root() {
+        assert_eq!(joined("../secret"), None);
+        assert_eq!(joined("ui/../../secret"), None);
+        assert_eq!(joined("ui/%2e%2e/secret"), None);
+        assert_eq!(joined("ui/..%2fsecret"), None);
+        assert_eq!(joined("ui/a%5c..%5csecret"), None);
+        assert_eq!(joined("ui/a%00.png"), None);
+        assert_eq!(joined("ui/%ff.png"), None);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn refuses_a_drive_inside_the_path() {
+        assert_eq!(joined("ui/D:/secret.txt"), None);
+        assert_eq!(joined("ui/file.txt:stream"), None);
     }
 }

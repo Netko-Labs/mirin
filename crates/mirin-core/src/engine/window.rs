@@ -29,6 +29,10 @@ pub(crate) fn material_opts(m: &WindowMaterial) -> mac::osr::MaterialOpts {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn parse_hex_rgba(hex: &str) -> Option<[f64; 4]> {
     let h = hex.strip_prefix('#').unwrap_or(hex);
+    // Byte ranges below are char ranges only for ASCII.
+    if !h.is_ascii() {
+        return None;
+    }
     let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
     let (r, g, b, a) = match h.len() {
         3 => {

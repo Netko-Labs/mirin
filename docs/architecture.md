@@ -68,6 +68,11 @@ mirin_window_close(id)
 mirin_app_quit()
 ```
 
+`mirin_window_close(id)` closes the one browser that window hosts; the app quits
+when the last one is gone (`on_before_close`). `mirin_app_quit()` closes them
+all, and ends the message loop itself when there is none to close (a quit before
+the first browser exists, or after its creation failed).
+
 Options cross the boundary as JSON for the MVP. It's measurably slower than a binary layout and we don't care yet; these are low-frequency control calls. Revisit only with profiles in hand.
 
 **Events (Rust → Bun).** Rust delivers events (window closed, webview ready, RPC payloads from webviews) through a `JSCallback` (threadsafe) registered at startup, carrying a JSON-encoded event. The TS runtime dispatches to typed emitters. If `JSCallback` throughput or threading proves flaky, fallback design: a `socketpair` between core and Worker with a length-prefixed JSON frame protocol — same envelope, different pipe.
@@ -119,6 +124,13 @@ UI thread). Cancelling the picker cancels the download.
 4. Session artifacts (the event stream, the inspector endpoint, a phase timeline, a post-mortem) live under the project's gitignored `.mirin/dev/`, one writer per file.
 
 All of it resolves to disabled in a packaged build unless `devtools.production` is set: the inspector can evaluate code in a webview.
+
+**`app://` paths.** `app://<host>/<path>` maps to `<Resources>/<host>/<path>`
+(`scheme.rs`). The path is split on `/` and each segment percent-decoded on its
+own, so `My%20Photo.png` and non-ASCII names resolve, and an escaped separator
+adds no level. A decoded segment must be one plain file name: `..`, a
+separator, a NUL, and on Windows a `:` (a drive or stream name) are answered
+403.
 
 ## 5. CEF integration
 
