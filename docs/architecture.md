@@ -89,7 +89,16 @@ Two planes:
 1. At startup the Worker opens a `Bun.serve` WebSocket server on an ephemeral port and generates a random per-session token.
 2. Rust passes `port`+`token`+`webviewId` into each webview's preload environment.
 3. The preload bootstrap (injected by `mirin-helper`'s render-process handler at V8-context creation, before any page script runs) connects and authenticates, then exposes `window.mirin` to page code.
-4. RPC frames are JSON over that socket.
+4. RPC frames are JSON over that socket. The renderer is untrusted: the Worker
+   parses each frame (`parseFrame` in `rpc-server.ts`) and drops whatever is not
+   a well-formed request or control frame, and a failing frame is logged, never
+   left to reject into the Worker.
+
+The token is the only gate today: the bootstrap, with the token, is injected
+into every frame of every origin, and the server does not check `Origin`. A
+page the app did not write (a remote page the main frame navigated to, a
+third-party iframe) can therefore call the app's procedures. Until that is
+closed, treat every RPC procedure as callable by any content a window shows.
 
 Rationale: this avoids routing the data plane through CEF process messages → browser process → FFI → Worker (three hops, two serializations), and electrobun ships the same shape in production. The token gates the localhost port; payload encryption (AES-256-GCM as electrobun does) is **deferred post-MVP** — note that any local process can sniff loopback in theory, so this is a known, accepted MVP gap.
 
@@ -254,7 +263,8 @@ Desktop shortcuts, uninstaller, Add/Remove Programs; customizable via the `nsis`
 config, `installer-win.ts`; needs `makensis`, falls back to a portable `.zip`) +
 a `.tar.zst` updater bundle + `{channel}-win32-{arch}-update.json`; the updater
 swaps the folder via a detached PowerShell relauncher. Runtime updates require
-HTTPS artifact hosts except loopback HTTP for local testing, validate that the
+HTTPS artifact hosts except loopback HTTP for local testing (every redirect hop
+is checked, not only where the chain ends), validate that the
 manifest matches channel/platform/arch, verify SHA-256 hashes, and reject update
 tars whose entries escape the expected app root before extraction. Consumers
 install the prebuilt `@mirinjs/win32-{arch}` native package + a CEF release download

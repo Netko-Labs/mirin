@@ -24,8 +24,9 @@ import { verifyArchiveLayout } from "./lib/archive.ts";
 import { downloadVerifiedArtifact, verifyFileSha256 } from "./lib/integrity.ts";
 import { parseManifest } from "./lib/manifest.ts";
 import { IS_LINUX, IS_MAC, IS_WINDOWS, platformName } from "./lib/platform.ts";
-import { artifactUrl, assertTrustedUpdateUrl, trustedBaseUrl } from "./lib/urls.ts";
+import { artifactUrl, fetchTrusted, trustedBaseUrl } from "./lib/urls.ts";
 import { isNewerVersion } from "./lib/version.ts";
+import { parseVersionInfo } from "./lib/version-info.ts";
 import type {
   Listener,
   Manifest,
@@ -42,6 +43,7 @@ export class Updater {
   #info: VersionInfo | null | undefined;
   #manifest: Manifest | null = null;
   #staged: string | null = null;
+  #downloading: Promise<void> | undefined;
   #autoCheck: ReturnType<typeof setInterval> | undefined;
 
   on<K extends keyof UpdaterEvents>(type: K, listener: Listener<UpdaterEvents[K]>): () => void {
@@ -74,12 +76,14 @@ export class Updater {
   async checkForUpdate(): Promise<UpdateInfo | null> {
     const v = this.#version();
     if (!v) return null;
+    // A check must not rewrite the status, or the manifest, under a download or
+    // an apply that is still running (the auto-check timer fires whenever).
+    if (this.#status === "downloading" || this.#status === "applying") return null;
     this.#setStatus("checking");
     try {
       const base = this.#baseUrl(v);
       const url = `${base}/${this.#prefix()}-update.json?t=${Date.now()}`;
-      const res = await fetch(url, { redirect: "follow" });
-      assertTrustedUpdateUrl(res.url);
+      const res = await fetchTrusted(url);
       if (!res.ok) throw new Error(`manifest ${res.status}`);
       const m = parseManifest(await res.json(), {
         channel: v.channel,
@@ -111,11 +115,23 @@ export class Updater {
    * Download + verify the pending update — a delta patch from the installed
    * version when available, else the full bundle. Emits `progress`.
    */
-  async download(onProgress?: (p: UpdateProgress) => void): Promise<void> {
+  download(onProgress?: (p: UpdateProgress) => void): Promise<void> {
+    // One download at a time: a second call would delete the first's work
+    // directory under it. Later callers get the one in flight.
+    this.#downloading ??= this.#download(onProgress).finally(() => {
+      this.#downloading = undefined;
+    });
+    return this.#downloading;
+  }
+
+  async #download(onProgress?: (p: UpdateProgress) => void): Promise<void> {
     const v = this.#version();
     const m = this.#manifest;
     if (!v || !m) throw new Error("no update to download — call checkForUpdate() first");
     this.#setStatus("downloading");
+    // The bundle staged by an earlier download lives in the directory this one
+    // clears, so it is gone whether or not this one succeeds.
+    this.#staged = null;
     try {
       const codec = loadCodec(this.#corePath());
       const support = this.#supportDir(v);
@@ -237,7 +253,7 @@ export class Updater {
     const path = dir ? join(dir, "version.json") : undefined;
     if (path && existsSync(path)) {
       try {
-        this.#info = JSON.parse(readFileSync(path, "utf8")) as VersionInfo;
+        this.#info = parseVersionInfo(JSON.parse(readFileSync(path, "utf8")));
       } catch {
         this.#info = null;
       }

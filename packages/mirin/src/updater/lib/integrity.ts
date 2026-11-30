@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import type { UpdateProgress } from "../types.ts";
-import { assertTrustedUpdateUrl } from "./urls.ts";
+import { fetchTrusted } from "./urls.ts";
 
 interface DownloadOptions {
   url: string;
@@ -11,8 +11,7 @@ interface DownloadOptions {
 }
 
 export async function downloadVerifiedArtifact(options: DownloadOptions): Promise<void> {
-  const response = await fetch(options.url, { redirect: "follow" });
-  assertTrustedUpdateUrl(response.url);
+  const response = await fetchTrusted(options.url);
   if (!response.ok || !response.body) throw new Error(`download ${response.status}`);
 
   const total = Number(response.headers.get("content-length") ?? 0);

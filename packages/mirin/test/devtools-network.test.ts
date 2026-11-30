@@ -22,6 +22,10 @@ describe("sensitive name detection", () => {
       "refresh_token",
       "client-secret",
       "password",
+      // An OAuth redirect's credential, and a presigned URL's.
+      "code",
+      "X-Amz-Signature",
+      "sig",
     ]) {
       expect(isSensitiveName(name)).toBe(true);
     }
@@ -37,6 +41,8 @@ describe("sensitive name detection", () => {
       "x-request-id",
       "keep-alive",
       "referer",
+      "content-encoding",
+      "design",
     ]) {
       expect(isSensitiveName(name)).toBe(false);
     }

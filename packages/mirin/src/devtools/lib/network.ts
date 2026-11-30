@@ -21,7 +21,8 @@ const SECRET_HEADERS = new Set([
 
 /** Deliberately broad: a false positive costs one unreadable diagnostic value, a
  *  false negative writes a live token to disk. */
-const SECRET_PATTERN = /auth|token|secret|password|passwd|credential|session|api[-_]?key|\bkey\b/i;
+const SECRET_PATTERN =
+  /auth|token|secret|password|passwd|credential|session|signature|api[-_]?key|\b(?:key|code|sig)\b/i;
 
 /** Caps, so one pathological request cannot crowd out the rest of the buffer. */
 const MAX_HEADERS = 32;

@@ -110,7 +110,16 @@ function dispatch(raw: string): void {
   } catch {
     return;
   }
-  for (const fn of listeners.get(event.type) ?? []) fn(event);
+  if (typeof event !== "object" || event === null || typeof event.type !== "string") return;
+  // One listener's throw must not skip the ones after it: a later one may be
+  // what kills sidecars or forgets a closed window.
+  for (const fn of listeners.get(event.type) ?? []) {
+    try {
+      fn(event);
+    } catch (error) {
+      console.error(`[mirin] ${event.type} listener failed:`, error);
+    }
+  }
   // Observers run last and must not be able to starve feature handlers.
   for (const fn of anyListeners) {
     try {

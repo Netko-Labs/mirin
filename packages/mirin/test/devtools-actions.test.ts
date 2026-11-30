@@ -145,6 +145,13 @@ describe("key", () => {
     await expect(key(page.send, "Meta+Shift+P")).rejects.toThrow(/Enter/);
     expect(KEY_NAMES).toContain("Escape");
   });
+
+  test("a name Object carries is not a key", async () => {
+    const page = fakePage();
+    await expect(key(page.send, "constructor")).rejects.toThrow(ActionError);
+    await expect(key(page.send, "toString")).rejects.toThrow(ActionError);
+    expect(page.sent).toEqual([]);
+  });
 });
 
 describe("scroll", () => {

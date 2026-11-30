@@ -42,3 +42,20 @@ export function artifactUrl(base: string, fileName: string): string {
   }
   return `${base}/${fileName}`;
 }
+
+const MAX_REDIRECTS = 5;
+
+/** `fetch` that checks every hop: `redirect: "follow"` only shows the final
+ *  URL, so an `http://` hop in the middle of a chain would go unseen. */
+export async function fetchTrusted(url: string): Promise<Response> {
+  let next = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    assertTrustedUpdateUrl(next);
+    const response = await fetch(next, { redirect: "manual" });
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !location) return response;
+    await response.body?.cancel();
+    next = new URL(location, next).toString();
+  }
+  throw new Error("update URL redirected too many times");
+}

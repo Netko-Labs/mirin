@@ -132,7 +132,8 @@ export async function type(send: Send, text: string, selector?: string): Promise
 
 /** Press a named key (see {@link KEY_NAMES}). */
 export async function key(send: Send, name: string): Promise<void> {
-  const spec = KEYS[name];
+  // Own keys only: `constructor` or `toString` would find Object's.
+  const spec = Object.hasOwn(KEYS, name) ? KEYS[name] : undefined;
   if (spec === undefined) {
     throw new ActionError(`unknown key "${name}" — try one of: ${KEY_NAMES.join(", ")}`);
   }
