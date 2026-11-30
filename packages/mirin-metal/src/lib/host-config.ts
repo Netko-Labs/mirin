@@ -24,6 +24,14 @@ function warnUnknownHost(type: string): void {
   warnedHosts.add(type);
   console.warn(`[mirin-metal] unknown host type "${type}" rendered as a view`);
 }
+let warnedHidden = false;
+function warnHiddenContent(): void {
+  if (warnedHidden) return;
+  warnedHidden = true;
+  console.warn(
+    "[mirin-metal] content hidden while mounted (a Suspense boundary suspending again, or a hidden <Activity>) stays visible: Metal cannot hide a mounted node yet",
+  );
+}
 
 import type {
   DotsProps,
@@ -222,6 +230,19 @@ export const hostConfig: HostConfig = {
       logDirty(instance);
     }
   },
+  // What React calls as a Suspense boundary (or an `<Activity>`) hides and
+  // shows content it keeps mounted. The reveal of content that just loaded
+  // calls unhide on nodes that were never hidden, so these must exist: without
+  // them that commit threw and the window stayed on the fallback. The protocol
+  // has no hidden node yet, so content hidden while mounted stays drawn.
+  hideInstance() {
+    warnHiddenContent();
+  },
+  hideTextInstance() {
+    warnHiddenContent();
+  },
+  unhideInstance() {},
+  unhideTextInstance() {},
   clearContainer(container) {
     for (const child of [...container.children]) remove(container, child);
   },

@@ -231,7 +231,14 @@ fn render_view_content(
     if std::mem::take(&mut view.keeps_length) && keeps_length_in_scroll(props) {
         element = element.flex_shrink_0();
     }
-    if crate::list::virtualizes(props, children) {
+    // Only with list state to draw from: a patch can make a scroll view
+    // qualify (a wrapper's background dropped) before the lists are synced,
+    // and a list without its state draws no rows at all.
+    let has_list = props
+        .id
+        .as_deref()
+        .is_some_and(|id| view.lists.contains_key(id));
+    if has_list && crate::list::virtualizes(props, children) {
         return crate::list::render_list(element, props, view, cx);
     }
     let child_ids: Vec<Option<String>> = children.iter().map(node_id).collect();

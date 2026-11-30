@@ -12,6 +12,7 @@ use std::ops::Range;
 
 use sumi::Keystroke;
 
+use super::document::pasted;
 use super::words::{paragraph_at, word_end_after, word_start_before};
 use super::{Edit, Field};
 
@@ -214,11 +215,7 @@ impl Field {
             }
             "v" if command => match env.clipboard.read() {
                 Some(text) => {
-                    let text = if env.multiline {
-                        text
-                    } else {
-                        text.replace('\n', " ")
-                    };
+                    let text = pasted(&text, env.multiline);
                     self.insert_str(&text);
                     Edit::Changed
                 }

@@ -17,6 +17,7 @@ import type {
   ViewProps,
   ViewStyle,
 } from "../types.ts";
+import { wireJson, wireNumber } from "./wire.ts";
 
 export interface ViewNodeProps {
   id?: string;
@@ -293,16 +294,17 @@ function put(slot: number, value: unknown): void {
   values[slot] = value;
 }
 
-/** A value as `JSON.stringify` writes it; undefined for one it leaves out. */
+/** A value as the host reads it; undefined for one that is left out (`wire.ts`). */
 function json(value: unknown): string | undefined {
   switch (typeof value) {
     case "number":
-      // What JSON writes for a finite number is its string; NaN and the infinities are null.
-      return Number.isFinite(value) ? String(value) : "null";
+      // What JSON writes for a finite number is its string. NaN and the
+      // infinities are left out: the host takes no `null` for a number.
+      return wireNumber(value);
     case "boolean":
       return value ? "true" : "false";
     default:
-      return JSON.stringify(value);
+      return value === null ? undefined : wireJson(value);
   }
 }
 

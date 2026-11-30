@@ -38,10 +38,11 @@ test("fields that read together: centering, margins, sizes, grids, overflow", ()
     head({ style: { display: "grid", gridTemplateColumns: ["1fr"], overflow: "scroll-both" } })
       .props,
   ).toEqual({ id: "7", scroll: true, scrollX: true, grid: true, gridColumns: ["1fr"] });
+  // Not `null`, as JSON would write it: the host reads no null for a number,
+  // and a line it cannot read is dropped whole (`wire.ts`).
   expect(head({ style: { flexShrink: 0, opacity: Number.NaN } }).props).toEqual({
     id: "7",
     shrink: false,
-    opacity: null,
   });
 });
 

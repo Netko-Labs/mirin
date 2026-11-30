@@ -129,6 +129,29 @@ impl Field {
     }
 }
 
+/// Pasted text, as a field takes it. Line ends become `\n` whatever the
+/// source wrote (`\r\n`, a lone `\r`), and a one-line field takes a line end
+/// or a tab as a space. Other control characters (NUL, ESC) are dropped, as
+/// they are from typed and composed text; a multiline field keeps its tabs.
+pub(super) fn pasted(text: &str, multiline: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' | '\n' => {
+                if ch == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push(if multiline { '\n' } else { ' ' });
+            }
+            '\t' => out.push(if multiline { '\t' } else { ' ' }),
+            ch if ch.is_control() => {}
+            ch => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Text an input method gives, as a field takes it: no control characters,
 /// and a line break only in a multiline field (a space elsewhere, as paste).
 fn clean(text: &str, multiline: bool) -> String {

@@ -94,3 +94,12 @@ describe("has-* variants", () => {
     expect(withHas("has-data-[slot=other]:gap-4", [entry]).view.gap).toBeUndefined();
   });
 });
+
+describe("line height", () => {
+  test("a bare number is a multiple of the font size, a length is pixels", () => {
+    // `leading-[1.2]` was read as 1.2 px, and the lines drew over each other.
+    expect(style("text-[20px] leading-[1.2]").text.lineHeight).toBe(24);
+    expect(style("text-[20px] leading-[18px]").text.lineHeight).toBe(18);
+    expect(style("text-[20px] leading-6").text.lineHeight).toBe(24);
+  });
+});

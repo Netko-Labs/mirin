@@ -217,9 +217,12 @@ export function matches(date: Date, matchers: Matcher | Matcher[] | undefined): 
     const before = "before" in matcher ? matcher.before : undefined;
     const after = "after" in matcher ? matcher.after : undefined;
     if (before && after) {
-      return isAfter(before, after)
-        ? isBefore(date, before) && isAfter(date, after)
-        : isBefore(date, before) || isAfter(date, after);
+      // Whole days, as the one-sided matchers below: a `before` of now must
+      // not match today from the afternoon on.
+      const [day, first, last] = [startOfDay(date), startOfDay(before), startOfDay(after)];
+      return isAfter(first, last)
+        ? isBefore(day, first) && isAfter(day, last)
+        : isBefore(day, first) || isAfter(day, last);
     }
     if (before) return isBefore(startOfDay(date), startOfDay(before));
     if (after) return isAfter(startOfDay(date), startOfDay(after));
