@@ -48,6 +48,11 @@ import type {
   LinuxPackageResult,
 } from "./types.ts";
 
+// A resource tree is copied with its symlinks as written: the default resolves a
+// relative link to an absolute path on the build machine, which dangles anywhere
+// else (a `libfoo.so -> libfoo.so.1`, a `node_modules/.bin` entry).
+const COPY_TREE = { recursive: true, verbatimSymlinks: true } as const;
+
 const size = (p: string) => statSync(p).size;
 
 /** Build every requested Linux package; returns each artifact's path + size. */
@@ -88,7 +93,7 @@ function stageFsTree(input: LinuxPackageInput, binName: string): string {
   // Payload → /opt/<id>/…
   const prefix = join(root, "opt", input.bundleId);
   mkdirSync(prefix, { recursive: true });
-  cpSync(input.appDir, prefix, { recursive: true });
+  cpSync(input.appDir, prefix, COPY_TREE);
 
   // /usr/bin/<bin>: a wrapper that exec's the real binary so process.execPath (and
   // thus the host's core/resources/helper resolution) points into /opt/<id>.
@@ -208,7 +213,7 @@ async function buildAppImage(
   // Payload → AppDir/usr/lib/<id>/ so $ORIGIN resolves within it.
   const payload = join(appDirRoot, "usr", "lib", input.bundleId);
   mkdirSync(payload, { recursive: true });
-  cpSync(input.appDir, payload, { recursive: true });
+  cpSync(input.appDir, payload, COPY_TREE);
 
   // AppRun: exec the real host binary (resolves core/resources/helper from its dir).
   const appRun = join(appDirRoot, "AppRun");

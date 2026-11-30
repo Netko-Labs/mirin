@@ -31,6 +31,7 @@ const IS_LINUX = process.platform === "linux";
 
 import { compileWorkers, normalizeResources, normalizeSidecars } from "./extras.ts";
 import { resolveIconFallback, resolveIconSource } from "./icons/sources.ts";
+import { safeAppId, safeAppName } from "./shared/identity.ts";
 import { createReporter } from "./shared/report.ts";
 import { DevSession } from "./shared/session.ts";
 import { sweepBuildTemps } from "./temps.ts";
@@ -70,8 +71,8 @@ export async function dev(projectDir = process.cwd(), options?: DevOptions): Pro
 
   // --- load the manifest ---
   const config = (await import(join(projectDir, "mirin.config.ts"))).default;
-  const appName: string = config.name ?? "Mirin App";
-  const bundleId: string = config.id ?? "dev.mirin.app";
+  const appName = safeAppName(config.name ?? "Mirin App");
+  const bundleId = safeAppId(config.id ?? "dev.mirin.app");
   const mainEntry = join(projectDir, config.main ?? "main/main.ts");
   const iconSrc = resolveIconSource(config.icon, projectDir);
   // Linux: resolve the app icon to a concrete PNG the core stamps onto the window
@@ -187,6 +188,11 @@ export async function dev(projectDir = process.cwd(), options?: DevOptions): Pro
   // Linux), the webview's page load is refused and the window stays blank. Pinning
   // both sides to 127.0.0.1 avoids the family mismatch (and matches the loopback
   // RPC server). `--host 127.0.0.1` forces Vite's bind.
+  // Read before Vite starts: a resource directory that is missing throws, and
+  // nothing after the spawn below may throw without stopping Vite again.
+  const devResources = Object.fromEntries(
+    normalizeResources(projectDir, config.resources).map((r) => [r.name, r.src]),
+  );
   const port = await findFreePort(DEV_PORT_BASE);
   const cdpPort = await findFreePort(CDP_PORT_BASE);
   const devUrl = `http://127.0.0.1:${port}`;
@@ -223,7 +229,7 @@ export async function dev(projectDir = process.cwd(), options?: DevOptions): Pro
   // --- launch the app ---
   const launchPhase = session?.phase("launch");
   reporter.info(`[mirin dev] launching ${appName}…`);
-  const appProc = Bun.spawn([exe], {
+  const appProc = spawnOrStop(vite, [exe], {
     cwd: projectDir,
     env: {
       ...process.env,
@@ -248,9 +254,7 @@ export async function dev(projectDir = process.cwd(), options?: DevOptions): Pro
         windows: config.windows,
         devtools: config.devtools,
         // Dev: resources resolve straight to their source directories.
-        resources: Object.fromEntries(
-          normalizeResources(projectDir, config.resources).map((r) => [r.name, r.src]),
-        ),
+        resources: devResources,
       }),
       // dev: true → enables inspect-element AND gives this run its own `-dev`
       // CEF cache dir, so `mirin dev` can run alongside the installed app.
@@ -357,4 +361,19 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
     await Bun.sleep(200);
   }
   throw new Error(`Vite dev server did not start at ${url} within ${timeoutMs}ms`);
+}
+
+/** Spawn the app; if it cannot start, stop the Vite server that was started for
+ *  it, which would otherwise outlive the CLI and keep its port. */
+function spawnOrStop(
+  vite: { kill(): void },
+  command: string[],
+  options: Parameters<typeof Bun.spawn>[1],
+): ReturnType<typeof Bun.spawn> {
+  try {
+    return Bun.spawn(command, options);
+  } catch (error) {
+    vite.kill();
+    throw error;
+  }
 }

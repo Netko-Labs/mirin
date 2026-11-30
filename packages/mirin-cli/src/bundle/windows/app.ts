@@ -20,6 +20,11 @@ import { extname, join } from "node:path";
 import { makeWindowsIcon } from "../../icons/windows/index.ts";
 import { copyFlatCefLocales } from "../shared/cef-locales.ts";
 
+// A resource tree is copied with its symlinks as written: the default resolves a
+// relative link to an absolute path on the build machine, which dangles anywhere
+// else (a `libfoo.so -> libfoo.so.1`, a `node_modules/.bin` entry).
+const COPY_TREE = { recursive: true, verbatimSymlinks: true } as const;
+
 /** Source dir (vendor/cef on Windows) must contain libcef.dll. */
 const CEF_MARKER = "libcef.dll";
 
@@ -81,7 +86,7 @@ export async function buildWindowsBundle(
   if (opts.resources) {
     const res = join(app, "resources");
     mkdirSync(res, { recursive: true });
-    if (opts.resources.uiDir) cpSync(opts.resources.uiDir, join(res, "ui"), { recursive: true });
+    if (opts.resources.uiDir) cpSync(opts.resources.uiDir, join(res, "ui"), COPY_TREE);
     if (opts.resources.workerJs) cpSync(opts.resources.workerJs, join(res, "worker.js"));
     if (opts.resources.manifestJson != null) {
       writeFileSync(join(res, "mirin.manifest.json"), opts.resources.manifestJson);
@@ -97,7 +102,7 @@ export async function buildWindowsBundle(
       }
     }
     for (const extra of opts.resources?.extra ?? []) {
-      cpSync(extra.src, join(res, extra.name), { recursive: true });
+      cpSync(extra.src, join(res, extra.name), COPY_TREE);
     }
     if (opts.resources.sidecars?.length) {
       const sidecarsDir = join(res, "sidecars");

@@ -10,6 +10,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { distTagForVersion } from "./lib/dist-tag.ts";
+import { syncDeps as syncManifest } from "./lib/sync-deps.ts";
 
 const version = Bun.argv[2];
 if (!isSupportedVersion(version)) {
@@ -39,11 +40,14 @@ const PACKAGES = [
   "create-mirin",
 ];
 const previousVersions = new Set<string>();
+/** The names the packages above publish under: the only dependencies bumped. */
+const versioned = new Set<string>();
 
 for (const dir of PACKAGES) {
   const file = join(ROOT, "packages", dir, "package.json");
   const pkg = JSON.parse(readFileSync(file, "utf8"));
   if (typeof pkg.version === "string") previousVersions.add(pkg.version);
+  if (typeof pkg.name === "string") versioned.add(pkg.name);
   pkg.version = version;
   writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
   console.log(`packages/${dir} → ${version}`);
@@ -66,25 +70,14 @@ console.log(`Cargo.toml [workspace.package] → ${version}`);
 //     EXACT pin, so the prebuilt dylib can never drift from the runtime.
 //   - in-repo examples: `^<version>` so they read as copyable real apps; the
 //     monorepo install still links them to local source for development.
-const DEP_FIELDS = ["dependencies", "devDependencies", "optionalDependencies"];
-const isMirinDep = (dep: string) =>
-  dep === "mirinjs" || dep === "create-mirinjs" || dep.startsWith("@mirinjs/");
-
+//   - packages versioned on their own (@mirinjs/metal, @mirinjs/metal-ui) are
+//     left alone, as a dependency and as a dependent's `workspace:*`.
 function syncDeps(baseDir: string, label: string, range: string) {
   for (const name of readdirSync(baseDir)) {
     const file = join(baseDir, name, "package.json");
     if (!existsSync(file)) continue;
     const pkg = JSON.parse(readFileSync(file, "utf8"));
-    let changed = false;
-    for (const field of DEP_FIELDS) {
-      for (const dep of Object.keys(pkg[field] ?? {})) {
-        if (isMirinDep(dep)) {
-          pkg[field][dep] = range;
-          changed = true;
-        }
-      }
-    }
-    if (changed) {
+    if (syncManifest(pkg, versioned, range)) {
       writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
       console.log(`${label}/${name} → mirin deps ${range}`);
     }

@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { installSkill } from "./skill.ts";
 
 const TEMPLATE_DIR = join(import.meta.dir, "..", "template");
@@ -27,7 +27,7 @@ export function scaffold(targetDir: string, options: ScaffoldOptions = {}): stri
   if (existsSync(targetDir) && readdirSync(targetDir).length > 0) {
     throw new Error(`target directory "${targetDir}" already exists and is not empty.`);
   }
-  const appName = (options.name ?? basename(targetDir)).trim() || "mirin-app";
+  const appName = safeName((options.name ?? basename(targetDir)).trim() || "mirin-app");
   const appId = `dev.local.${appName.replace(/[^a-z0-9]+/gi, "").toLowerCase() || "app"}`;
   const version = mirinVersion();
 
@@ -78,12 +78,21 @@ function walk(dir: string): string[] {
   return out;
 }
 
-function basename(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() ?? "";
-}
-
 /** The version of this create-mirin package, pinned into the scaffold. */
 function mirinVersion(): string {
   const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"));
   return `^${pkg.version}`;
+}
+
+/** The name is written into `package.json`, `mirin.config.ts` and HTML as it
+ *  is, so it is held to what all three take unescaped (and to what the CLI
+ *  accepts as an app name): no quotes, angle brackets, slashes or controls. */
+function safeName(name: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
+  if (name === "." || name === ".." || /["'`<>&\\/$\u0000-\u001f]/.test(name)) {
+    throw new Error(
+      `invalid app name ${JSON.stringify(name)}: use a name without quotes, slashes, "<", ">", "&" or "$" (pick another directory name).`,
+    );
+  }
+  return name;
 }

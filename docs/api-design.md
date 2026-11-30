@@ -15,6 +15,10 @@ A mirin project has two entry points:
 import { defineConfig } from "mirinjs/config";
 
 export default defineConfig({
+  // `id`: letters, digits, ".", "_", "-". `name`: one folder name (no path
+  // separator), and not one the build keeps for itself (`release`, `dev`,
+  // `workers`, `sidecars`, `host`). The CLI refuses anything else: both name
+  // folders that `build` and `dev` delete and recreate.
   id: "dev.peje.hello",
   name: "Hello",
   // Production bundles keep only these CEF locale packs. Omit `cef` to ship all.

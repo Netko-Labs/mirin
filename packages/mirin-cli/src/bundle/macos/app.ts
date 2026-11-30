@@ -26,6 +26,11 @@ import { isIconComposerDoc, writeAppearanceCatalog } from "../../icons/macos/ind
 import { pruneMacCefLocales } from "../shared/cef-locales.ts";
 import { findMachOFiles } from "./macho.ts";
 
+// A resource tree is copied with its symlinks as written: the default resolves a
+// relative link to an absolute path on the build machine, which dangles anywhere
+// else (a `libfoo.so -> libfoo.so.1`, a `node_modules/.bin` entry).
+const COPY_TREE = { recursive: true, verbatimSymlinks: true } as const;
+
 const FRAMEWORK = "Chromium Embedded Framework.framework";
 
 const HELPER_TYPES = [
@@ -274,7 +279,7 @@ export async function buildAppBundle(opts: BundleOptions): Promise<{ app: string
   // Production resources: the served UI, the Worker bundle, and the manifest.
   const resources = join(contents, "Resources");
   if (opts.resources?.uiDir) {
-    cpSync(opts.resources.uiDir, join(resources, "ui"), { recursive: true });
+    cpSync(opts.resources.uiDir, join(resources, "ui"), COPY_TREE);
   }
   if (opts.resources?.workerJs) {
     cpSync(opts.resources.workerJs, join(resources, "worker.js"));
@@ -301,7 +306,7 @@ export async function buildAppBundle(opts: BundleOptions): Promise<{ app: string
   const extraDirs: string[] = [];
   for (const extra of opts.resources?.extra ?? []) {
     const dest = join(resources, extra.name);
-    cpSync(extra.src, dest, { recursive: true });
+    cpSync(extra.src, dest, COPY_TREE);
     extraDirs.push(dest);
   }
   // Sidecar binaries -> Resources/sidecars/<name> (chmod +x; signed below). Paths
