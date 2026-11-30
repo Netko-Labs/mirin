@@ -836,7 +836,8 @@ node stress bench a card's highlight is ~0.2 KB instead of 1.3 MB (5b).
 - **Values the host cannot read.** The host parses a line strictly and drops
   one it cannot read, whole, without a word to the driver, so the driver
   never writes one (`lib/wire.ts`): a number that is not finite (`NaN`,
-  `Infinity`) and a `null` are left out, so the field is at its default, and
+  `Infinity`) and a `null` are left out, so the field is at its default (a
+  list holding one is left out whole: its entries are read by position), and
   half of a surrogate pair in a string goes out as U+FFFD. (JSON would write
   `null` for the first two and a `\ud83d` escape for the third; the host
   takes neither.) The host still does not answer a line it rejects with

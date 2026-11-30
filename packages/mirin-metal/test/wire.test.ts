@@ -25,10 +25,27 @@ test("a null where a value goes is left out", () => {
   ).toBe('{"type":"image","props":{"src":"a.png"}}');
 });
 
-test("an entry of a list that cannot be read is taken out, not written as null", () => {
-  // A replacer that returns undefined for an array's entry gets `null` there.
-  const node = { props: { gridColumns: [16, Number.NaN, "1fr", null, [1 / 0, 2]] } };
-  expect(wireJson(node)).toBe('{"props":{"gridColumns":[16,"1fr",[2]]}}');
+test("a list with an entry that cannot be read is left out whole", () => {
+  // Its entries are read by position: `null` in the entry's place is a line
+  // the host drops, and the entry taken out would move the rest up a slot.
+  const node = { props: { id: "3", gridColumns: [16, Number.NaN, "1fr"], gridRows: [8, "1fr"] } };
+  expect(wireJson(node)).toBe('{"props":{"id":"3","gridRows":[8,"1fr"]}}');
+  expect(
+    wireJson({
+      props: {
+        tracks: [
+          [1, 2],
+          [1 / 0, 2],
+        ],
+        runs: ["a", null],
+      },
+    }),
+  ).toBe('{"props":{}}');
+  expect(wireJson([1, Number.NaN])).toBeUndefined();
+  // An entry that is an object keeps its place and loses only the field.
+  expect(wireJson({ runs: [{ text: "a", size: Number.NaN }, { text: "b" }] })).toBe(
+    '{"runs":[{"text":"a"},{"text":"b"}]}',
+  );
 });
 
 test("half of a surrogate pair goes out as the replacement character", () => {
