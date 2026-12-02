@@ -192,6 +192,13 @@ export interface TextStyle {
    * else is the default.
    */
   fontFamily?: "monospace" | "display" | "default";
+  /**
+   * `["tabular-nums"]`: figures of one width (OpenType `tnum`), so a number
+   * that changes keeps its place and numbers in a column line up. Needs a
+   * host whose `protocol` event says `tabularFigures` (an older one refuses
+   * the tree); a family without the feature draws its own figures.
+   */
+  fontVariant?: readonly "tabular-nums"[];
   opacity?: number;
   textAlign?: "left" | "center" | "right";
   fontStyle?: "normal" | "italic";
@@ -1118,6 +1125,8 @@ export type NativeEvent =
        * `pressedBorderColor` and a text's `hoverColor` (an older one refuses them).
        */
       stateLooks?: boolean;
+      /** It draws a text's `fontVariant: ["tabular-nums"]` (an older one refuses a tree with it). */
+      tabularFigures?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),

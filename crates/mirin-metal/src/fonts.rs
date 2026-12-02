@@ -1,7 +1,7 @@
-//! A text's weight and its family: the nine CSS weights drawn as asked
-//! (`Weight`); the family words are set in (`pick_sans`); and `display`, the
+//! A text's weight, its family and its figures: the nine CSS weights drawn as
+//! asked (`Weight`); the family words are set in (`pick_sans`); `display`, the
 //! family numbers and large titles are set in, the display cut of the words'
-//! own family (`pick_display`).
+//! own family (`pick_display`); and `tabular`, figures of one width.
 //!
 //! GPUI's text system already finds the face nearest a weight, and draws a
 //! variable face (one with a weight axis) at any weight on it (sumi's
@@ -11,9 +11,9 @@
 //! `display` says `"displayFont":true`: one from before refuses a tree with
 //! either, so a driver sends them only to a host that said so.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use sumi::{FontWeight, SharedString};
+use sumi::{FontFeatures, FontWeight, SharedString};
 
 use crate::render::{fontconfig_families, sans_family};
 use crate::tree::Weight;
@@ -24,9 +24,23 @@ pub const FONT_WEIGHTS_MARKER: &str = "MIRIN_METAL_FONT_WEIGHTS";
 /// In the host binary while a text may ask for the display cut (`displayFont`).
 pub const DISPLAY_FONT_MARKER: &str = "MIRIN_METAL_DISPLAY_FONT";
 
+/// In the host binary while a text may ask for figures of one width
+/// (`tabularFigures`).
+pub const TABULAR_FIGURES_MARKER: &str = "MIRIN_METAL_TABULAR_FIGURES";
+
 /// What a family's display cut is called after its own name: Inter's is
 /// Inter Display.
 const DISPLAY_CUT: &str = " Display";
+
+/// The OpenType features of a `tabular` text: `tnum`, figures of one width,
+/// so a count that ticks keeps its place and a column of numbers lines up.
+/// A family without the feature draws its own figures.
+pub(crate) fn tabular_figures() -> FontFeatures {
+    static FEATURES: OnceLock<FontFeatures> = OnceLock::new();
+    FEATURES
+        .get_or_init(|| FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])))
+        .clone()
+}
 
 /// The weight GPUI is asked for: CSS's number for each name.
 pub(crate) fn font_weight(weight: Weight) -> FontWeight {
@@ -166,6 +180,24 @@ mod tests {
 
     fn nothing(_: &str) -> Vec<String> {
         Vec::new()
+    }
+
+    #[test]
+    fn a_tabular_text_asks_for_figures_of_one_width() {
+        let json = r#"{"type":"text","props":{"tabular":true,"size":13},"children":["10.0.2.15"]}"#;
+        match parse_tree(json).expect("a tabular text parses") {
+            NodeSpec::Text { props, .. } => assert!(props.tabular),
+            other => panic!("not a text: {other:?}"),
+        }
+        assert_eq!(
+            super::tabular_figures().tag_value_list(),
+            &[("tnum".to_owned(), 1)]
+        );
+        let plain = r#"{"type":"text","props":{},"children":["Network"]}"#;
+        match parse_tree(plain).expect("a text parses") {
+            NodeSpec::Text { props, .. } => assert!(!props.tabular),
+            other => panic!("not a text: {other:?}"),
+        }
     }
 
     #[test]

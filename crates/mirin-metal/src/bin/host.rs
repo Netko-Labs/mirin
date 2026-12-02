@@ -16,7 +16,7 @@ use mirin_metal::{
     FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER, FOCUS_EVENTS_MARKER, FONT_WEIGHTS_MARKER,
     GLASS_MARKER, GROUP_ENDS_MARKER, IMAGE_ERROR_MARKER, OPAQUE_SURFACE_MARKER,
     OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL, PULSE_MARKER, REBASE_MARKER,
-    RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
+    RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER, TABULAR_FIGURES_MARKER,
 };
 
 /// Privileged APIs a driver can ask for (`MIRIN_METAL_CAPABILITIES`, comma
@@ -652,6 +652,9 @@ fn main() {
         "{FONT_WEIGHTS_MARKER}: texts in all nine weights; {DISPLAY_FONT_MARKER}: a text's display cut"
     ));
     mirin_metal::trace::log(format_args!(
+        "{TABULAR_FIGURES_MARKER}: a text's figures of one width"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{DOTS_MARKER}: a row or field of dots in one paint"
     ));
     mirin_metal::trace::log(format_args!(
@@ -741,6 +744,9 @@ fn main() {
         // This host draws `pressedBackground`, `hoverBorderColor`,
         // `pressedBorderColor` and a text's `hoverColor` itself (`render/looks.rs`).
         "stateLooks": true,
+        // This host draws a text's `tabular` figures (`tnum`, `fonts.rs`);
+        // one from before refuses a tree with it.
+        "tabularFigures": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
