@@ -185,7 +185,12 @@ patches change it in place, in order (section "Patches").
   family. `MIRIN_METAL_DISPLAY_FONT` overrides it when fontconfig has the
   family it names; `mono` wins. Until 2026-12-02 it was Inter Display
   whenever installed, so words in Noto Sans got Inter Display numbers
-  beside them), `truncate`, `opacity`. Words are set in the family
+  beside them), `tabular` (figures of one width, OpenType `tnum`: a number
+  that changes keeps its place and a column of numbers lines up; a host
+  that takes it says `"tabularFigures":true`, names
+  `MIRIN_METAL_TABULAR_FIGURES`, and `@mirinjs/metal` sends it for
+  `fontVariant: ["tabular-nums"]`, as React Native names it), `truncate`,
+  `opacity`. Words are set in the family
   `MIRIN_METAL_FONT` names when fontconfig has it (Dashi's session names
   Inter), else fontconfig's `sans-serif`; a family fontconfig lacks is
   passed over, said on stderr, since the text system would draw it in a

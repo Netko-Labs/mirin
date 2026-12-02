@@ -345,6 +345,10 @@ pub struct TextProps {
     /// where it is installed; the family itself otherwise; `fonts.rs`): for
     /// numbers and titles at 20 px and up. `mono` wins over it.
     pub display: bool,
+    /// Figures of one width (OpenType `tnum`, `fonts::tabular_figures`): a
+    /// number that changes keeps its place, and numbers in a column line up.
+    /// A host that takes it says `"tabularFigures":true`.
+    pub tabular: bool,
     /// Keep on one line and end with an ellipsis instead of wrapping.
     pub truncate: bool,
     pub opacity: Option<f32>,

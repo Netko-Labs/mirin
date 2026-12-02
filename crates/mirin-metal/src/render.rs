@@ -635,6 +635,9 @@ fn render_text(props: &TextProps, children: &[String]) -> AnyElement {
     } else if props.display {
         element = element.font_family(crate::fonts::display_family());
     }
+    if props.tabular {
+        element = element.font_features(crate::fonts::tabular_figures());
+    }
     if props.truncate {
         element = one_line(element);
     }
