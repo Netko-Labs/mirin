@@ -343,9 +343,9 @@ pub struct TextProps {
     pub weight: Weight,
     /// Use the system monospace family.
     pub mono: bool,
-    /// Use the display cut of the system family (`Inter Display` where it is
-    /// installed, the sans family otherwise; `fonts.rs`): for numbers and
-    /// titles at 20 px and up. `mono` wins over it.
+    /// Use the display cut of the words' family (`Inter Display` for Inter,
+    /// where it is installed; the family itself otherwise; `fonts.rs`): for
+    /// numbers and titles at 20 px and up. `mono` wins over it.
     pub display: bool,
     /// Keep on one line and end with an ellipsis instead of wrapping.
     pub truncate: bool,
