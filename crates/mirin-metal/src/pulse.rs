@@ -9,8 +9,10 @@
 //! at the earliest step any of them needs. Between steps nothing is drawn.
 //!
 //! The opacity goes from `to` down to `from` and back over `periodMs`, as
-//! a cosine (eased at both ends). Every pulse keeps time from the host's
-//! start, so two with the same period breathe together. Under Reduce
+//! a cosine (eased at both ends). Every pulse keeps time from the wall
+//! clock's day, so two with the same period breathe together: in one
+//! window, in two, or in two hosts started at different times (a desktop's
+//! surfaces are many hosts; one heartbeat across them). Under Reduce
 //! Motion (`{"reduceMotion":true}` from the driver, or
 //! `MIRIN_METAL_REDUCE_MOTION=1` as the host starts) and under a check
 //! (`MIRIN_METAL_CHECK=1`, whose frames must settle) a pulse stands still
@@ -22,7 +24,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use sumi::Context;
@@ -80,7 +82,7 @@ impl Pulse {
         }
     }
 
-    /// The opacity `elapsed` after the host started, held for the whole step
+    /// The opacity at `elapsed` on the shared clock, held for the whole step
     /// it falls in, and when the next step starts.
     pub(crate) fn at(&self, elapsed: Duration) -> (f32, Duration) {
         let step = self.step();
@@ -99,10 +101,42 @@ impl Pulse {
     }
 }
 
-/// What every pulse keeps time from.
-fn epoch() -> Instant {
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    *EPOCH.get_or_init(Instant::now)
+/// The span a pulse's clock counts within: a day, which every period a
+/// pulse is likely to take (a second, two, four) divides.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// What every pulse keeps time from: how far into its day the wall clock
+/// was as the host started, and that moment. Hosts started at different
+/// times read the same time from it, so their pulses breathe as one.
+struct Clock {
+    into_day: Duration,
+    start: Instant,
+}
+
+impl Clock {
+    fn new(wall: SystemTime, start: Instant) -> Clock {
+        Clock {
+            into_day: into_day(wall),
+            start,
+        }
+    }
+
+    /// The time on the shared clock now.
+    fn now(&self) -> Duration {
+        self.into_day + self.start.elapsed()
+    }
+}
+
+/// How far `wall` is into its day (UTC); the start of the day for a clock
+/// set before 1970.
+fn into_day(wall: SystemTime) -> Duration {
+    let since = wall.duration_since(UNIX_EPOCH).unwrap_or_default();
+    Duration::from_nanos(u64::try_from(since.as_nanos() % DAY.as_nanos()).unwrap_or(0))
+}
+
+fn clock() -> &'static Clock {
+    static CLOCK: OnceLock<Clock> = OnceLock::new();
+    CLOCK.get_or_init(|| Clock::new(SystemTime::now(), Instant::now()))
 }
 
 /// Reduce Motion for the host: unset (0), off (1), on (2). One host draws
@@ -157,7 +191,7 @@ impl Pulses {
         if !TRACED.with(|traced| traced.replace(true)) {
             crate::trace::log(format_args!("{PULSE_MARKER}: a view pulsed"));
         }
-        let (opacity, next) = pulse.at(epoch().elapsed());
+        let (opacity, next) = pulse.at(clock().now());
         self.wake = Some(self.wake.map_or(next, |wake| wake.min(next)));
         own * opacity
     }
@@ -182,7 +216,7 @@ impl Pulses {
         {
             self.armed += 1;
         }
-        let delay = wake.saturating_sub(epoch().elapsed());
+        let delay = wake.saturating_sub(clock().now());
         let waiting = Rc::clone(&self.waiting);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
@@ -198,7 +232,9 @@ impl Pulses {
 mod tests {
     use std::time::Duration;
 
-    use super::{Pulse, Pulses};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{into_day, Pulse, Pulses, DAY};
     use crate::tree::{parse_tree, NodeSpec};
 
     fn ms(ms: u64) -> Duration {
@@ -221,6 +257,33 @@ mod tests {
         // Inside a step the opacity holds: 1,000 to 1,499 ms are one step.
         assert_eq!(pulse.at(ms(1499)), pulse.at(ms(1000)));
         assert_eq!(pulse.at(ms(2000)).0, 1.0);
+    }
+
+    #[test]
+    fn hosts_started_at_different_times_breathe_as_one() {
+        let pulse = Pulse {
+            period_ms: 4000.0,
+            fps: Some(4.0),
+            ..Pulse::default()
+        };
+        // Host a starts at a wall time; host b 7.3 s later. 10 s after a
+        // started, both read the same time on the shared clock.
+        let a_started = UNIX_EPOCH + Duration::from_secs(1_764_700_000) + ms(120);
+        let b_started = a_started + ms(7_300);
+        let a = into_day(a_started) + ms(10_000);
+        let b = into_day(b_started) + ms(2_700);
+        assert_eq!(a, b);
+        assert_eq!(pulse.at(a), pulse.at(b));
+        // A day's turn is no jump: midnight comes back to the same phase.
+        let night = UNIX_EPOCH + DAY * 20_000;
+        assert_eq!(into_day(night), Duration::ZERO);
+        assert_eq!(
+            pulse.at(into_day(night - ms(250)) + ms(250)).0,
+            pulse.at(Duration::ZERO).0
+        );
+        // A clock set before 1970 counts from the day's start.
+        assert_eq!(into_day(UNIX_EPOCH - ms(5)), Duration::ZERO);
+        assert!(SystemTime::now() > UNIX_EPOCH);
     }
 
     #[test]
