@@ -84,6 +84,7 @@ interface InputNodeProps {
   selection?: { start: number; end: number; textHash?: number };
   onSelection?: boolean;
   selectionColor?: Color;
+  selectionTextColor?: Color;
   runs?: InputRunProps[];
   highlights?: TextHighlight[];
   lineNumbers?: LineNumbers;
@@ -412,6 +413,7 @@ function inputProps(instance: InputInstance): InputNodeProps {
   }
   if (input.onSelectionChange) props.onSelection = true;
   if (input.selectionColor) props.selectionColor = input.selectionColor;
+  if (input.selectionTextColor) props.selectionTextColor = input.selectionTextColor;
   if (input.runs && input.runs.length > 0) props.runs = input.runs.map(serializeRun);
   if (input.highlights && input.highlights.length > 0)
     props.highlights = input.highlights.map(({ start, end, color }) => ({

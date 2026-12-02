@@ -670,6 +670,9 @@ fn main() {
         // This host draws a ring's `focusRingGapColor` and reports the
         // window's glass (`glass`: drawn or not, and the backdrop's tone).
         "focusGap": true,
+        // This host draws a field's selected words in `selectionTextColor`;
+        // one from before refuses a tree with it.
+        "selectedText": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and

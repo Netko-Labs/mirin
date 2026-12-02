@@ -48,14 +48,21 @@ export function Text(props: TextProps): ReactElement {
 
 /**
  * Props every `<TextInput>` below it takes unless it passes its own, as a theme gives
- * them: `<TextInputDefaults.Provider value={{ selectionColor }}>`.
+ * them: `<TextInputDefaults.Provider value={{ selectionColor, selectionTextColor }}>`.
  */
 export const TextInputDefaults = createContext<TextInputDefaultProps>({});
 
 export function TextInput(props: TextInputProps): ReactElement {
   const defaults = useContext(TextInputDefaults);
   const selectionColor = props.selectionColor ?? defaults.selectionColor;
-  return host(INPUT_TYPE, selectionColor === undefined ? props : { ...props, selectionColor });
+  const selectionTextColor = props.selectionTextColor ?? defaults.selectionTextColor;
+  if (selectionColor === undefined && selectionTextColor === undefined)
+    return host(INPUT_TYPE, props);
+  return host(INPUT_TYPE, {
+    ...props,
+    ...(selectionColor === undefined ? {} : { selectionColor }),
+    ...(selectionTextColor === undefined ? {} : { selectionTextColor }),
+  });
 }
 
 /** A vertically scrolling `<View>`. */

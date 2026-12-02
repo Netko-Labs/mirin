@@ -105,6 +105,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.pulse === true ? { pulse: true } : {}),
             ...(record.glass === true ? { glass: true } : {}),
             ...(record.focusGap === true ? { focusGap: true } : {}),
+            ...(record.selectedText === true ? { selectedText: true } : {}),
           }
         : null;
     case "settled":
