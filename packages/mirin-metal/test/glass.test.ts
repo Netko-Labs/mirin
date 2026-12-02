@@ -74,7 +74,7 @@ describe("the window's glass", () => {
     expect(parseNativeEvent('{"type":"glass","nodeId":"root","tone":"#000000"}')).toBeNull();
     expect(
       parseNativeEvent(
-        '{"type":"protocol","nodeId":"root","patches":1,"glass":true,"focusGap":true,"selectedText":true}',
+        '{"type":"protocol","nodeId":"root","patches":1,"glass":true,"focusGap":true,"selectedText":true,"highlightText":true}',
       ),
     ).toEqual({
       type: "protocol",
@@ -83,6 +83,7 @@ describe("the window's glass", () => {
       glass: true,
       focusGap: true,
       selectedText: true,
+      highlightText: true,
     });
   });
 

@@ -430,7 +430,7 @@ describe("TextInput", () => {
           testID: "doc",
           highlights: [
             { start: 0, end: 3, color: "#E5B13F40" },
-            { start: 8.4, end: 11, color: "#E5B13F99" },
+            { start: 8.4, end: 11, color: "#BD5B00", textColor: "#FFFFFF" },
           ],
           lineNumbers: { width: 36, color: "#1d1d1f66" },
         }),
@@ -440,9 +440,10 @@ describe("TextInput", () => {
     );
     await nextCommit();
     const [doc, plain] = JSON.parse(transport.sent.at(-1) ?? "").children;
+    // A highlight's words' own colour goes out only where it has one, so an older host still takes the rest.
     expect(doc.props.highlights).toEqual([
       { start: 0, end: 3, color: "#E5B13F40" },
-      { start: 8, end: 11, color: "#E5B13F99" },
+      { start: 8, end: 11, color: "#BD5B00", textColor: "#FFFFFF" },
     ]);
     expect(doc.props.lineNumbers).toEqual({ width: 36, color: "#1d1d1f66" });
     // None to draw: nothing sent, so a host without them still takes the field.

@@ -416,10 +416,11 @@ function inputProps(instance: InputInstance): InputNodeProps {
   if (input.selectionTextColor) props.selectionTextColor = input.selectionTextColor;
   if (input.runs && input.runs.length > 0) props.runs = input.runs.map(serializeRun);
   if (input.highlights && input.highlights.length > 0)
-    props.highlights = input.highlights.map(({ start, end, color }) => ({
+    props.highlights = input.highlights.map(({ start, end, color, textColor }) => ({
       start: offset(start),
       end: offset(end),
       color,
+      ...(textColor ? { textColor } : {}),
     }));
   if (input.lineNumbers)
     props.lineNumbers = {

@@ -10,13 +10,14 @@ use std::rc::Rc;
 
 use sumi::{
     div, prelude::*, px, rgba, AnyElement, App, ClipboardItem, Context, ElementId, HighlightStyle,
-    KeyDownEvent, MouseButton, MouseDownEvent, SharedString, StyledText, UnderlineStyle, Window,
+    Hsla, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, StyledText, UnderlineStyle,
+    Window,
 };
 
 use crate::caret::{paint_caret, paint_selection, placeholder_inset, Drawn};
 use crate::field::{Clipboard, Display, Edit, KeyEnv, Lines};
 use crate::ime::{caret_rect, CaretReported, FieldInput};
-use crate::marks::{highlight_ranges, paint_highlights, paint_line_numbers};
+use crate::marks::{highlight_ranges, highlight_words, paint_highlights, paint_line_numbers};
 use crate::render::mono_family;
 use crate::selection::{follow_drag, PressProps};
 use crate::tree::{parse_color, InputProps, TextAlign};
@@ -168,13 +169,24 @@ pub(crate) fn render_input(
             highlights(&display).pop(),
         )
     };
-    // The selected words in their own colour (`selectionTextColor`), on top.
+    // The highlights' words in their own colours (`textColor`), then the
+    // selected words in theirs (`selectionTextColor`), on top.
+    let plain = showing_placeholder || props.secure;
+    let marked_words: Vec<(Range<usize>, Hsla)> = if plain {
+        Vec::new()
+    } else {
+        highlight_words(&field.buffer, &display, &props.highlights)
+            .into_iter()
+            .map(|(range, color)| (range, rgba(color).into()))
+            .collect()
+    };
+    let highlights = crate::runs::with_words(styled.highlights, &marked_words);
     let selected_words = props.selection_text_color.as_deref().and_then(parse_color);
     let highlights = match (selected_words, display.selection.clone()) {
         (Some(color), Some(selected)) if !showing_placeholder => {
-            crate::runs::with_selected_words(styled.highlights, selected, rgba(color).into())
+            crate::runs::with_selected_words(highlights, selected, rgba(color).into())
         }
-        _ => styled.highlights,
+        _ => highlights,
     };
     let mut text =
         StyledText::new(SharedString::from(display.text.clone())).with_highlights(highlights);

@@ -546,13 +546,17 @@ pub struct SelectionRange {
 }
 
 /// A range washed behind a field's text: UTF-16 offsets into its text, as
-/// a `SelectionRange`'s, and the color it is washed in.
+/// a `SelectionRange`'s, the color it is washed in, and its words' own
+/// color over the runs (`textColor`: a theme's white on a deep wash), when
+/// it has one.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Highlight {
     pub start: usize,
     pub end: usize,
     pub color: String,
+    #[serde(default)]
+    pub text_color: Option<String>,
 }
 
 /// A multiline field's line numbers: a gutter `width` px wide (added to the
