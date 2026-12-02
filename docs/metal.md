@@ -217,7 +217,7 @@ patches change it in place, in order (section "Patches").
   `cornerRadius`,
   `borderColor`, `focusBorderColor`, `width`, `height`, `minHeight`, `flex`,
   `fill`, `autofocus`, `onChange`, `onSubmit`, `onKey`, `selection`
-  (`{"start","end"}`), `onSelection`, `selectionColor`, `runs`, `highlights`
+  (`{"start","end"}`), `onSelection`, `selectionColor`, `selectionTextColor`, `runs`, `highlights`
   (`[{"start","end","color"}]`), `lineNumbers` (`{"width","color"}`), `align`
   (`"right"`: a one-line field's text at its right edge, 2 px in for the
   caret; `textAlign` on the TextInput). A one-line text longer than its field
@@ -320,7 +320,10 @@ patches change it in place, in order (section "Patches").
   (Dashi turns ❖← into Home, ❖↑ into Ctrl+Home, ⌥← into Ctrl+←) gets the
   Mac's moves from these. The selection is drawn behind the text in
   `selectionColor` (a translucent blue without it) while the field is
-  focused; the caret glyph stays at the selection's moving end. The driver
+  focused, and its words in `selectionTextColor` over the runs when it is
+  given (a theme's white on a deep selection; the host says `selectedText`
+  in its `protocol` line, and one from before refuses a tree with it); the
+  caret glyph stays at the selection's moving end. The driver
   reads it through `onSelection`, `{"type":"selection","nodeId","start",
   "end","textHash"}` on every change (UTF-16 offsets into the text,
   JavaScript's string indices, `start <= end`; a composition is not part of
@@ -760,7 +763,8 @@ an app that wants to merge by hand hears every `change`, with both hashes, on
 `transport.onEvent`), `valueRevision` (bump it to write `value` again after
 refusing an edit: the keys typed after the refused one are typed again on
 `value` and heard, on a host that says `revisionRebase`) and
-`selectionColor` on it,
+`selectionColor` and `selectionTextColor` (send it to a host whose
+`protocol` line says `selectedText`: `useHostProtocol()`) on it,
 `runs` (`TextRun`: `start`, `end`, `color`, `backgroundColor`, `fontWeight`,
 `fontStyle`, `textDecorationLine`, `fontSize`, `press`, `fontFamily`:
 `"monospace"` or `"default"`) and `onRunPress`
@@ -779,9 +783,9 @@ host says `shiftTabKey` in its `protocol` line) and `tabSize` (how far
 apart the tab stops are, in `0`s of the field's font: 4 unless given; see "Tab stops"); a run's `color` may be
 translucent (GPUI blends a highlight's color over the text's, so the host
 sends it opaque with its alpha as a fade),
-and `TextInputDefaults`, a context whose value (`{ selectionColor }`) every
-`<TextInput>` below it takes unless it sets its own (a theme gives fields its
-selection color once), and
+and `TextInputDefaults`, a context whose value (`{ selectionColor,
+selectionTextColor }`) every `<TextInput>` below it takes unless it sets its
+own (a theme gives fields its selection's colours once), and
 `<ScrollView>` (a scrolling `<View>`), whose offset the app reads with React
 Native's `onScroll` (called with `ScrollInfo`: `contentOffset`, `contentSize`,
 `layoutMeasurement`, without a `nativeEvent` around them) and

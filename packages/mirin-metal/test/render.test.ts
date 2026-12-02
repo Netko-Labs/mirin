@@ -641,6 +641,29 @@ describe("TextInput", () => {
     const [plain, own] = JSON.parse(transport.sent.at(-1) ?? "").children;
     expect(plain.props.selectionColor).toBe("#00ff0033");
     expect(own.props.selectionColor).toBe("#ff000033");
+    expect(plain.props.selectionTextColor).toBeUndefined();
+    root.unmount();
+  });
+
+  test("TextInputDefaults gives fields the selected words' colour too, and a field's own wins", async () => {
+    const transport = fakeTransport();
+    const root = render(
+      createElement(
+        TextInputDefaults.Provider,
+        { value: { selectionColor: "#AD33F8", selectionTextColor: "#FFFFFF" } },
+        createElement(
+          View,
+          null,
+          createElement(TextInput, { value: "", testID: "plain" }),
+          createElement(TextInput, { value: "", testID: "own", selectionTextColor: "#000000" }),
+        ),
+      ),
+      transport,
+    );
+    await nextCommit();
+    const [plain, own] = JSON.parse(transport.sent.at(-1) ?? "").children;
+    expect(plain.props).toMatchObject({ selectionColor: "#AD33F8", selectionTextColor: "#FFFFFF" });
+    expect(own.props.selectionTextColor).toBe("#000000");
     root.unmount();
   });
 });

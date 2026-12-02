@@ -168,8 +168,16 @@ pub(crate) fn render_input(
             highlights(&display).pop(),
         )
     };
-    let mut text = StyledText::new(SharedString::from(display.text.clone()))
-        .with_highlights(styled.highlights);
+    // The selected words in their own colour (`selectionTextColor`), on top.
+    let selected_words = props.selection_text_color.as_deref().and_then(parse_color);
+    let highlights = match (selected_words, display.selection.clone()) {
+        (Some(color), Some(selected)) if !showing_placeholder => {
+            crate::runs::with_selected_words(styled.highlights, selected, rgba(color).into())
+        }
+        _ => styled.highlights,
+    };
+    let mut text =
+        StyledText::new(SharedString::from(display.text.clone())).with_highlights(highlights);
     if let Some(tab_size) = props.tab_size {
         text = text.with_tab_size(tab_size);
     }

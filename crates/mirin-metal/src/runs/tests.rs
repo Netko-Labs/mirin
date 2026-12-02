@@ -1,6 +1,6 @@
 use sumi::{px, rgba, FontStyle, FontWeight, HighlightStyle, Hsla, Rgba, TextStyle};
 
-use super::{flatten, pressed, style, Units};
+use super::{flatten, pressed, style, with_selected_words, Units};
 use crate::tree::{InputRun, Weight};
 
 fn run(start: usize, end: usize) -> InputRun {
@@ -242,4 +242,35 @@ fn an_empty_family_run_is_dropped() {
         None,
     );
     assert!(styled.families.is_empty());
+}
+
+#[test]
+fn selected_words_take_their_colour_over_the_runs() {
+    let white: Hsla = rgba(0xffff_ffff).into();
+    let bold = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        color: Some(rgba(0x3d3f_56ff).into()),
+        ..HighlightStyle::default()
+    };
+    let drawn = with_selected_words(vec![(2..6, bold)], 4..9, white);
+    assert_eq!(
+        drawn.len(),
+        3,
+        "the run before, the run under the selection, the selection past it"
+    );
+    assert_eq!(drawn[0], (2..4, bold));
+    assert_eq!(drawn[1].0, 4..6);
+    assert_eq!(drawn[1].1.color, Some(white), "the selection's colour wins");
+    assert_eq!(
+        drawn[1].1.font_weight,
+        Some(FontWeight::BOLD),
+        "and the run keeps its weight"
+    );
+    assert_eq!(drawn[2].0, 6..9);
+    assert_eq!(drawn[2].1.color, Some(white));
+    // Nothing selected: the runs as they were.
+    assert_eq!(
+        with_selected_words(vec![(2..6, bold)], 3..3, white),
+        vec![(2..6, bold)]
+    );
 }

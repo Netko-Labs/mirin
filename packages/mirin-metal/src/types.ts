@@ -705,6 +705,12 @@ export interface TextInputProps extends AccessibilityProps {
   /** Drawn behind selected text; defaults to the nearest `TextInputDefaults`, else a translucent blue. */
   selectionColor?: Color;
   /**
+   * The selected words' own colour, over the runs (a theme's white on a deep selection); defaults to the nearest
+   * `TextInputDefaults`, else the field's colour. Only a host whose `protocol` event says `selectedText` draws it
+   * (an older one refuses the tree): send it as `useHostProtocol()` says.
+   */
+  selectionTextColor?: Color;
+  /**
    * How parts of the text are drawn (a Markdown note formatted as it is typed):
    * the value stays plain text, and the caret, selection and edits work as in
    * plain text. Later runs win where they overlap. A host without
@@ -786,6 +792,7 @@ export interface TextSelection {
 /** What every `<TextInput>` below a `TextInputDefaults` provider takes unless it says otherwise. */
 export interface TextInputDefaultProps {
   selectionColor?: Color;
+  selectionTextColor?: Color;
 }
 
 export interface SvgProps {
@@ -928,6 +935,8 @@ export type NativeEvent =
       pulse?: boolean;
       glass?: boolean;
       focusGap?: boolean;
+      /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
+      selectedText?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),

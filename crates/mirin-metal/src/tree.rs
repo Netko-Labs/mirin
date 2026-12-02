@@ -477,6 +477,10 @@ pub struct InputProps {
     /// What is drawn behind selected text; a translucent blue without it.
     #[serde(default)]
     pub selection_color: Option<String>,
+    /// The selected words' own colour, over the runs (a theme's white on a
+    /// deep selection); the field's colour without it.
+    #[serde(default)]
+    pub selection_text_color: Option<String>,
     /// Styled runs over the text (`runs.rs`): color, weight, italic, a wash,
     /// underline, strikethrough, a paragraph's size, and runs a press reports.
     #[serde(default)]
@@ -600,6 +604,7 @@ impl Default for InputProps {
             selection: None,
             on_selection: false,
             selection_color: None,
+            selection_text_color: None,
             runs: Vec::new(),
             highlights: Vec::new(),
             line_numbers: None,
