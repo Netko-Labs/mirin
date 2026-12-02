@@ -3,7 +3,9 @@
 
 use sumi::{point, px, size, Bounds, Pixels, Point};
 
-use super::{highlight_ranges, line_starts, utf16_bytes, visible_bytes, visible_part};
+use super::{
+    highlight_ranges, highlight_words, line_starts, utf16_bytes, visible_bytes, visible_part,
+};
 use crate::caret::Laid;
 use crate::field::Field;
 use crate::tree::Highlight;
@@ -65,6 +67,7 @@ fn highlight(start: usize, end: usize, color: &str) -> Highlight {
         start,
         end,
         color: color.to_owned(),
+        text_color: None,
     }
 }
 
@@ -94,6 +97,37 @@ fn highlights_are_drawn_where_their_text_is() {
         ],
     );
     assert_eq!(ranges, vec![(5..8, 0xffcc_0040), (15..18, 0xffcc_0080)]);
+}
+
+#[test]
+fn only_highlights_with_a_text_color_give_their_words_one() {
+    let field = Field::new("find the word, the end");
+    let display = field.display(false, false);
+    let mut white = highlight(15, 18, "#bd5b00ff");
+    white.text_color = Some("#ffffffff".to_owned());
+    let mut unreadable = highlight(9, 13, "#bd5b00ff");
+    unreadable.text_color = Some("white".to_owned());
+    let highlights = [highlight(5, 8, "#bd5b00ff"), white, unreadable];
+    // Every wash is drawn; only the words that name a color they can be drawn in take it.
+    assert_eq!(
+        highlight_ranges(&field.buffer, &display, &highlights).len(),
+        3
+    );
+    assert_eq!(
+        highlight_words(&field.buffer, &display, &highlights),
+        vec![(15..18, 0xffff_ffff)]
+    );
+}
+
+#[test]
+fn a_highlight_s_text_color_is_read_from_the_tree() {
+    let parsed: Highlight =
+        serde_json::from_str(r##"{"start":1,"end":4,"color":"#bd5b00","textColor":"#ffffff"}"##)
+            .expect("a highlight with its words' color");
+    assert_eq!(parsed.text_color.as_deref(), Some("#ffffff"));
+    let plain: Highlight = serde_json::from_str(r##"{"start":1,"end":4,"color":"#bd5b00"}"##)
+        .expect("a highlight without one");
+    assert_eq!(plain.text_color, None);
 }
 
 #[test]

@@ -34,6 +34,30 @@ pub(crate) fn highlight_ranges(
     display: &Display,
     highlights: &[Highlight],
 ) -> Vec<(Range<usize>, u32)> {
+    shown_ranges(buffer, display, highlights, |highlight| {
+        parse_color(&highlight.color)
+    })
+}
+
+/// The words of the highlights that give them a color of their own
+/// (`textColor`), as byte ranges of the drawn `display`, ordered as
+/// `highlight_ranges`'s.
+pub(crate) fn highlight_words(
+    buffer: &str,
+    display: &Display,
+    highlights: &[Highlight],
+) -> Vec<(Range<usize>, u32)> {
+    shown_ranges(buffer, display, highlights, |highlight| {
+        highlight.text_color.as_deref().and_then(parse_color)
+    })
+}
+
+fn shown_ranges(
+    buffer: &str,
+    display: &Display,
+    highlights: &[Highlight],
+    color: impl Fn(&Highlight) -> Option<u32>,
+) -> Vec<(Range<usize>, u32)> {
     let offsets: Vec<usize> = highlights
         .iter()
         .flat_map(|highlight| [highlight.start, highlight.end])
@@ -47,7 +71,7 @@ pub(crate) fn highlight_ranges(
         .iter()
         .zip(bytes.as_chunks::<2>().0)
         .filter_map(|(highlight, &[start, end])| {
-            let color = parse_color(&highlight.color)?;
+            let color = color(highlight)?;
             (start < end).then(|| (shown(start)..shown(end), color))
         })
         .collect();

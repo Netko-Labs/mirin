@@ -1,6 +1,6 @@
 use sumi::{px, rgba, FontStyle, FontWeight, HighlightStyle, Hsla, Rgba, TextStyle};
 
-use super::{flatten, pressed, style, with_selected_words, Units};
+use super::{flatten, pressed, style, with_selected_words, with_words, Units};
 use crate::tree::{InputRun, Weight};
 
 fn run(start: usize, end: usize) -> InputRun {
@@ -272,5 +272,54 @@ fn selected_words_take_their_colour_over_the_runs() {
     assert_eq!(
         with_selected_words(vec![(2..6, bold)], 3..3, white),
         vec![(2..6, bold)]
+    );
+}
+
+#[test]
+fn a_highlight_s_words_take_its_color_over_the_runs_and_under_the_selection() {
+    let white: Hsla = rgba(0xffff_ffff).into();
+    let bold = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        color: Some(rgba(0x3d3f_56ff).into()),
+        ..HighlightStyle::default()
+    };
+    let drawn = with_words(vec![(0..6, bold)], &[(4..9, white)]);
+    assert_eq!(drawn[0], (0..4, bold));
+    assert_eq!(drawn[1].0, 4..6);
+    assert_eq!(
+        drawn[1].1.color,
+        Some(white),
+        "the match's colour wins over the run's"
+    );
+    assert_eq!(
+        drawn[1].1.font_weight,
+        Some(FontWeight::BOLD),
+        "and the run keeps its weight"
+    );
+    assert_eq!(
+        drawn[2],
+        (
+            6..9,
+            HighlightStyle {
+                color: Some(white),
+                ..HighlightStyle::default()
+            }
+        )
+    );
+    // The selection's words go on top of a match's.
+    let selected: Hsla = rgba(0x0000_00ff).into();
+    let both = with_selected_words(drawn, 7..8, selected);
+    assert!(both.contains(&(
+        7..8,
+        HighlightStyle {
+            color: Some(selected),
+            ..HighlightStyle::default()
+        }
+    )));
+    // No words to colour: the runs as they were.
+    assert_eq!(with_words(vec![(0..6, bold)], &[]), vec![(0..6, bold)]);
+    assert_eq!(
+        with_words(vec![(0..6, bold)], &[(3..3, white)]),
+        vec![(0..6, bold)]
     );
 }

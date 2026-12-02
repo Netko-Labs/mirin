@@ -218,7 +218,7 @@ patches change it in place, in order (section "Patches").
   `borderColor`, `focusBorderColor`, `width`, `height`, `minHeight`, `flex`,
   `fill`, `autofocus`, `onChange`, `onSubmit`, `onKey`, `selection`
   (`{"start","end"}`), `onSelection`, `selectionColor`, `selectionTextColor`, `runs`, `highlights`
-  (`[{"start","end","color"}]`), `lineNumbers` (`{"width","color"}`), `align`
+  (`[{"start","end","color","textColor"}]`), `lineNumbers` (`{"width","color"}`), `align`
   (`"right"`: a one-line field's text at its right edge, 2 px in for the
   caret; `textAlign` on the TextInput). A one-line text longer than its field
   is drawn shifted to keep the caret in view, the least move, never past
@@ -385,7 +385,11 @@ patches change it in place, in order (section "Patches").
   Highlights and line numbers (`src/marks.rs`): `highlights` washes each
   range (UTF-16 offsets into the text, as `selection`'s) in its own color
   behind the glyphs, under the selection, whether or not the field has the
-  keyboard (find's matches, the current one deeper); an input method's
+  keyboard (find's matches, the current one deeper), and draws its words in
+  its `textColor` over the runs when it has one (a theme's white on a deep
+  wash; the selection's words still go on top; the host says
+  `highlightText` in its `protocol` line, and one from before refuses a tree
+  with it); an input method's
   composition at the caret pushes later ones along. `lineNumbers` gives a
   multiline field (never a `secure` one) a gutter `width` px wide at its
   left, added to its `padding`: each line (from the start or a line break,
@@ -769,8 +773,8 @@ refusing an edit: the keys typed after the refused one are typed again on
 `fontStyle`, `textDecorationLine`, `fontSize`, `press`, `fontFamily`:
 `"monospace"` or `"default"`) and `onRunPress`
 (called with `{ run, offset, modifiers }`),
-`highlights` (`TextHighlight[]`, `{ start, end, color }`; an empty list sends
-nothing), `lineNumbers` (`{ width, color }`) and `focusNextOnSubmit` (Enter
+`highlights` (`TextHighlight[]`, `{ start, end, color, textColor }`; an empty list sends
+nothing; send `textColor` to a host whose `protocol` line says `highlightText`), `lineNumbers` (`{ width, color }`) and `focusNextOnSubmit` (Enter
 also moves the keyboard on, as Tab does, in the host, so keys typed right
 after land in the next field: a title, then its body), `submitBehavior`
 (`"submit"` makes Enter submit a multiline field instead of breaking its line:

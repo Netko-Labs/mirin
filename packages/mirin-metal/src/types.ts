@@ -741,6 +741,12 @@ export interface TextHighlight {
   start: number;
   end: number;
   color: Color;
+  /**
+   * Its words' own colour, over the runs (a theme's white on a deep wash); the field's colour without it. Only a
+   * host whose `protocol` event says `highlightText` draws it (an older one refuses the tree): send it as
+   * `useHostProtocol()` says.
+   */
+  textColor?: Color;
 }
 
 /** A multiline field's line-number gutter (`TextInput`'s `lineNumbers`). */
@@ -937,6 +943,8 @@ export type NativeEvent =
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
       selectedText?: boolean;
+      /** It draws a highlight's words in its `textColor` (an older one refuses a tree with it). */
+      highlightText?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),

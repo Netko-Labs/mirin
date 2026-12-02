@@ -673,6 +673,9 @@ fn main() {
         // This host draws a field's selected words in `selectionTextColor`;
         // one from before refuses a tree with it.
         "selectedText": true,
+        // This host draws a highlight's words in its `textColor`; one from
+        // before refuses a tree with it.
+        "highlightText": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
