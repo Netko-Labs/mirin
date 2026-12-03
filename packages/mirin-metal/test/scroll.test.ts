@@ -210,16 +210,16 @@ describe("the wire", () => {
     expect(viewHeadJson("7", props, false)).toBe(
       '{"type":"view","props":{"id":"7","scroll":true}}',
     );
-    expect(viewHeadJson("7", props, false, true)).toBe(
+    expect(viewHeadJson("7", props, false, { scrolls: true })).toBe(
       '{"type":"view","props":{"id":"7","scroll":true,"onScroll":true,"scrollThrottle":50}}',
     );
     // A throttle without a handler, or of nothing, is not sent.
-    expect(viewHeadJson("7", { scrollEventThrottle: 50 }, false, true)).toBe(
+    expect(viewHeadJson("7", { scrollEventThrottle: 50 }, false, { scrolls: true })).toBe(
       '{"type":"view","props":{"id":"7"}}',
     );
-    expect(viewHeadJson("7", { onScroll: () => {}, scrollEventThrottle: 0 }, false, true)).toBe(
-      '{"type":"view","props":{"id":"7","onScroll":true}}',
-    );
+    expect(
+      viewHeadJson("7", { onScroll: () => {}, scrollEventThrottle: 0 }, false, { scrolls: true }),
+    ).toBe('{"type":"view","props":{"id":"7","onScroll":true}}');
   });
 
   test("a scroll event is parsed whole or not at all", () => {

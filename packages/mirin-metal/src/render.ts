@@ -43,6 +43,8 @@ const DISCRETE: ReadonlySet<NativeEvent["type"]> = new Set([
   "windowkey",
   "contextmenu",
   "drop",
+  "focus",
+  "accessaction",
 ]);
 
 function reportError(error: unknown): void {
@@ -79,8 +81,8 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
     onCommit() {
       sync.commit();
     },
-    scroll(id, line) {
-      sync.command(id, line);
+    command(id, line, kind) {
+      sync.command(id, line, kind);
     },
   };
   // A host that says its protocol first gets the first tree once, after it has said it.
@@ -153,6 +155,15 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "hover":
         view(event.nodeId)?.onHoverChange?.(event.hovered, event.bounds);
         break;
+      case "focus": {
+        const info = { focused: event.focused, visible: event.visible };
+        const node = sync.instance(event.nodeId);
+        if (node?.kind === "view" || node?.kind === "input") node.props.onFocusChange?.(info);
+        break;
+      }
+      case "accessaction":
+        view(event.nodeId)?.onAccessibilityAction?.({ action: event.action });
+        break;
       case "pointer": {
         const { nodeId: _id, type: _type, ...info } = event;
         view(event.nodeId)?.onPointer?.(info);
@@ -216,6 +227,9 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
           selectionHash: event.selectionHash === true,
           scroll: event.scroll === true,
           imageError: event.imageError === true,
+          focusCommands: event.focusCommands === true,
+          focusEvents: event.focusEvents === true,
+          accessRoles: event.accessRoles === true,
         });
         break;
       case "resync":

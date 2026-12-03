@@ -26,14 +26,19 @@ export { type DriverEnvOptions, driverEnv } from "./launch.ts";
 export { textHash } from "./lib/text-hash.ts";
 export { createPortal, render } from "./render.ts";
 export type {
+  AccessibilityActionInfo,
   AccessibilityProps,
   AccessibilityRole,
+  AccessibilityState,
+  AccessibilityValue,
   Bounds,
   Color,
   Dimension,
   DotsProps,
   DragFiles,
   DropInfo,
+  FocusChangeInfo,
+  FocusOptions,
   FontWeight,
   FontWeightName,
   GridPlacement,
@@ -61,6 +66,7 @@ export type {
   SvgProps,
   TextHighlight,
   TextInputDefaultProps,
+  TextInputHandle,
   TextInputKey,
   TextInputProps,
   TextInputStyle,

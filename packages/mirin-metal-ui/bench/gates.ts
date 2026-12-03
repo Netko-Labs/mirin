@@ -17,6 +17,9 @@
  * - A scroll view and a long list on `<host>` tell their offset and take
  *   one, their rows changing meanwhile (`@mirinjs/metal`'s
  *   `bench/scroll-check.tsx`).
+ * - The keyboard moved by the app and heard by it, Home and End in a group,
+ *   Escape, a screen reader's step, and a view's pressed and hovered looks
+ *   drawn retained as whole (`@mirinjs/metal`'s `bench/focus-check.tsx`).
  * - A window and an opaque layer surface on `<host>` draw their text by
  *   subpixels when asked, and any other surface in grays
  *   (`surface-text.ts`).
@@ -114,7 +117,7 @@ console.log(
 );
 process.exit(failed === 0 ? 0 : 1);
 
-/** The set: layouts against the reference, retained against not by scale, the window's two, then the scroll check. */
+/** The set: layouts against the reference, retained against not by scale, the window's two, then the scroll and focus checks. */
 function gateSet(host: string, reference: string | undefined): Check[] {
   const layouts = ["grid", "browser", "scroll", "scroll-fractional"];
   const against: Check[] = reference
@@ -150,12 +153,17 @@ function gateSet(host: string, reference: string | undefined): Check[] {
     args: [host],
     script: "scroll-check.ts",
   };
+  const focus: Check = {
+    name: "keyboard, focus events and pressed looks",
+    args: [host],
+    script: "focus-check.ts",
+  };
   const surfaceText: Check = {
     name: "text by subpixels on an opaque surface only",
     args: [host],
     script: "surface-text.ts",
   };
-  return [...against, ...retained, reopen, hideRace, scroll, surfaceText];
+  return [...against, ...retained, reopen, hideRace, scroll, focus, surfaceText];
 }
 
 /** Run the checks, `jobs` at a time; the results in the checks' order. */
