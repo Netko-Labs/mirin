@@ -111,7 +111,7 @@ not yet wired into `mirin dev` / `build` / `release`.
 | Piece | Where | What |
 | --- | --- | --- |
 | `@mirinjs/metal` | `packages/mirin-metal` | The React renderer: `<View>`, `<Text>`, `<TextInput>`, `<ScrollView>`, and a transport to the host. |
-| `@mirinjs/metal-ui` | `packages/mirin-metal-ui` | Being rebuilt as unstyled behaviors (the shadcn/ui port was removed). Today: lucide icons drawn with Metal's `Svg`. |
+| `@mirinjs/metal-ui` | `packages/mirin-metal-ui` | Behaviors without a look: unstyled parts (menus, dialogs, selects, sliders, lists, forms) styled with style objects or Tailwind classes; lucide icons. |
 | `mirin-metal` crate | `crates/mirin-metal` | The renderer and its `mirin-metal-host` binary: GPUI windows, Wayland layer-shell and lock surfaces, text input, accessibility over AT-SPI. Vendors small, documented forks of GPUI, taffy and AccessKit's Unix adapter (`forks/*/MIRIN.md`). |
 
 Platforms: **Linux** (Wayland first, X11 fallback; a Vulkan driver at runtime)

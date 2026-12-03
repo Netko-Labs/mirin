@@ -13,8 +13,8 @@ the same change.
 - Native core: Rust (`crates/mirin-core`) compiled as `libmirin_core`.
 - Renderer/runtime: CEF, with a Bun Worker owning user main-process code.
 - Metal (alpha): the CEF-free flavor; React rendered as GPU UI through sumi
-  (`crates/mirin-metal`, `@mirinjs/metal`; `@mirinjs/metal-ui` is being
-  rebuilt as unstyled behaviors). See `docs/metal.md`.
+  (`crates/mirin-metal`, `@mirinjs/metal`; `@mirinjs/metal-ui`, behaviors
+  without a look). See `docs/metal.md`.
 - CLI: `@mirinjs/cli` drives `mirin dev`, `mirin check`, `mirin doctor`,
   `mirin build`, `mirin release`, `mirin init`, and `mirin skill`.
 - Reference: electrobun is useful for proven approaches, but do not copy from it
@@ -73,9 +73,9 @@ the same change.
 - `packages/create-mirin` - project scaffold package.
 - `packages/mirin-metal` - `@mirinjs/metal`, the React renderer for Metal (write
   normal JSX, rendered as GPU UI through `crates/mirin-metal`).
-- `packages/mirin-metal-ui` - `@mirinjs/metal-ui`, being rebuilt as unstyled
-  behaviors for Metal (the shadcn/ui port was removed); today it exports the
-  lucide icons and keeps the Tailwind translator (`src/tw/`) unexported.
+- `packages/mirin-metal-ui` - `@mirinjs/metal-ui`, behaviors without a look
+  for Metal: unstyled parts (menus, dialogs, selects, forms, …) styled with
+  style objects or Tailwind classes, on UI SDK's model (`docs/metal.md` §2b).
 - `packages/native-*` - prebuilt native packages.
 - `examples/*` - real apps used for behavior checks and feature demos.
 - `docs/*` - architecture, API, platform, getting-started, and convention docs.

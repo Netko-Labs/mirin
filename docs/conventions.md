@@ -57,7 +57,7 @@ packages/
   mirin-cli/        CLI package (`@mirinjs/cli`)
   create-mirin/     scaffold package
   mirin-metal/      `@mirinjs/metal`, the React renderer for Metal (`bench/`: the engine's gates and benches, on the `scenes` corpus)
-  mirin-metal-ui/   `@mirinjs/metal-ui`, being rebuilt as unstyled behaviors (today: lucide icons, an unexported Tailwind translator)
+  mirin-metal-ui/   `@mirinjs/metal-ui`, behaviors without a look: unstyled parts, styled with style objects or Tailwind
   native-*/         prebuilt core, codec, and CEF helper packages
   docs/             the docs site (mirin.netko.dev)
 examples/
