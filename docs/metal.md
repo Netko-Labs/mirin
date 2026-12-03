@@ -1204,7 +1204,18 @@ or read-only `Input` writes its value back over an edit.
 
 Tests: `cd packages/mirin-metal-ui && bun test` mounts parts on a fake
 transport (`test/harness.ts`: press with modifiers, pointer, hover, type,
-field keys and submit, window keys, layout).
+field keys and submit, window keys, layout). On a real host, in check mode
+in a nested compositor (`dashi-comp --backend winit --no-xwayland -c "bun
+bench/parts-check.tsx <host>"`): a menu by keyboard (Space, Down past a
+disabled item, Home, typeahead, Return, Escape, the keyboard back to the
+trigger), a dialog keeping Tab inside, a select stepped while closed and
+opened on its value, a slider's arrow, a press outside a popover.
+`bench/gallery-shot.tsx <host> <dir>` saves pictures of the gallery, light
+and dark, with its layers open, through the compositor's `capture`.
+
+Not yet in the engine: `TextInput` has no `editable` (E7 of the plan), so a
+read-only field refuses an edit by writing its value back (`valueRevision`)
+rather than never taking it.
 
 ## 3. Process model (decision pending)
 
