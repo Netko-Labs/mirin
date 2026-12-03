@@ -5,11 +5,10 @@
  * renders: importing the icons loads none of the data (the whole of `lucide`
  * is 2,000 modules, 16 ms and 8 MB of every start).
  *
- * Two files: `src/icons/core.generated.ts` holds the icons metal-ui's own
- * components draw (`CORE` below) with their data, which they import from
- * there, and `src/icons/icons.generated.ts` the rest. A module with thousands of exports
- * costs a start about 10 ms and 5 MB however little each export does, so an
- * app that uses the components and imports no icon of its own doesn't load it.
+ * Two files: `src/icons/core.generated.ts` holds the icons in `CORE` below
+ * with their data, and `src/icons/icons.generated.ts` the rest. A module with
+ * thousands of exports costs a start about 10 ms and 5 MB however little each
+ * export does, so code that needs only the core icons imports that file alone.
  * Usage: bun scripts/gen-icons.ts
  */
 
@@ -17,7 +16,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as lucide from "lucide";
 
-/** What `src/components` draws: add a name here before importing it from `core.generated.ts`. */
+/**
+ * The icons `core.generated.ts` carries with their data. They were what the shadcn port's components
+ * drew (removed in 2026-12); the list stays until the behaviors that replace them say what they draw.
+ */
 const CORE = new Set([
   "ArrowDown",
   "ArrowLeft",

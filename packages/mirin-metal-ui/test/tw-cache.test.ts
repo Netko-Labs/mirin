@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { type NativeEvent, type NativeTransport, render } from "@mirinjs/metal";
-import { ThemeProvider } from "../src/provider.tsx";
-import { createTheme, darkTokens, lightTokens, useStyleTheme, useTheme } from "../src/theme.ts";
+import { defaultTokens as darkTokens, type ThemeTokens } from "../src/theme.ts";
 import {
   breakpointFloor,
   clearStyleCache,
@@ -9,6 +7,17 @@ import {
   styleFor,
   translate,
 } from "../src/tw/index.ts";
+
+/** Another theme's tokens: what a light palette changes. */
+const lightTokens: ThemeTokens = {
+  ...darkTokens,
+  background: "#ffffff",
+  foreground: "#0a0a0a",
+  card: "#ffffff",
+  primary: "#171717",
+  accent: "#f5f5f5",
+  input: "#e5e5e5",
+};
 
 const state = (overrides: Partial<StyleState> = {}): StyleState => ({
   attrs: {},
@@ -65,13 +74,13 @@ describe("kept styles", () => {
   });
 
   test("a theme made again with the same tokens finds the styles made under the first", () => {
-    const first = createTheme("zinc", "dark");
-    const again = createTheme("zinc", "dark");
-    expect(again.colors).not.toBe(first.colors);
-    const style = styleFor("border bg-card", first.colors, first.radius, state());
-    expect(styleFor("border bg-card", again.colors, again.radius, state())).toBe(style);
-    const other = createTheme("blue", "dark");
-    expect(styleFor("border bg-card", other.colors, other.radius, state())).not.toBe(style);
+    const first: ThemeTokens = { ...darkTokens, card: "#18181b" };
+    const again: ThemeTokens = { ...darkTokens, card: "#18181b" };
+    expect(again).not.toBe(first);
+    const style = styleFor("border bg-card", first, 10, state());
+    expect(styleFor("border bg-card", again, 10, state())).toBe(style);
+    const other: ThemeTokens = { ...darkTokens, card: "#1e3a8a" };
+    expect(styleFor("border bg-card", other, 10, state())).not.toBe(style);
   });
 
   test("variants: one style per outcome, whatever else the element's state holds", () => {
@@ -133,73 +142,5 @@ describe("the breakpoint a width has reached", () => {
     expect([0, 639, 640, 800, 1024, 1300, 4000].map(breakpointFloor)).toEqual([
       0, 0, 640, 768, 1024, 1280, 1536,
     ]);
-  });
-});
-
-describe("a window resized", () => {
-  test("re-renders elements only when a breakpoint is crossed; useTheme() has the width", async () => {
-    const listeners: Array<(event: NativeEvent) => void> = [];
-    let tree = "";
-    const transport: NativeTransport = {
-      send(line) {
-        if (!line.startsWith('{"patch"')) tree = line;
-      },
-      onEvent(listener) {
-        listeners.push(listener);
-      },
-      onClose() {},
-      simulate() {},
-      close() {},
-    };
-    const renders = { styled: 0, exact: 0 };
-    let width = 0;
-    let padding: unknown;
-    function Styled() {
-      renders.styled += 1;
-      const theme = useStyleTheme();
-      padding = styleFor("p-2 lg:p-8", theme.colors, theme.radius, {
-        attrs: {},
-        groups: {},
-        dark: theme.mode === "dark",
-        viewportWidth: theme.viewportWidth,
-      }).view.padding;
-      return null;
-    }
-    function Exact() {
-      renders.exact += 1;
-      width = useTheme().viewportWidth;
-      return null;
-    }
-    const root = render(
-      <ThemeProvider>
-        <div className="p-2">
-          <Styled />
-          <Exact />
-        </div>
-      </ThemeProvider>,
-      transport,
-    );
-    await Bun.sleep(10);
-    const layer = tree.match(/"id":"(\d+)"[^{}]*?"onLayout":true/)?.[1];
-    if (!layer) throw new Error("no layout view in the tree");
-    const resize = async (to: number) => {
-      for (const listener of listeners) {
-        listener({ type: "resize", nodeId: layer, bounds: { x: 0, y: 0, width: to, height: 800 } });
-      }
-      await Bun.sleep(10);
-    };
-    await resize(1300);
-    const before = { ...renders };
-    expect(width).toBe(1300);
-    expect(padding).toBe(32);
-    await resize(1301);
-    await resize(1420);
-    expect(width).toBe(1420);
-    expect(renders.exact).toBe(before.exact + 2);
-    expect(renders.styled).toBe(before.styled);
-    await resize(900);
-    expect(renders.styled).toBe(before.styled + 1);
-    expect(padding).toBe(8);
-    root.unmount();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { darkTokens } from "../src/theme.ts";
+import { defaultTokens as darkTokens } from "../src/theme.ts";
 import { translate } from "../src/tw/index.ts";
 
 const style = (className: string) =>
