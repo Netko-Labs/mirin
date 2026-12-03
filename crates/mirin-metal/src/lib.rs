@@ -68,7 +68,7 @@ pub use events::{AccessAction, EventKind, Modifiers, NativeUiEvent, PointerPhase
 pub use focus::{
     FocusCommand, FOCUS_COMMANDS_MARKER, FOCUS_EVENTS_MARKER, FOCUS_MARKER, GROUP_ENDS_MARKER,
 };
-pub use fonts::{DISPLAY_FONT_MARKER, FONT_WEIGHTS_MARKER};
+pub use fonts::{DISPLAY_FONT_MARKER, FONT_WEIGHTS_MARKER, TABULAR_FIGURES_MARKER};
 pub use glass::{Material, GLASS_MARKER};
 pub use media::IMAGE_ERROR_MARKER;
 pub use patch::{parse_patch, PatchOp, PATCH_MARKER, PATCH_PROTOCOL};

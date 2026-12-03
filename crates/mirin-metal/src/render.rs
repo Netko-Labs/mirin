@@ -654,6 +654,9 @@ fn render_text(props: &TextProps, children: &[String]) -> Div {
     } else if props.display {
         element = element.font_family(crate::fonts::display_family());
     }
+    if props.tabular {
+        element = element.font_features(crate::fonts::tabular_figures());
+    }
     if props.truncate {
         element = one_line(element);
     }
@@ -723,19 +726,19 @@ pub(crate) fn one_line<E: Styled>(element: E) -> E {
 }
 
 /// The system UI sans family (Tailwind's `font-sans` is the system stack),
-/// resolved once through fontconfig; `MIRIN_METAL_FONT` overrides it. GPUI's
+/// resolved once through fontconfig: the family `MIRIN_METAL_FONT` names
+/// when fontconfig has it (a desktop names its UI face so: Dashi's session
+/// names Inter), else fontconfig's `sans-serif` (`fonts::pick_sans`). GPUI's
 /// own default (IBM Plex Sans) is rarely installed, and its fallback face has
 /// no weights, so `font-semibold`/`font-bold` would not render.
 pub(crate) fn sans_family() -> SharedString {
     static FAMILY: OnceLock<SharedString> = OnceLock::new();
     FAMILY
         .get_or_init(|| {
-            if let Ok(family) = std::env::var("MIRIN_METAL_FONT") {
-                if !family.trim().is_empty() {
-                    return family.trim().to_string().into();
-                }
-            }
-            fontconfig_family("sans-serif").unwrap_or_else(|| ".SystemUIFont".into())
+            let named = std::env::var("MIRIN_METAL_FONT").ok();
+            crate::fonts::pick_sans(named.as_deref(), fontconfig_families)
+                .map(SharedString::from)
+                .unwrap_or_else(|| ".SystemUIFont".into())
         })
         .clone()
 }
@@ -818,23 +821,26 @@ fn text_weights(node: &NodeSpec, found: &mut Vec<FontWeight>) {
     }
 }
 
-pub(crate) fn fontconfig_family(pattern: &str) -> Option<SharedString> {
+/// Every family name of fontconfig's best match for `pattern` (a face is
+/// often listed under two: "Inter,Inter Light"), its main name first; none
+/// when `fc-match` is missing or fails. fontconfig always matches something,
+/// so a name is installed only when it is among these.
+pub(crate) fn fontconfig_families(pattern: &str) -> Vec<String> {
     std::process::Command::new("fc-match")
         .args(["-f", "%{family}", pattern])
         .output()
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|family| {
-            family
+        .map(|families| {
+            families
                 .split(',')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_string()
+                .map(str::trim)
+                .filter(|family| !family.is_empty())
+                .map(str::to_owned)
+                .collect()
         })
-        .filter(|family| !family.is_empty())
-        .map(SharedString::from)
+        .unwrap_or_default()
 }
 
 /// The system monospace family, resolved once through fontconfig so `mono`

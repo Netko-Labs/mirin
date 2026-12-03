@@ -1,5 +1,7 @@
-//! A text's weight and its display cut: the nine CSS weights drawn as asked
-//! (`Weight`), and `display`, the family numbers and large titles are set in.
+//! A text's weight, its family and its figures: the nine CSS weights drawn as
+//! asked (`Weight`); the family words are set in (`pick_sans`); `display`, the
+//! family numbers and large titles are set in, the display cut of the words'
+//! own family (`pick_display`); and `tabular`, figures of one width.
 //!
 //! GPUI's text system already finds the face nearest a weight, and draws a
 //! variable face (one with a weight axis) at any weight on it (sumi's
@@ -9,11 +11,11 @@
 //! `display` says `"displayFont":true`: one from before refuses a tree with
 //! either, so a driver sends them only to a host that said so.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use sumi::{FontWeight, SharedString};
+use sumi::{FontFeatures, FontWeight, SharedString};
 
-use crate::render::{fontconfig_family, sans_family};
+use crate::render::{fontconfig_families, sans_family};
 use crate::tree::Weight;
 
 /// In the host binary while it draws all nine weights (`fontWeights`).
@@ -22,8 +24,23 @@ pub const FONT_WEIGHTS_MARKER: &str = "MIRIN_METAL_FONT_WEIGHTS";
 /// In the host binary while a text may ask for the display cut (`displayFont`).
 pub const DISPLAY_FONT_MARKER: &str = "MIRIN_METAL_DISPLAY_FONT";
 
-/// The family a `display` text asks fontconfig for.
-const DISPLAY_FAMILY: &str = "Inter Display";
+/// In the host binary while a text may ask for figures of one width
+/// (`tabularFigures`).
+pub const TABULAR_FIGURES_MARKER: &str = "MIRIN_METAL_TABULAR_FIGURES";
+
+/// What a family's display cut is called after its own name: Inter's is
+/// Inter Display.
+const DISPLAY_CUT: &str = " Display";
+
+/// The OpenType features of a `tabular` text: `tnum`, figures of one width,
+/// so a count that ticks keeps its place and a column of numbers lines up.
+/// A family without the feature draws its own figures.
+pub(crate) fn tabular_figures() -> FontFeatures {
+    static FEATURES: OnceLock<FontFeatures> = OnceLock::new();
+    FEATURES
+        .get_or_init(|| FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])))
+        .clone()
+}
 
 /// The weight GPUI is asked for: CSS's number for each name.
 pub(crate) fn font_weight(weight: Weight) -> FontWeight {
@@ -40,37 +57,69 @@ pub(crate) fn font_weight(weight: Weight) -> FontWeight {
     }
 }
 
-/// The display cut's family, resolved once: `MIRIN_METAL_DISPLAY_FONT`, else
-/// `Inter Display` when fontconfig has it, else the sans family (a desktop
-/// without it draws display text as any other).
+/// The display cut's family, resolved once (`pick_display`):
+/// `MIRIN_METAL_DISPLAY_FONT` when fontconfig has it, else the words' own
+/// family's display cut when fontconfig has that (Inter Display for Inter),
+/// else the words' family itself.
 pub(crate) fn display_family() -> SharedString {
     static FAMILY: OnceLock<SharedString> = OnceLock::new();
     FAMILY
         .get_or_init(|| {
             let named = std::env::var("MIRIN_METAL_DISPLAY_FONT").ok();
-            let found = fontconfig_family(DISPLAY_FAMILY).map(|family| family.to_string());
-            pick_display(named.as_deref(), found.as_deref())
-                .map(SharedString::from)
-                .unwrap_or_else(sans_family)
+            pick_display(named.as_deref(), &sans_family(), fontconfig_families).into()
         })
         .clone()
 }
 
-/// The display family from the override and what fontconfig matched for
-/// `Inter Display`. fontconfig always matches something, so its answer
-/// counts only when it is that family; `None` falls back to the sans one.
-fn pick_display(named: Option<&str>, matched: Option<&str>) -> Option<String> {
+/// The words' family from the override (`MIRIN_METAL_FONT`) and fontconfig,
+/// `families` giving every family name fontconfig matches for a name: the
+/// named family when fontconfig has it, else what it matches for
+/// `sans-serif`; `None` when fontconfig answers nothing. A named family it
+/// lacks is passed over, said on stderr: the text system would draw it in
+/// its fallback face, which has no weights.
+pub(crate) fn pick_sans(
+    named: Option<&str>,
+    families: impl Fn(&str) -> Vec<String>,
+) -> Option<String> {
     if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
-        return Some(named.to_owned());
+        if let Some(family) = installed(named, &families(named)) {
+            return Some(family);
+        }
+        eprintln!("mirin-metal: fontconfig has no {named:?} (MIRIN_METAL_FONT); using sans-serif");
     }
+    families("sans-serif").into_iter().next()
+}
+
+/// The display family for words in `sans`: the override when fontconfig has
+/// it, else `sans`'s own display cut when fontconfig has that, else `sans`.
+/// Numbers and large titles are always set in the words' family: words in
+/// Noto Sans never get Inter Display numbers beside them, though Inter is
+/// installed (before, the display cut was Inter Display whatever the words
+/// were set in).
+fn pick_display(named: Option<&str>, sans: &str, families: impl Fn(&str) -> Vec<String>) -> String {
+    if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
+        if let Some(family) = installed(named, &families(named)) {
+            return family;
+        }
+    }
+    let cut = format!("{sans}{DISPLAY_CUT}");
+    installed(&cut, &families(&cut)).unwrap_or_else(|| sans.to_owned())
+}
+
+/// `family` as fontconfig spells it, when it is among the names fontconfig
+/// matched for it: it always matches something, so a name it lacks comes
+/// back as another family. Its own spelling, since the text system looks a
+/// family up by its exact name ("inter" finds Inter's faces as "Inter").
+fn installed(family: &str, matched: &[String]) -> Option<String> {
     matched
-        .filter(|family| family.eq_ignore_ascii_case(DISPLAY_FAMILY))
-        .map(str::to_owned)
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(family))
+        .cloned()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{font_weight, pick_display};
+    use super::{font_weight, pick_display, pick_sans};
     use crate::tree::{parse_tree, NodeSpec, Weight};
     use sumi::FontWeight;
 
@@ -115,23 +164,87 @@ mod tests {
         );
     }
 
+    /// fontconfig on a machine with Inter and Noto Sans: its own name for an
+    /// installed family (and the second name a face is listed under), else
+    /// its nearest, Noto Sans, the way `fc-match` answers.
+    fn fedora(pattern: &str) -> Vec<String> {
+        // fontconfig matches a family whatever its case, and answers in its own.
+        let names: &[&str] = match pattern.to_ascii_lowercase().as_str() {
+            "inter" => &["Inter"],
+            "inter light" => &["Inter", "Inter Light"],
+            "inter display" => &["Inter Display"],
+            _ => &["Noto Sans"],
+        };
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn nothing(_: &str) -> Vec<String> {
+        Vec::new()
+    }
+
     #[test]
-    fn the_display_cut_is_inter_display_only_when_fontconfig_has_it() {
+    fn a_tabular_text_asks_for_figures_of_one_width() {
+        let json = r#"{"type":"text","props":{"tabular":true,"size":13},"children":["10.0.2.15"]}"#;
+        match parse_tree(json).expect("a tabular text parses") {
+            NodeSpec::Text { props, .. } => assert!(props.tabular),
+            other => panic!("not a text: {other:?}"),
+        }
         assert_eq!(
-            pick_display(None, Some("Inter Display")).as_deref(),
-            Some("Inter Display")
+            super::tabular_figures().tag_value_list(),
+            &[("tnum".to_owned(), 1)]
         );
-        // fontconfig matched its nearest: not the display cut, so the sans family.
-        assert_eq!(pick_display(None, Some("Noto Sans")), None);
-        assert_eq!(pick_display(None, None), None);
-        // The override wins, blank is no override.
+        let plain = r#"{"type":"text","props":{},"children":["Network"]}"#;
+        match parse_tree(plain).expect("a text parses") {
+            NodeSpec::Text { props, .. } => assert!(!props.tabular),
+            other => panic!("not a text: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_words_are_in_the_named_family_only_when_fontconfig_has_it() {
+        assert_eq!(pick_sans(Some("Inter"), fedora).as_deref(), Some("Inter"));
+        // In fontconfig's own spelling: the text system looks families up by name.
+        assert_eq!(pick_sans(Some(" inter "), fedora).as_deref(), Some("Inter"));
+        // A face's second name counts: fontconfig has it.
         assert_eq!(
-            pick_display(Some(" Fira Sans "), Some("Inter Display")).as_deref(),
-            Some("Fira Sans")
+            pick_sans(Some("Inter Light"), fedora).as_deref(),
+            Some("Inter Light")
         );
+        // Not installed: fontconfig's sans-serif, not a family drawn in a weightless fallback.
         assert_eq!(
-            pick_display(Some("  "), Some("Inter Display")).as_deref(),
-            Some("Inter Display")
+            pick_sans(Some("Fira Sans"), fedora).as_deref(),
+            Some("Noto Sans")
         );
+        // None named, or blank: sans-serif.
+        assert_eq!(pick_sans(None, fedora).as_deref(), Some("Noto Sans"));
+        assert_eq!(pick_sans(Some("  "), fedora).as_deref(), Some("Noto Sans"));
+        // No fontconfig: the caller's fallback.
+        assert_eq!(pick_sans(Some("Inter"), nothing), None);
+    }
+
+    #[test]
+    fn the_display_cut_follows_the_words_family() {
+        // Words in Inter: numbers in Inter Display.
+        assert_eq!(pick_display(None, "Inter", fedora), "Inter Display");
+        // Words in Noto Sans, though Inter Display is installed: numbers in
+        // Noto Sans too (before, Inter Display numbers sat beside Noto words).
+        assert_eq!(pick_display(None, "Noto Sans", fedora), "Noto Sans");
+        // A family with no display cut draws display text as any other.
+        assert_eq!(pick_display(None, "Inter Display", fedora), "Inter Display");
+        assert_eq!(pick_display(None, "Inter", nothing), "Inter");
+    }
+
+    #[test]
+    fn the_display_override_counts_only_when_fontconfig_has_it() {
+        assert_eq!(
+            pick_display(Some(" inter display "), "Noto Sans", fedora),
+            "Inter Display"
+        );
+        // Not installed, or blank: the words' own cut.
+        assert_eq!(
+            pick_display(Some("Fira Sans"), "Inter", fedora),
+            "Inter Display"
+        );
+        assert_eq!(pick_display(Some("  "), "Inter", fedora), "Inter Display");
     }
 }

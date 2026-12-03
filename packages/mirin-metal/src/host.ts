@@ -112,6 +112,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.groupEnds === true ? { groupEnds: true } : {}),
             ...(record.accessRoles === true ? { accessRoles: true } : {}),
             ...(record.stateLooks === true ? { stateLooks: true } : {}),
+            ...(record.tabularFigures === true ? { tabularFigures: true } : {}),
           }
         : null;
     case "settled":
