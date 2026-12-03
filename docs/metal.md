@@ -1736,8 +1736,16 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   list), `nativeID` on a view, a text and a field, and
   `onAccessibilityAction({ action })` on a view (said to the host only when
   it said `accessRoles`). Checked against AccessKit's own tree in
-  `access/tests/roles.rs`, and through the AT-SPI layer's actions and
-  states in its fork's tests; not yet with a screen reader on the bus.
+  `access/tests/roles.rs`, through the AT-SPI layer's actions and states in
+  its fork's tests, and over the bus by an AT-SPI client (Atspi, as Orca
+  reads it): `bench/a11y/roles.tsx` in `@mirinjs/metal`, under
+  `bench/a11y/run.sh on` (a private session and accessibility bus) in a
+  nested compositor, reads each role, name, description, state, value and
+  range, action and `CONTROLLER_FOR`, then calls `increment`,
+  `SetCurrentValue` and a disclosure's `expand` and checks the app heard
+  each. Until 2026-12-03 the host passed on only a press, a focus and a
+  field's edits from AccessKit (`access/linux.rs`), so a disclosure's
+  `expand` and `collapse` reached AT-SPI and did nothing; they press it now.
 - **A field's text.** Every field publishes its text as AccessKit text runs
   (`access/text.rs`), so AT-SPI gives it `Text` and `EditableText`: an agent,
   Orca or dictation reads its words (`GetText`), the caret
