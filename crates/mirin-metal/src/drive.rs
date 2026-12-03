@@ -562,6 +562,8 @@ struct Turn {
     title: Option<String>,
     size: Option<(f32, f32)>,
     min_size: Option<(f32, f32)>,
+    /// A layer surface's new exclusive zone, after the turn's size.
+    exclusive_zone: Option<i32>,
     /// What the driver asked of scroll views, in order, after the turn's trees.
     scrolls: Vec<ScrollCommand>,
     /// Where the driver moved the keyboard, in order, after the scrolls.
@@ -580,6 +582,25 @@ impl Asked {
     fn is_empty(&self) -> bool {
         self.scrolls.is_empty() && self.focus.is_empty()
     }
+}
+
+/// What a turn asks of the window itself, in the order it is done.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum WindowCommand {
+    MinSize(f32, f32),
+    Size(f32, f32),
+    ExclusiveZone(i32),
+}
+
+/// A turn's window commands in order: the least size first (a window grown
+/// to show a sidebar is never under it), then the size, then a layer
+/// surface's zone, whose commit (sumi commits it at once) carries the new
+/// height with it, so windows move out of a grown panel's way as it grows.
+fn window_commands(turn: &Turn) -> Vec<WindowCommand> {
+    let least = turn.min_size.map(|(w, h)| WindowCommand::MinSize(w, h));
+    let size = turn.size.map(|(w, h)| WindowCommand::Size(w, h));
+    let zone = turn.exclusive_zone.map(WindowCommand::ExclusiveZone);
+    [least, size, zone].into_iter().flatten().collect()
 }
 
 /// How many scroll commands are kept for a window that is not shown: an
@@ -828,6 +849,9 @@ impl Drive {
                 HostMessage::Driver(DriverMessage::MinSize(width, height)) => {
                     turn.min_size = Some((width, height));
                 }
+                HostMessage::Driver(DriverMessage::ExclusiveZone(zone)) => {
+                    turn.exclusive_zone = Some(zone);
+                }
                 HostMessage::Driver(DriverMessage::Scroll(command)) => turn.scrolls.push(command),
                 HostMessage::Driver(DriverMessage::Focus(command)) => turn.focus.push(command),
                 HostMessage::Driver(DriverMessage::ReduceMotion(reduce)) => {
@@ -887,6 +911,8 @@ impl Drive {
         turn.title = None;
         turn.size = None;
         turn.min_size = None;
+        // The next open's surface says its zone.
+        turn.exclusive_zone = None;
         // For the window the next open makes: it opens scrolled as asked.
         self.held_scrolls.append(&mut turn.scrolls);
         let over = self.held_scrolls.len().saturating_sub(HELD_SCROLLS);
@@ -910,6 +936,8 @@ impl Drive {
             self.hold(&mut turn);
             return true;
         };
+        // What it asks of the window itself, before its title is taken.
+        let commands = window_commands(&turn);
         if let Some(title) = turn.title {
             let _ = window.update(cx, |view, window, _cx| {
                 window.set_window_title(&title);
@@ -919,16 +947,14 @@ impl Drive {
             });
         }
         // Whether this turn does anything to the window.
-        let mut touched = turn.size.is_some() || turn.min_size.is_some();
-        // The least size first: a window grown to show a sidebar is never under it.
-        if let Some((width, height)) = turn.min_size {
-            let _ = window.update(cx, |_view, window, _cx| {
-                window.set_window_min_size(size(px(width), px(height)));
-            });
-        }
-        if let Some((width, height)) = turn.size {
-            let _ = window.update(cx, |_view, window, _cx| {
-                window.resize(size(px(width), px(height)));
+        let mut touched = !commands.is_empty();
+        for command in commands {
+            let _ = window.update(cx, |_view, window, _cx| match command {
+                WindowCommand::MinSize(width, height) => {
+                    window.set_window_min_size(size(px(width), px(height)));
+                }
+                WindowCommand::Size(width, height) => window.resize(size(px(width), px(height))),
+                WindowCommand::ExclusiveZone(zone) => window.set_exclusive_zone(px(zone as f32)),
             });
         }
         let (sims, settle) = take_due(&mut self.pending);
@@ -1201,6 +1227,47 @@ mod tests {
         );
         assert_eq!(first.title.as_deref(), Some("Software"));
         assert!(first.rest.is_empty());
+    }
+
+    #[test]
+    fn a_panel_moves_its_zone_after_its_size() {
+        use super::{window_commands, Turn, WindowCommand};
+        let turn = Turn {
+            exclusive_zone: Some(42),
+            size: Some((1.0, 42.0)),
+            min_size: Some((1.0, 28.0)),
+            ..Turn::default()
+        };
+        assert_eq!(
+            window_commands(&turn),
+            [
+                WindowCommand::MinSize(1.0, 28.0),
+                WindowCommand::Size(1.0, 42.0),
+                WindowCommand::ExclusiveZone(42),
+            ]
+        );
+        // A zone alone (the height already right) is a command too.
+        let zone = Turn {
+            exclusive_zone: Some(28),
+            ..Turn::default()
+        };
+        assert_eq!(window_commands(&zone), [WindowCommand::ExclusiveZone(28)]);
+        assert!(window_commands(&Turn::default()).is_empty());
+    }
+
+    #[test]
+    fn a_zone_sent_before_the_window_opens_waits_for_it() {
+        let mut first = FirstTree::default();
+        first.take(HostMessage::Driver(DriverMessage::Size(1.0, 42.0)));
+        first.take(HostMessage::Driver(DriverMessage::ExclusiveZone(42)));
+        first.take(tree("#ffffff"));
+        assert!(matches!(
+            first.rest.as_slice(),
+            [
+                HostMessage::Driver(DriverMessage::Size(..)),
+                HostMessage::Driver(DriverMessage::ExclusiveZone(42))
+            ]
+        ));
     }
 
     #[test]
