@@ -14,7 +14,7 @@
 import { TextInput, type TextInputProps } from "@mirinjs/metal";
 import type { ReactElement } from "react";
 import { useRef } from "react";
-import { useFieldControl, useFormValue } from "../behaviors/field.tsx";
+import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import type { FocusTarget } from "../behaviors/layer.tsx";
 import type { ChangeDetails } from "../kernel/controllable.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
@@ -94,6 +94,7 @@ function inputPrimitive(name: string, multiline: boolean) {
           onChangeText: (text: string) => api.type(text, disabled || readOnly),
           onFocusChange: ({ focused }: { focused: boolean }) => api.focused(focused),
           accessibilityState: { disabled, invalid, required, readonly: readOnly },
+          ...fieldRelations(field),
         },
         data: { disabled, readonly: readOnly, invalid, required, focused: state.focused },
       };

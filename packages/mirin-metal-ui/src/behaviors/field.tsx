@@ -25,12 +25,32 @@ export interface FieldFlags {
 }
 
 export interface FieldValue extends FieldFlags {
+  /** `nativeID`s of the field's label, description and error, for its control's relations. */
+  labelId: string;
+  descriptionId: string;
+  errorId: string;
   /** The control's activation, for its label: set by the control. */
   activate(): void;
   setActivate(activate: (() => void) | null): void;
 }
 
 const FieldContext = createContext<FieldValue | null>(null);
+let fieldCount = 0;
+
+/**
+ * What a control in a field says to a screen reader: named by the field's
+ * label, described by its description and, while invalid, its error. Ids
+ * no view carries are dropped by the host.
+ */
+export function fieldRelations(field: FieldValue | null): Record<string, unknown> {
+  if (!field) return {};
+  return {
+    accessibilityLabelledBy: field.labelId,
+    accessibilityDescribedBy: field.invalid
+      ? [field.descriptionId, field.errorId]
+      : field.descriptionId,
+  };
+}
 
 export function FieldProvider({
   flags,
@@ -40,6 +60,9 @@ export function FieldProvider({
   children?: ReactNode;
 }): ReactElement {
   const activate = useRef<(() => void) | null>(null);
+  const id = useRef<string | null>(null);
+  id.current ??= `field-${++fieldCount}`;
+  const base = id.current;
   const { invalid, required, disabled, readOnly } = flags;
   const value = useMemo<FieldValue>(
     () => ({
@@ -47,12 +70,15 @@ export function FieldProvider({
       required,
       disabled,
       readOnly,
+      labelId: `${base}-label`,
+      descriptionId: `${base}-description`,
+      errorId: `${base}-error`,
       activate: () => activate.current?.(),
       setActivate: (next) => {
         activate.current = next;
       },
     }),
-    [invalid, required, disabled, readOnly],
+    [invalid, required, disabled, readOnly, base],
   );
   return <FieldContext.Provider value={value}>{children}</FieldContext.Provider>;
 }

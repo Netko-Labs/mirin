@@ -154,12 +154,18 @@ export function applyUtility(
   const sign = negative ? -1 : 1;
   const { view, text, input } = acc;
 
-  if (target === "hover") {
+  // Looks the host draws on hover and press, in the same frame (no round trip):
+  // backgrounds and border colors, and a hovered view's text color.
+  if (target === "hover" || target === "pressed") {
+    const isHover = target === "hover";
     const bg = token.match(/^bg-(.+)$/);
-    if (bg) {
-      const resolved = color(bg[1] ?? "", theme);
-      if (resolved) view.hoverBackgroundColor = resolved;
-    }
+    const border = token.match(/^border-(.+)$/);
+    const ink = token.match(/^text-(.+)$/);
+    const resolved = color((bg ?? border ?? ink)?.[1] ?? "", theme);
+    if (!resolved) return;
+    if (bg) view[isHover ? "hoverBackgroundColor" : "pressedBackgroundColor"] = resolved;
+    else if (border) view[isHover ? "hoverBorderColor" : "pressedBorderColor"] = resolved;
+    else if (ink && isHover) text.hoverColor = resolved;
     return;
   }
   if (target === "placeholder") {

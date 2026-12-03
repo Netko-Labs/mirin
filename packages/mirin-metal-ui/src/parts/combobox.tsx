@@ -17,7 +17,7 @@
 import { type Bounds, TextInput, type TextInputProps } from "@mirinjs/metal";
 import type { ReactElement } from "react";
 import { createContext, createElement, useContext, useRef } from "react";
-import { useFieldControl, useFormValue } from "../behaviors/field.tsx";
+import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import { type FocusTarget, useLayer } from "../behaviors/layer.tsx";
 import { type Align, type Side, usePosition } from "../behaviors/position.ts";
 import { usePresence } from "../behaviors/presence.ts";
@@ -137,7 +137,7 @@ export const comboboxPrimitive = definePrimitive({
         createElement(HighlightContext.Provider, { value: state.highlighted }, element),
     }),
     input: (state, api) => {
-      useFieldControl(() => api.field.current?.focus?.({ visible: true }));
+      const field = useFieldControl(() => api.field.current?.focus?.({ visible: true }));
       useFormValue(state.name, state.value ?? undefined);
       const revision = useRef(0);
       return {
@@ -159,6 +159,7 @@ export const comboboxPrimitive = definePrimitive({
           onSubmitEditing: () => api.choose(state.highlighted, "keyboard"),
           accessibilityRole: "combobox",
           accessibilityState: { expanded: state.open, disabled: state.disabled },
+          ...fieldRelations(field),
         },
         data: { state: state.open ? "open" : "closed", disabled: state.disabled },
       };

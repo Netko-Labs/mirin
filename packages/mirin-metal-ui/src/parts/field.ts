@@ -50,16 +50,28 @@ export const fieldPrimitive = definePrimitive({
   label: (state) => {
     const field = useField();
     return {
-      props: { onPress: () => field?.activate() },
+      props: {
+        onPress: () => field?.activate(),
+        ...(field ? { nativeID: field.labelId } : {}),
+      },
       data: { invalid: state.invalid, required: state.required, disabled: state.disabled },
     };
   },
-  description: () => ({}),
-  error: (state) => ({
-    element: state.invalid ? "view" : "hidden",
-    props: { accessibilityLiveRegion: "polite" },
-    data: { invalid: true },
-  }),
+  description: () => {
+    const field = useField();
+    return { props: field ? { nativeID: field.descriptionId } : {} };
+  },
+  error: (state) => {
+    const field = useField();
+    return {
+      element: state.invalid ? "view" : "hidden",
+      props: {
+        accessibilityLiveRegion: "polite",
+        ...(field ? { nativeID: field.errorId } : {}),
+      },
+      data: { invalid: true },
+    };
+  },
 });
 
 export const Field = createParts(fieldPrimitive);

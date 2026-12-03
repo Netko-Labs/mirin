@@ -9,7 +9,7 @@
  *   </Checkbox.Root>
  */
 
-import { useFieldControl, useFormValue } from "../behaviors/field.tsx";
+import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import type { ChangeDetails } from "../kernel/controllable.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
 
@@ -80,6 +80,7 @@ export const checkboxPrimitive = definePrimitive({
           invalid,
         },
         onPress: disabled ? null : (event: unknown) => api.toggle(event),
+        ...fieldRelations(field),
       },
       data: { state: checkedName(state.checked), disabled, invalid },
       control: { disabled },

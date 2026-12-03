@@ -42,12 +42,14 @@ const CENTRED = {
   justifyContent: "center",
 } as const;
 
+let dialogCount = 0;
+
 export const dialogPrimitive = definePrimitive({
   name: "dialog",
   options: OPEN_OPTIONS,
   state: (options: OpenOptions) => openState(options),
   sync: openSync,
-  api: (context) => openApi(context),
+  api: (context) => ({ ...openApi(context), id: `dialog-${++dialogCount}` }),
 }).parts(
   {
     root: () => ({ element: "none" }),
@@ -64,13 +66,21 @@ export const dialogPrimitive = definePrimitive({
       });
       if (!presence.isMounted) return { element: "hidden" };
       return {
-        props: { ...layer.props, accessibilityRole: "dialog" },
+        props: {
+          ...layer.props,
+          accessibilityRole: "dialog",
+          // Named by its title, described by its description (ids no view carries are dropped).
+          accessibilityLabelledBy: `${api.id}-title`,
+          accessibilityDescribedBy: `${api.id}-description`,
+        },
         data: { state: presence.state },
         wrap: (element) => layer.portal(<View style={CENTRED}>{element}</View>),
       };
     },
-    title: () => ({ props: { accessibilityRole: "heading" } }),
-    description: () => ({}),
+    title: (_state, api) => ({
+      props: { accessibilityRole: "heading", nativeID: `${api.id}-title` },
+    }),
+    description: (_state, api) => ({ props: { nativeID: `${api.id}-description` } }),
     close: (state, api) => ({
       props: {
         focusable: true,

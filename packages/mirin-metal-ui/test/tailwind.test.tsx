@@ -73,3 +73,25 @@ test("tw() for a plain view: flex is a row, space-y a gap, hover a host-drawn ba
   expect(style.view.hoverBackgroundColor).toBe(defaultTokens.light.color.accent);
   expect(tw("hidden", defaultTokens.light).hidden).toBe(true);
 });
+
+test("hover and active become host-drawn looks; focus and highlight read the part's attributes", () => {
+  const c = defaultTokens.light.color;
+  const looks = tw(
+    "hover:border-ring hover:text-primary active:bg-muted active:border-input",
+    defaultTokens.light,
+  );
+  expect(looks.view.hoverBorderColor).toBe(c.ring);
+  expect(looks.text.hoverColor).toBe(c.primary);
+  expect(looks.view.pressedBackgroundColor).toBe(c.muted);
+  expect(looks.view.pressedBorderColor).toBe(c.input);
+  const keyed = "data-[highlighted]:bg-accent focus-visible:border-ring disabled:opacity-50";
+  expect(tw(keyed, defaultTokens.light).view.backgroundColor).toBeUndefined();
+  const on = tw(keyed, defaultTokens.light, {
+    "data-highlighted": "",
+    "data-focus-visible": "",
+    "data-disabled": "",
+  });
+  expect(on.view.backgroundColor).toBe(c.accent);
+  expect(on.view.borderColor).toBe(c.ring);
+  expect(on.view.opacity).toBe(0.5);
+});

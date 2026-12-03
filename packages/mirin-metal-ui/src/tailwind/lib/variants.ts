@@ -37,7 +37,7 @@ export const emptyState: StyleState = {
 };
 
 /** Where a utility under a variant should land. */
-export type VariantTarget = "self" | "hover" | "placeholder" | "svg" | "skip";
+export type VariantTarget = "self" | "hover" | "pressed" | "placeholder" | "svg" | "skip";
 
 const BREAKPOINTS: Record<string, number> = {
   sm: 640,
@@ -164,9 +164,14 @@ function evaluate(variant: string, state: StyleState): VariantTarget {
     const selector = variant.slice(4);
     return state.has?.some((entry) => matchHas(selector, entry)) ? "self" : "skip";
   }
-  // Pointer UI: keyboard focus and Radix's highlight both read as hover.
-  if (variant === "hover" || variant === "focus" || variant === "data-[highlighted]")
-    return "hover";
+  // The host draws these in the same frame: a hover's and a press's looks.
+  if (variant === "hover") return "hover";
+  if (variant === "active") return "pressed";
+  // A part says where the keyboard is (`data-focused`, `data-focus-visible`).
+  if (variant === "focus" || variant === "focus-within")
+    return state.attrs["data-focused"] !== undefined ? "self" : "skip";
+  if (variant === "focus-visible")
+    return state.attrs["data-focus-visible"] !== undefined ? "self" : "skip";
   if (variant === "*") return "svg";
   if (variant === "[svg]") return "self";
   if (variant === "placeholder") return "placeholder";
@@ -178,13 +183,17 @@ function evaluate(variant: string, state: StyleState): VariantTarget {
   if (max) return state.viewportWidth < (BREAKPOINTS[max[1] ?? ""] ?? 0) ? "self" : "skip";
   const container = variant.match(/^@(?:max-)?(xs|sm|md|lg|xl|2xl|3xl|4xl)(?:\/\w+)?$/);
   if (container) return variant.startsWith("@max") ? "skip" : "self";
-  if (variant === "disabled") return truthy(state.attrs.disabled) ? "self" : "skip";
-  if (variant === "enabled") return truthy(state.attrs.disabled) ? "skip" : "self";
-  if (variant === "checked") return truthy(state.attrs.checked) ? "self" : "skip";
+  const isDisabled = truthy(state.attrs.disabled) || state.attrs["data-disabled"] !== undefined;
+  if (variant === "disabled") return isDisabled ? "self" : "skip";
+  if (variant === "enabled") return isDisabled ? "skip" : "self";
+  if (variant === "checked") return isChecked(state.attrs) ? "self" : "skip";
   // Box sets these from the element's position among its siblings.
   if (variant === "first") return state.attrs["data-metal-first"] === true ? "self" : "skip";
   if (variant === "last") return state.attrs["data-metal-last"] === true ? "self" : "skip";
-  if (variant === "invalid") return truthy(state.attrs["aria-invalid"]) ? "self" : "skip";
+  if (variant === "invalid")
+    return truthy(state.attrs["aria-invalid"]) || state.attrs["data-invalid"] !== undefined
+      ? "self"
+      : "skip";
   if (variant === "open") {
     return truthy(state.attrs.open) || state.attrs["data-state"] === "open" ? "self" : "skip";
   }

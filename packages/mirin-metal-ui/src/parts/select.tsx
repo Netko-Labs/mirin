@@ -16,7 +16,7 @@
 
 import { Text } from "@mirinjs/metal";
 import { useContext } from "react";
-import { useFieldControl, useFormValue } from "../behaviors/field.tsx";
+import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import { StepKeys } from "../behaviors/step-keys.tsx";
 import type { ChangeDetails } from "../kernel/controllable.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
@@ -104,7 +104,7 @@ export const selectPrimitive = definePrimitive({
   {
     root: () => ({ element: "none" }),
     trigger: (state, api) => {
-      useFieldControl(() => api.setOpen(true, { reason: "label" }));
+      const field = useFieldControl(() => api.setOpen(true, { reason: "label" }));
       useFormValue(state.name, state.value ?? undefined, api.reset);
       const base = pressTrigger(state, api, "combobox");
       const items = state.items?.filter((item) => !item.disabled);
@@ -115,6 +115,7 @@ export const selectPrimitive = definePrimitive({
           ...base.props,
           ...(state.disabled ? { focusable: false, onPress: null } : {}),
           ...(items ? { focusable: false } : {}),
+          ...fieldRelations(field),
           style: { position: "relative" },
         },
         data: { ...base.data, disabled: state.disabled, placeholder: state.value === null },
