@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Choice and form parts on a fake transport: Checkbox, RadioGroup, Tabs,
  * Collapsible, Slider, Listbox, Select, Combobox, Input, Field and Form,

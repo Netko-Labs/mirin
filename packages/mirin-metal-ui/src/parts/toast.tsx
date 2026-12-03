@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Toasts: short notices that come and go on their own. `toast()` adds one
  * from anywhere; a `Toast.Region` shows the list in a corner of the window

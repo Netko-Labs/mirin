@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Parts styled with Tailwind classes: variants are checked against the
  * part's own `data-*` attributes, tokens come from the theme, and `style`

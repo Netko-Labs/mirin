@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * A slider over a range. Press anywhere on the track to set it, or press
  * and drag: Metal keeps sending the pointer to the track until the button

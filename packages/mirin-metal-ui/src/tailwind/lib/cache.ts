@@ -9,7 +9,7 @@
  * never write to it. `translate` (the public entry) builds a fresh one.
  */
 
-import type { ThemeTokens } from "../theme.ts";
+import type { ThemeTokens } from "./tokens.ts";
 import { applyUtility, emptyStyle, type TwStyle } from "./utilities.ts";
 import { resolveVariants, type StyleState, splitVariants, type VariantTarget } from "./variants.ts";
 

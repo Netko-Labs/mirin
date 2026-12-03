@@ -4,7 +4,7 @@ import * as lucide from "lucide";
 import * as core from "../src/icons/core.generated.ts";
 import * as icons from "../src/icons/index.ts";
 import { createLucideIcon, type IconNode, type LucideIcon } from "../src/icons/index.ts";
-import { defaultStyleTheme, defaultTokens, StyleThemeContext } from "../src/theme.ts";
+import { defaultTokens, ThemeProvider } from "../src/styling/theme.ts";
 import { mount, type TreeNode } from "./harness.ts";
 
 /** lucide's data for an icon as the markup Metal draws, written out independently of `create.tsx`. */
@@ -98,24 +98,25 @@ test("an icon is 16 px in the theme's foreground unless its props or className s
     visit(tree);
     return out;
   };
-  const light = { ...defaultTokens, foreground: "#0a0a0a", mutedForeground: "#737373" };
+  const dark = defaultTokens.dark.color;
+  const light = defaultTokens.light.color;
   const h = await mount(
     <View>
       <Dot />
       <Dot size={24} color="#ff0000" />
       <Dot className="size-5 text-muted-foreground" />
-      <StyleThemeContext value={{ ...defaultStyleTheme, colors: light, mode: "light" }}>
+      <ThemeProvider mode="dark">
         <Dot />
         <Dot className="text-muted-foreground" />
-      </StyleThemeContext>
+      </ThemeProvider>
     </View>,
   );
   expect(svgs(h.tree()).map((props) => [props.width, props.height, props.color])).toEqual([
-    [16, 16, defaultTokens.foreground],
+    [16, 16, light.foreground],
     [24, 24, "#ff0000"],
-    [20, 20, defaultTokens.mutedForeground],
-    [16, 16, "#0a0a0a"],
-    [16, 16, "#737373"],
+    [20, 20, light.mutedForeground],
+    [16, 16, dark.foreground],
+    [16, 16, dark.mutedForeground],
   ]);
   h.unmount();
 });

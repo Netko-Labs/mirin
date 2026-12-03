@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * The gallery mounts in both looks and modes, and its layers open from
  * either side: it is the parts' worked example, so it must not rot.

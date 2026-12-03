@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * The gallery: every metal-ui part, styled both ways side by side (style
  * objects on the left, Tailwind on the right), with toasts.

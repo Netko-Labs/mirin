@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * A primitive's parts as components (`Switch.Root`, `Switch.Thumb`) and as
  * a hook for plain views. Every part takes `style` and `className` (each a

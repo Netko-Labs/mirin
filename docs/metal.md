@@ -1060,36 +1060,72 @@ Space) through its compositor's `suspend` request. An app that polls stops
 meanwhile (Dashi's Activity Monitor); GPUI keeps drawing as before, which
 costs nothing while the compositor sends no frame callbacks.
 
-## 2b. `@mirinjs/metal-ui`: being rebuilt as behaviors
+## 2b. `@mirinjs/metal-ui`: behaviors without a look
 
-`packages/mirin-metal-ui` was a 1:1 port of shadcn/ui `main` onto Metal:
-every upstream component and registry example with its markup, props,
-variants and `className` strings, a JSX runtime that drew `div`, `button`,
-`input` and the rest through Metal views, primitives in place of Radix and
-the other libraries shadcn uses, a portal overlay layer, and a Tailwind
-engine for the class strings. The owner removed it in 2026-12 to rebuild
-the package as unstyled behaviors. No copy is kept. It was never published,
-and nothing outside the package imported it: Dashi uses `@mirinjs/metal`
-alone (section 5c). Its example browser was the corpus of the engine's
-gates and benches. They now run on `scenes`, `@mirinjs/metal`'s own
-(section 6, "Validate an engine change"), and numbers measured on the
-browser are labeled so in section 5b.
+`packages/mirin-metal-ui` gives Metal apps behaviors without a look: focus,
+keys, layers, placement, selection, forms and accessibility, as unstyled
+parts on UI SDK's model (vercel-labs/ui: a primitive is options, state, an
+api and named parts). It takes UI SDK's design and none of its code, which
+needs a DOM (its core reads `activeElement`, `MutationObserver`,
+`getComputedStyle`). Public API: `docs/api-design.md` §1b. An agent's guide:
+`packages/create-mirin/skill/reference/metal-ui.md`.
 
-What is left in the package:
+It replaced a 1:1 port of shadcn/ui (removed 2026-12, never published, no
+copy kept). The port's example browser was the corpus of the engine's gates
+and benches; they now run on `scenes`, `@mirinjs/metal`'s own (section 6,
+"Validate an engine change"), and numbers measured on the browser are
+labeled so in section 5b.
 
-- `@mirinjs/metal-ui/icons` and `/icons/create`: the lucide icons under
-  their lucide-react names, drawn with `Svg`. An icon is 16 px in the
-  theme's foreground unless its `size`, `color` or `className` says
-  otherwise. Its data loads when it first renders.
-- `src/tw/`, the Tailwind-class-to-style translator (variants against an
-  element's attributes, breakpoints, grid, the v4 palette). It is not
-  exported; it becomes an opt-in entry next.
-- `src/theme.ts`: the token type the translator reads, one default set of
-  tokens (shadcn's neutral dark) and the context icons read a theme from.
-- `test/harness.ts`, which mounts a tree on a fake transport and fires the
-  events a host would, for the behaviors' tests.
+- **Kernel** (`src/kernel/`, `/kernel`): `definePrimitive({ name, options,
+  state, sync, api }).parts({ … })` (two calls, so TypeScript knows the
+  state and api before it types the parts), `createParts` (`Switch.Root`,
+  `Switch.Thumb`), `createHook` (a part's props for a plain view). A part
+  maps state to Metal props and `data-*` attributes; it may call hooks, draw
+  no view (`element: "none"`), wrap its view (a portal), render another
+  component (`as`: an input part renders `TextInput`), and track pressed,
+  hovered and focused (`control`).
+- **Merging** (`kernel/merge.ts`): the app's handler runs first and may
+  `preventDefault()` the behavior's; `focusable`, `focusGroup`,
+  `selectsOnFocus`, `focusTrap`, `occlude` and `onWindowKeyDown` stay the
+  behavior's; refs compose.
+- **Styling** (`src/styling/`): a part's style is the behavior's, then
+  `className` (through a registered resolver, against the part's `data-*`
+  attributes), then `style`; either may be a function of state. Tokens
+  (`useTheme()`): `color`, `radius`, `space`, `font`, `control`, `mode`, one
+  neutral light/dark default. `/tailwind` (`TailwindStyles`) registers the
+  translator (`src/tailwind/lib/`: variants against attributes,
+  breakpoints, grid, the v4 palette) as the resolver; `hover:bg-*` becomes
+  the host-drawn `hoverBackgroundColor`.
+- **Behaviors** (`src/behaviors/`, `/behaviors`): `LayerHost` (one window
+  layer popups portal into, a stack so Escape closes the topmost),
+  `useLayer` (Escape, outside press, `focusTrap` when modal, the keyboard
+  back to the trigger), `usePosition` (flip, then clamp; drawn invisible
+  until measured), `useRoving` (on `focusGroup`; typeahead through window
+  keys; items by key), `usePresence`, `useAnchor`, selection with ⇧ and ❖,
+  fields and forms, step keys and slider arithmetic and the undo stack
+  (from Dashi).
+- **Parts** (`src/parts/`): Button, Toggle, Switch, Checkbox, RadioGroup,
+  Slider, Tabs, Collapsible, Select, Listbox, Combobox, Menu, ContextMenu,
+  Popover, Tooltip, Dialog, Field, Form, Input, Textarea, Toast.
+- **Icons** (`/icons`, `/icons/create`): lucide under its lucide-react names,
+  16 px in the theme's foreground unless told otherwise.
+- **Gallery** (`gallery/main.tsx`): every part, styled both ways side by side.
 
-The behaviors come next.
+Rules the parts keep, from how Metal differs from a DOM: events reach Bun a
+round trip late, so items are found by key and an event for one that is
+gone does nothing; sizes come after layout, so a popup is placed once
+measured; window keys go only to the last `onWindowKeyDown` view, so only an
+open layer (or a listbox with `typeahead`) takes them; nothing animates yet,
+so `usePresence` unmounts at once and keeps room for exits.
+
+Limits: popups stay inside the window (no popup surfaces); no open or close
+animation; long lists are not virtualized; no right-to-left mirroring; no
+two-dimensional arrows; a `TextInput` can't be made read-only, so a disabled
+or read-only `Input` writes its value back over an edit.
+
+Tests: `cd packages/mirin-metal-ui && bun test` mounts parts on a fake
+transport (`test/harness.ts`: press with modifiers, pointer, hover, type,
+field keys and submit, window keys, layout).
 
 ## 3. Process model (decision pending)
 

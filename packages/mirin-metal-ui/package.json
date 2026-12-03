@@ -1,7 +1,7 @@
 {
   "name": "@mirinjs/metal-ui",
-  "version": "0.1.0-alpha.1",
-  "description": "Unstyled behaviors for mirin metal (being rebuilt; the shadcn/ui port was removed). Today: lucide icons on Metal.",
+  "version": "0.2.0-alpha.1",
+  "description": "Behaviors without a look for mirin metal: menus, dialogs, selects, sliders, lists, forms and more as unstyled parts on UI SDK's model, styled with style objects or Tailwind classes.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/Netko-Labs/mirin#readme",
@@ -17,9 +17,15 @@
     "react",
     "gpui",
     "native-ui",
-    "icons"
+    "headless",
+    "behaviors",
+    "accessibility"
   ],
   "exports": {
+    ".": "./src/index.ts",
+    "./behaviors": "./src/behaviors/index.ts",
+    "./kernel": "./src/kernel/public.ts",
+    "./tailwind": "./src/tailwind/index.tsx",
     "./icons": "./src/icons/index.ts",
     "./icons/create": "./src/icons/create.tsx"
   },

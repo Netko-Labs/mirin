@@ -5,9 +5,9 @@
  */
 
 import type { TextInputStyle, TextStyle, ViewStyle } from "@mirinjs/metal";
-import type { ThemeTokens } from "../theme.ts";
 import { applyGridUtility } from "./grid.ts";
 import { fraction, LEADING, NAMED_SIZES, PALETTE, radius, spacing, TEXT_SIZES } from "./scale.ts";
+import type { ThemeTokens } from "./tokens.ts";
 import type { VariantTarget } from "./variants.ts";
 
 export type Display =

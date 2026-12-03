@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * The window's top layer: one full-window view drawn after the app, which
  * popups, menus, dialogs and tooltips portal into, so a parent's clipping

@@ -6,8 +6,8 @@
  * `styleFor`; `translate` builds a fresh one a caller may change.
  */
 
-import type { ThemeTokens } from "../theme.ts";
 import { translateFresh } from "./cache.ts";
+import type { ThemeTokens } from "./tokens.ts";
 import type { TwStyle } from "./utilities.ts";
 import type { StyleState } from "./variants.ts";
 

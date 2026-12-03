@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { defaultTokens as darkTokens, type ThemeTokens } from "../src/theme.ts";
 import {
   breakpointFloor,
   clearStyleCache,
   type StyleState,
   styleFor,
   translate,
-} from "../src/tw/index.ts";
+} from "../src/tailwind/lib/index.ts";
+import type { ThemeTokens } from "../src/tailwind/lib/tokens.ts";
+import { darkTokens } from "./lib/translator-tokens.ts";
 
 /** Another theme's tokens: what a light palette changes. */
 const lightTokens: ThemeTokens = {

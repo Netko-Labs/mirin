@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * The kernel on a fake transport: a primitive's state and api, how parts
  * merge their props with the app's, the styling sources in order, and the

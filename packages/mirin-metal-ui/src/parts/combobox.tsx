@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * A combobox: a text field over a list of options. The keyboard stays in
  * the field while the list is open: typing opens it, ↓ and ↑ move the

@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Layers and popups on a fake transport: placement, typeahead, and the
  * open, dismiss and choose paths of Popover, Menu, ContextMenu, Tooltip and

@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * A dialog: modal content centred over the app, with an optional wash
  * behind it. Tab stays inside, Escape closes it, a press outside closes it

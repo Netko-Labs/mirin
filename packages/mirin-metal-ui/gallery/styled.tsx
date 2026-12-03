@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Every part, styled with style objects and the theme's tokens: the way to
  * use everything Metal can draw. `classes.tsx` is the same page in Tailwind.

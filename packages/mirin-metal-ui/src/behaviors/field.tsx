@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Fields and forms, without a DOM. A field ties a label, a control, a
  * description and an error together: pressing the label activates the

@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * A select: a trigger that shows the chosen option, and a popup list of
  * options. The list opens on the chosen option with the keyboard on it;

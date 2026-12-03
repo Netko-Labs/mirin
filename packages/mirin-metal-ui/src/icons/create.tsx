@@ -1,10 +1,8 @@
 /**
  * lucide icons on Metal. `createLucideIcon(name, node)` mirrors lucide-react:
  * the icon takes `size`, `color`, `strokeWidth`, and `className` (`size-4`,
- * `text-muted-foreground`, translated by `tw/` against `useStyleTheme()`),
- * and is 16 px in the theme's foreground unless told otherwise. (With the
- * shadcn port it also took the text colour and icon size of the element
- * around it; that came from the port's runtime, which was removed.)
+ * `text-muted-foreground`, translated against the theme's tokens), and is
+ * 16 px in the theme's foreground (`useTheme()`) unless told otherwise.
  * `node` may be a function that loads the data: the generated icons read
  * their file of the `lucide` package when they first render, so importing
  * the icons costs no data.
@@ -12,8 +10,8 @@
 
 import { Svg, View } from "@mirinjs/metal";
 import { type ReactNode, useMemo } from "react";
-import { useStyleTheme } from "../theme.ts";
-import { styleFor } from "../tw/index.ts";
+import { useTheme } from "../styling/theme.ts";
+import { tw as translate } from "../tailwind/index.tsx";
 
 export type IconNode = ReadonlyArray<
   readonly [string, Readonly<Record<string, string | number | undefined>>]
@@ -56,17 +54,8 @@ export function createLucideIcon(name: string, source: IconSource): LucideIcon {
   // Made by the first render: 2,000 icons are created, a handful are drawn.
   let markups: Map<number, string> | undefined;
   function Icon({ size, color, strokeWidth = 2, className }: LucideProps): ReactNode {
-    const theme = useStyleTheme();
-    const tw = useMemo(
-      () =>
-        styleFor(className, theme.colors, theme.radius, {
-          attrs: {},
-          groups: {},
-          dark: theme.mode === "dark",
-          viewportWidth: theme.viewportWidth,
-        }),
-      [className, theme],
-    );
+    const tokens = useTheme();
+    const tw = useMemo(() => translate(className ?? "", tokens), [className, tokens]);
     if (tw.hidden) return null;
     const stroke = Number(strokeWidth) || 2;
     let markup = markups?.get(stroke);
@@ -84,7 +73,7 @@ export function createLucideIcon(name: string, source: IconSource): LucideIcon {
     const tint =
       tw.text.color ??
       (color && color !== "currentColor" ? color : undefined) ??
-      theme.colors.foreground;
+      tokens.color.foreground;
     const svg = (
       <Svg markup={markup} width={width} height={height} color={tint} opacity={tw.view.opacity} />
     );

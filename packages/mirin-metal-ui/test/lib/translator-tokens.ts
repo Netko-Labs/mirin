@@ -1,0 +1,37 @@
+/** A full set of translator tokens for tests: shadcn/ui's neutral palette, dark, as the port used. */
+
+import type { ThemeTokens } from "../../src/tailwind/lib/tokens.ts";
+
+export const darkTokens: ThemeTokens = {
+  background: "#0a0a0a",
+  foreground: "#fafafa",
+  card: "#171717",
+  cardForeground: "#fafafa",
+  popover: "#171717",
+  popoverForeground: "#fafafa",
+  primary: "#e5e5e5",
+  primaryForeground: "#171717",
+  secondary: "#262626",
+  secondaryForeground: "#fafafa",
+  muted: "#262626",
+  mutedForeground: "#a1a1a1",
+  accent: "#262626",
+  accentForeground: "#fafafa",
+  destructive: "#ff6467",
+  border: "#ffffff1a",
+  input: "#ffffff26",
+  ring: "#737373",
+  chart1: "#d4d4d4",
+  chart2: "#737373",
+  chart3: "#525252",
+  chart4: "#404040",
+  chart5: "#262626",
+  sidebar: "#171717",
+  sidebarForeground: "#fafafa",
+  sidebarPrimary: "#1447e6",
+  sidebarPrimaryForeground: "#fafafa",
+  sidebarAccent: "#262626",
+  sidebarAccentForeground: "#fafafa",
+  sidebarBorder: "#ffffff1a",
+  sidebarRing: "#737373",
+};

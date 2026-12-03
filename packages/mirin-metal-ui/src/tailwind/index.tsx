@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Tailwind class strings for parts, opt in: mount `<TailwindStyles>` once
  * and every part's `className` resolves through the translator, its variants
@@ -16,8 +15,8 @@ import { useMemo } from "react";
 import { useLayerHost } from "../behaviors/layer-host.tsx";
 import { type ClassResolver, ClassResolverContext, type ClassStyle } from "../styling/resolve.ts";
 import type { Tokens } from "../styling/theme.ts";
-import type { ThemeTokens } from "../theme.ts";
-import { styleFor, type TwStyle } from "../tw/index.ts";
+import { styleFor, type TwStyle } from "./lib/index.ts";
+import type { ThemeTokens } from "./lib/tokens.ts";
 
 const translated = new WeakMap<Tokens, ThemeTokens>();
 

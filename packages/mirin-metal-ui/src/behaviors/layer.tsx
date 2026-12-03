@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * A layer: what floats over the app while it is open (a menu, a popover, a
  * dialog). It goes into the window layer, closes on Escape (only the

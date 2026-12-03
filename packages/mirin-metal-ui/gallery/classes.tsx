@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * Every part, styled with Tailwind classes (`<TailwindStyles>` is mounted
  * by `main.tsx`): variants read each part's `data-*` attributes, and

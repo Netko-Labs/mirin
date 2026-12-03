@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 /**
  * The keyboard for a control that steps through values: a select's options,
  * a slider's notches. Metal hands a focused view only Space and Return; the
