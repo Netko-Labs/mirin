@@ -5,6 +5,7 @@ export {
   useControllable,
   useControlState,
 } from "../kernel/index.ts";
+export { type Anchor, useAnchor } from "./anchor.ts";
 export {
   type FieldFlags,
   FieldProvider,
