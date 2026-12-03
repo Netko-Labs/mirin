@@ -3364,6 +3364,20 @@ A `{"minSize":{"width":W,"height":H}}` line changes the least size afterwards
 (Calculator's tape beside its keypad). It doesn't resize the window; send a
 size too (the host applies the least size first). A host from before either
 refuses the line on stderr and ignores the variable.
+A `{"exclusiveZone":N}` line moves a layer surface's exclusive zone while it
+is open (`setExclusiveZone()` on the transport; sumi's
+`Window::set_exclusive_zone`, which commits at once), in whole logical px, -1
+or more: a panel whose row grew, as Dashi's menu bar does when its words grow
+with the person's text size. Send the new size with it: the host applies the
+size first and the zone after, so the new height and the zone reach the
+compositor in one commit and windows move out of the panel's way as it grows
+(a turn's window commands, in order: least size, size, zone; `drive.rs`). A
+zone sent before the window opens waits for it, in order. A window that is no
+layer surface has no zone and ignores it. A host that takes it says
+`"exclusiveZone":true` in its `protocol` event (`MIRIN_METAL_EXCLUSIVE_ZONE`
+in the binary); one from before refuses the line on stderr and keeps the zone
+it opened with, so a driver that needs the zone moved reopens the surface
+there.
 `MIRIN_METAL_TEXT=subpixel` (`textAntialiasing`) asks for subpixel text where
 the host draws grays by default; it is read as the host starts and nothing
 changes it after (section 4, "Text on Linux").

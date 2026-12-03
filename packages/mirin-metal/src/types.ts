@@ -954,6 +954,8 @@ export type NativeEvent =
       highlightText?: boolean;
       /** It draws a text's `fontVariant: ["tabular-nums"]` (an older one refuses a tree with it). */
       tabularFigures?: boolean;
+      /** It takes `setExclusiveZone` (an older one refuses the line and keeps the zone it opened with). */
+      exclusiveZone?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),
@@ -1111,6 +1113,16 @@ export interface NativeHostTransport extends NativeTransport {
    * the line (on stderr) and keeps the first.
    */
   setMinSize(width: number, height: number): void;
+  /**
+   * Move a layer surface's exclusive zone, in px (-1 or more; the surface's
+   * `exclusiveZone` is the first): a panel whose row grew while it is open (a
+   * menu bar whose words grew), sent after its new `setSize`, which the host
+   * applies first, so the compositor moves windows out of its way as it
+   * grows. A window that is no layer surface ignores it. A host whose
+   * `protocol` event does not say `exclusiveZone` refuses the line (on
+   * stderr) and keeps the zone it opened with.
+   */
+  setExclusiveZone(zone: number): void;
   /**
    * Open the window of a host spawned with `deferred: true`: once, or again
    * after `hide()` on a host that names `MIRIN_METAL_RESIDENT` (an open while

@@ -12,10 +12,10 @@ use mirin_metal::toplevels::{self, ToplevelCommand, ToplevelUpdate, Toplevels};
 use mirin_metal::{
     parse_patch, parse_surface, parse_tree, run, run_deferred, DriverMessage, EventKind,
     HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface, TitleBar,
-    ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER, FIELD_TEXT_MARKER, FONT_WEIGHTS_MARKER,
-    GLASS_MARKER, IMAGE_ERROR_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER,
-    PATCH_PROTOCOL, PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER,
-    TABULAR_FIGURES_MARKER,
+    ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER, EXCLUSIVE_ZONE_MARKER, FIELD_TEXT_MARKER,
+    FONT_WEIGHTS_MARKER, GLASS_MARKER, IMAGE_ERROR_MARKER, OPAQUE_SURFACE_MARKER,
+    OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL, PULSE_MARKER, REBASE_MARKER,
+    RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, TABULAR_FIGURES_MARKER,
 };
 
 /// Privileged APIs a driver can ask for (`MIRIN_METAL_CAPABILITIES`, comma
@@ -210,6 +210,24 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             return Err("\"minSize\" needs a width and a height of at least 1".into());
         }
         return Ok(HostLine::Window(DriverMessage::MinSize(width, height)));
+    }
+    // A panel's exclusive zone moves with its new height (a bar whose words grew).
+    if line.trim_start().starts_with("{\"exclusiveZone\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct ExclusiveZoneLine {
+            exclusive_zone: i32,
+        }
+        let parsed: ExclusiveZoneLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        if parsed.exclusive_zone < -1 {
+            return Err(format!(
+                "\"exclusiveZone\" must be -1 or more, got {}",
+                parsed.exclusive_zone
+            ));
+        }
+        return Ok(HostLine::Window(DriverMessage::ExclusiveZone(
+            parsed.exclusive_zone,
+        )));
     }
     // The app scrolls a view to an offset; an axis it leaves out stays.
     if line.trim_start().starts_with("{\"scrollTo\"") {
@@ -605,6 +623,9 @@ fn main() {
         "{OPAQUE_SURFACE_MARKER}: a surface opened opaque when the driver says it is"
     ));
     mirin_metal::trace::log(format_args!(
+        "{EXCLUSIVE_ZONE_MARKER}: a layer surface's exclusive zone moved while it is open"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{FIELD_TEXT_MARKER}: a field's text over AT-SPI, and the settext and inserttext simulations"
     ));
     mirin_metal::trace::log(format_args!(
@@ -650,6 +671,9 @@ fn main() {
         // This host opens a surface that says `"opaque":true` opaque
         // (`surface.rs`); one from before refuses that surface.
         "opaqueSurface": true,
+        // This host takes the `exclusiveZone` line: a layer surface's zone
+        // moves while it is open (`surface.rs`); one from before refuses it.
+        "exclusiveZone": true,
         // This host publishes a field's text to screen readers and agents
         // (AT-SPI `Text`, `EditableText`) and takes the `settext` and
         // `inserttext` simulations (`edit.rs`).
@@ -1052,6 +1076,27 @@ mod window_size_tests {
         assert!(parse_host_line(r#"{"minSize":{"width":498,"height":0}}"#).is_err());
         assert!(parse_host_line(r#"{"minSize":{"width":498}}"#).is_err());
         assert!(parse_host_line(r#"{"minSize":{"width":498,"height":440,"depth":1}}"#).is_err());
+    }
+
+    #[test]
+    fn a_panel_can_move_its_exclusive_zone() {
+        assert!(matches!(
+            parse_host_line(r#"{"exclusiveZone":42}"#),
+            Ok(HostLine::Window(DriverMessage::ExclusiveZone(42)))
+        ));
+        // -1 asks not to be moved for other panels' zones; 0 gives the zone up.
+        assert!(matches!(
+            parse_host_line(r#"{"exclusiveZone":-1}"#),
+            Ok(HostLine::Window(DriverMessage::ExclusiveZone(-1)))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"exclusiveZone":0}"#),
+            Ok(HostLine::Window(DriverMessage::ExclusiveZone(0)))
+        ));
+        assert!(parse_host_line(r#"{"exclusiveZone":-2}"#).is_err());
+        assert!(parse_host_line(r#"{"exclusiveZone":28.5}"#).is_err());
+        assert!(parse_host_line(r#"{"exclusiveZone":"42"}"#).is_err());
+        assert!(parse_host_line(r#"{"exclusiveZone":42,"edge":"top"}"#).is_err());
     }
 
     #[test]

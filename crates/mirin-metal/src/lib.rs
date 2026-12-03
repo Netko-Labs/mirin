@@ -73,7 +73,7 @@ pub use patch::{parse_patch, PatchOp, PATCH_MARKER, PATCH_PROTOCOL};
 pub use pulse::{Pulse, PULSE_MARKER};
 pub use scroll::{ScrollCommand, ScrollPosition, SCROLL_MARKER};
 pub use sim::{LayoutNode, SimCommand, ACTIVATION_MARKER};
-pub use surface::{parse_surface, Surface, OPAQUE_SURFACE_MARKER};
+pub use surface::{parse_surface, Surface, EXCLUSIVE_ZONE_MARKER, OPAQUE_SURFACE_MARKER};
 pub use titlebar::{Chrome, Controls, TitleBar};
 pub use tree::{
     parse_tree, Align, Direction, InputProps, InputRun, Justify, NodeSpec, SelectionRange,

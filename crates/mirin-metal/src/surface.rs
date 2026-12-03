@@ -215,6 +215,12 @@ impl Surface {
 /// line says `"opaqueSurface":true`.
 pub const OPAQUE_SURFACE_MARKER: &str = "MIRIN_METAL_OPAQUE_SURFACE";
 
+/// In the host binary while it takes the `{"exclusiveZone": N}` line: a layer
+/// surface's zone moved while it is open (`DriverMessage::ExclusiveZone`);
+/// its `protocol` line says `"exclusiveZone":true`. A host from before
+/// refuses the line.
+pub const EXCLUSIVE_ZONE_MARKER: &str = "MIRIN_METAL_EXCLUSIVE_ZONE";
+
 /// Parse a surface description; `namespace` defaults to `fallback_namespace`
 /// (the window title).
 pub fn parse_surface(json: &str, fallback_namespace: &str) -> Result<Surface, String> {

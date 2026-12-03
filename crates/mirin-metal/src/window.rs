@@ -95,6 +95,12 @@ pub enum DriverMessage {
     /// an app that needs more room while it shows more (a sidebar). It does
     /// not resize the window; send a size too.
     MinSize(f32, f32),
+    /// Move a layer surface's exclusive zone (`{"exclusiveZone": N}`,
+    /// logical px, -1 or more; the surface's `exclusiveZone` is the first):
+    /// a panel whose row grew (a menu bar whose words grew), sent with its
+    /// new `size`, which the host applies first. A window that is no layer
+    /// surface has no zone and ignores it.
+    ExclusiveZone(i32),
     /// Scroll a view to an offset, or a node into view (`{"scrollTo": …}`,
     /// `{"scrollIntoView": …}`; `scroll.rs`), after the trees sent before it.
     Scroll(ScrollCommand),
