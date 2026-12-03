@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "@mirinjs/metal-ui"
   },
-  "include": ["src", "test", "demo"]
+  "include": ["src", "test", "demo", "gallery"]
 }
