@@ -133,17 +133,29 @@ function PartView({ slot, fn, partOptions, instance, props }: PartViewProps): Re
     tokens,
   );
   if (resolved.hidden || result.element === "hidden") return null;
-  const content =
+  const given =
     typeof children === "function"
       ? (children as (s: object) => ReactNode)(state)
       : (children as ReactNode);
+  const content =
+    result.append === undefined ? (
+      (given ?? result.content)
+    ) : (
+      <>
+        {given ?? result.content}
+        {result.append}
+      </>
+    );
   if (result.element === "none") return <>{content}</>;
   const merged = mergeProps(behavior, rest) as ViewProps;
   merged.style = resolved.style;
   if (resolved.textStyle) merged.textStyle = resolved.textStyle;
+  const As = result.as;
   const element =
     typeof render === "function" ? (
       (render as (p: ViewProps, s: object) => ReactElement)({ ...merged, children: content }, state)
+    ) : As ? (
+      <As {...(merged as Record<string, unknown>)} />
     ) : (
       <View {...merged}>{content}</View>
     );

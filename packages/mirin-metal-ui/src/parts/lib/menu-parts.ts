@@ -13,6 +13,7 @@ import { type Roving, type RovingItem, useRoving } from "../../behaviors/roving.
 import type { ChangeDetails } from "../../kernel/controllable.ts";
 import type { PartResult, PrimitiveContext } from "../../kernel/primitive.ts";
 import { type OpenApi, type OpenState, openApi } from "./openable.ts";
+import { createRegistry } from "./registry.ts";
 
 export interface MenuApi extends OpenApi {
   register(value: string, item: Omit<RovingItem, "key">): () => void;
@@ -24,26 +25,11 @@ export interface MenuApi extends OpenApi {
  * api: items are the app's elements, which React doesn't render again when
  * only the content does, and a highlight must reach them.
  */
-const RovingContext = createContext<Roving | null>(null);
+export const RovingContext = createContext<Roving | null>(null);
 
 export function menuApi<O, S extends OpenState>(context: PrimitiveContext<O, S>): MenuApi {
-  const registry = new Map<string, Omit<RovingItem, "key">>();
-  let ordered: RovingItem[] = [];
-  const refresh = (): void => {
-    ordered = [...registry].map(([key, item]) => ({ key, ...item }));
-  };
-  return {
-    ...openApi(context),
-    register(value, item) {
-      registry.set(value, item);
-      refresh();
-      return () => {
-        if (registry.get(value) === item) registry.delete(value);
-        refresh();
-      };
-    },
-    items: () => ordered,
-  };
+  const registry = createRegistry();
+  return { ...openApi(context), register: registry.register, items: registry.items };
 }
 
 export interface MenuContentOptions {

@@ -44,6 +44,12 @@ export interface PartResult<PartState extends object = object> {
   element?: "view" | "none" | "hidden";
   /** Wrap the part's rendered view: a popup's content goes into the window layer this way. */
   wrap?: (element: ReactElement) => ReactNode;
+  /** Render this component instead of a `View` (an input part renders Metal's `TextInput`). */
+  as?: (props: Record<string, unknown>) => ReactNode;
+  /** Children the behavior adds after the app's (a slider's key stops over the track). */
+  append?: ReactNode;
+  /** What the part shows when the app passes no children (a select's chosen label). */
+  content?: ReactNode;
 }
 
 /**
