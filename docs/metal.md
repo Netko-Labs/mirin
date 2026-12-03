@@ -180,9 +180,21 @@ patches change it in place, in order (section "Patches").
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
   100 to 900), `mono` (system monospace via `fc-match`), `display` (the
-  display cut: `Inter Display` when fontconfig has that family,
-  `MIRIN_METAL_DISPLAY_FONT` overriding it, the sans family otherwise; `mono`
-  wins), `truncate`, `opacity`. The text system finds the face nearest the
+  display cut of the words' own family, its name and " Display" when
+  fontconfig has that family: Inter's is Inter Display; else the words'
+  family. `MIRIN_METAL_DISPLAY_FONT` overrides it when fontconfig has the
+  family it names; `mono` wins. Until 2026-12-02 it was Inter Display
+  whenever installed, so words in Noto Sans got Inter Display numbers
+  beside them), `tabular` (figures of one width, OpenType `tnum`: a number
+  that changes keeps its place and a column of numbers lines up; a host
+  that takes it says `"tabularFigures":true`, names
+  `MIRIN_METAL_TABULAR_FIGURES`, and `@mirinjs/metal` sends it for
+  `fontVariant: ["tabular-nums"]`, as React Native names it), `truncate`,
+  `opacity`. Words are set in the family
+  `MIRIN_METAL_FONT` names when fontconfig has it (Dashi's session names
+  Inter), else fontconfig's `sans-serif`; a family fontconfig lacks is
+  passed over, said on stderr, since the text system would draw it in a
+  fallback face without weights (`src/fonts.rs`). The text system finds the face nearest the
   weight and draws a variable face at any weight on its axis (sumi's
   `cosmic_text_system.rs`); until 2026-11-17 the protocol took only `normal`
   to `bold`, so Inter Light or Thin was never asked for and a light number

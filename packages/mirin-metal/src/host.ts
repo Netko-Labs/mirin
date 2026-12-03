@@ -107,6 +107,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.focusGap === true ? { focusGap: true } : {}),
             ...(record.selectedText === true ? { selectedText: true } : {}),
             ...(record.highlightText === true ? { highlightText: true } : {}),
+            ...(record.tabularFigures === true ? { tabularFigures: true } : {}),
           }
         : null;
     case "settled":

@@ -37,6 +37,7 @@ interface TextNodeProps {
   weight?: FontWeightName;
   mono?: boolean;
   display?: boolean;
+  tabular?: boolean;
   truncate?: boolean;
   opacity?: number;
   align?: "left" | "center" | "right";
@@ -322,6 +323,7 @@ function textNode(
   if (weight !== undefined && weight !== "normal") props.weight = weight;
   if (style.fontFamily === "monospace") props.mono = true;
   if (style.fontFamily === "display") props.display = true;
+  if (style.fontVariant?.includes("tabular-nums")) props.tabular = true;
   if (numberOfLines === 1) props.truncate = true;
   if (style.opacity !== undefined) props.opacity = style.opacity;
   if (style.textAlign && style.textAlign !== "left") props.align = style.textAlign;
