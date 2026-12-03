@@ -8,7 +8,6 @@
  */
 
 import type {
-  AccessibilityProps,
   Color,
   Dimension,
   GridPlacement,
@@ -17,6 +16,7 @@ import type {
   ViewProps,
   ViewStyle,
 } from "../types.ts";
+import { type AccessNodeProps, accessOf } from "./access-props.ts";
 import { wireJson, wireNumber } from "./wire.ts";
 
 export interface ViewNodeProps {
@@ -68,6 +68,9 @@ export interface ViewNodeProps {
   justify?: "start" | "center" | "end" | "between";
   background?: Color;
   hoverBackground?: Color;
+  pressedBackground?: Color;
+  hoverBorderColor?: Color;
+  pressedBorderColor?: Color;
   cornerRadius?: number;
   borderWidth?: number;
   borderColor?: Color;
@@ -113,43 +116,9 @@ export interface ViewNodeProps {
   focusRingColor?: Color;
   focusRingGapColor?: Color;
   onWindowKey?: boolean;
-}
-
-/** `access` on a view or an input: what the accessibility tree says of it (crates/mirin-metal/src/tree.rs `AccessProps`). */
-export interface AccessNodeProps {
-  role?: string;
-  label?: string;
-  selected?: boolean;
-  checked?: boolean;
-  expanded?: boolean;
-  disabled?: boolean;
-  live?: "polite" | "assertive";
-}
-
-/** The accessibility props as the host takes them; undefined when there are none. */
-export function accessOf(props: AccessibilityProps): AccessNodeProps | undefined {
-  // Most nodes say nothing about accessibility: nothing to build for them.
-  if (
-    props.accessibilityRole === undefined &&
-    props.accessibilityLabel === undefined &&
-    props.accessibilityState === undefined &&
-    props.accessibilityLiveRegion === undefined
-  ) {
-    return undefined;
-  }
-  const state = props.accessibilityState ?? {};
-  const access: AccessNodeProps = {
-    ...(props.accessibilityRole !== undefined ? { role: props.accessibilityRole } : {}),
-    ...(props.accessibilityLabel !== undefined ? { label: props.accessibilityLabel } : {}),
-    ...(state.selected !== undefined ? { selected: state.selected } : {}),
-    ...(state.checked !== undefined ? { checked: state.checked } : {}),
-    ...(state.expanded !== undefined ? { expanded: state.expanded } : {}),
-    ...(state.disabled !== undefined ? { disabled: state.disabled } : {}),
-    ...(props.accessibilityLiveRegion === "polite" || props.accessibilityLiveRegion === "assertive"
-      ? { live: props.accessibilityLiveRegion }
-      : {}),
-  };
-  return Object.keys(access).length > 0 ? access : undefined;
+  onFocusChange?: boolean;
+  onAccessAction?: boolean;
+  nativeId?: string;
 }
 
 export const ALIGN: Record<NonNullable<ViewStyle["alignItems"]>, ViewNodeProps["align"]> = {
@@ -260,6 +229,12 @@ const ORDER = [
   "onHover",
   "access",
   "focusRingShown",
+  "pressedBackground",
+  "hoverBorderColor",
+  "pressedBorderColor",
+  "onFocusChange",
+  "onAccessAction",
+  "nativeId",
 ] as const satisfies ReadonlyArray<keyof ViewNodeProps>;
 
 type Field = (typeof ORDER)[number];
@@ -506,6 +481,15 @@ function styleProps(style: ViewStyle): void {
       case "hoverBackgroundColor":
         truthy(SLOT.hoverBackground, value);
         break;
+      case "pressedBackgroundColor":
+        truthy(SLOT.pressedBackground, value);
+        break;
+      case "hoverBorderColor":
+        truthy(SLOT.hoverBorderColor, value);
+        break;
+      case "pressedBorderColor":
+        truthy(SLOT.pressedBorderColor, value);
+        break;
       case "borderRadius":
         defined(SLOT.cornerRadius, value);
         break;
@@ -569,13 +553,31 @@ function styleProps(style: ViewStyle): void {
 }
 
 /**
+ * Which handlers the host is told of: each only to a host that said it
+ * takes it (an older one refuses a tree that names it).
+ */
+export interface HeadSays {
+  /** It reports scroll offsets (`onScroll`). */
+  scrolls?: boolean;
+  /** It sends focus events (`onFocusChange`). */
+  focusEvents?: boolean;
+  /** It takes a screen reader's steps (`onAccessibilityAction`). */
+  accessActions?: boolean;
+}
+
+/**
  * A view's head, `{"type":"view","props":…}` without its children: its
  * style's fields, then what its other props say, in the order they have
- * always been written (`root`: it fills the window; `scrolls`: the host
- * reports scroll offsets, so it is told of `onScroll`: an older one refuses
- * a tree that names it).
+ * always been written (`root`: it fills the window; `says`: which handlers
+ * the host is told of).
  */
-export function viewHeadJson(id: string, props: ViewProps, root: boolean, scrolls = false): string {
+export function viewHeadJson(
+  id: string,
+  props: ViewProps,
+  root: boolean,
+  says: HeadSays = {},
+): string {
+  const scrolls = says.scrolls === true;
   if (props.style) styleProps(props.style);
   let accessible = false;
   for (const key in props) {
@@ -639,6 +641,17 @@ export function viewHeadJson(id: string, props: ViewProps, root: boolean, scroll
       case "onHoverChange":
         truthy(SLOT.onHover, props.onHoverChange && true);
         break;
+      case "onFocusChange":
+        if (says.focusEvents) truthy(SLOT.onFocusChange, props.onFocusChange && true);
+        break;
+      case "onAccessibilityAction":
+        if (says.accessActions) truthy(SLOT.onAccessAction, props.onAccessibilityAction && true);
+        break;
+      case "nativeID":
+        if (typeof props.nativeID === "string" && props.nativeID !== "") {
+          put(SLOT.nativeId, props.nativeID);
+        }
+        break;
       case "pulse": {
         const { pulse } = props;
         if (pulse) {
@@ -673,7 +686,11 @@ export function viewHeadJson(id: string, props: ViewProps, root: boolean, scroll
       case "accessibilityRole":
       case "accessibilityLabel":
       case "accessibilityState":
+      case "accessibilityValue":
       case "accessibilityLiveRegion":
+      case "accessibilityLabelledBy":
+      case "accessibilityDescribedBy":
+      case "accessibilityControls":
         accessible = true;
         break;
     }

@@ -3284,12 +3284,21 @@ impl Interactivity {
                 .get_or_insert_with(Default::default)
                 .clone();
 
+            // mirin: a press and its release notify the view the element is
+            // drawn in, as a hover does: a retained subtree
+            // (`elements::retained`) is drawn again only when notified, and
+            // `window.refresh()` alone left its active style as it was.
+            let current_view = window.current_view();
+            let styled = self.active_style.is_some() || self.group_active_style.is_some();
             {
                 let active_state = active_state.clone();
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, _cx| {
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && active_state.borrow().is_clicked() {
                         *active_state.borrow_mut() = ElementClickedState::default();
                         window.refresh();
+                        if styled {
+                            cx.notify(current_view);
+                        }
                     }
                 });
             }
@@ -3300,8 +3309,13 @@ impl Interactivity {
                     .as_ref()
                     .and_then(|group_active| GroupHitboxes::get(&group_active.group, cx));
                 let hitbox = hitbox.clone();
-                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _cx| {
-                    if phase == DispatchPhase::Bubble && !window.default_prevented() {
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                    // mirin: a press shows the active style whether or not
+                    // something prevented the default, which only stops the
+                    // press moving the focus (`Window::prevent_default`):
+                    // mirin-metal prevents it for every press (its focus
+                    // model's), which left no element active.
+                    if phase == DispatchPhase::Bubble {
                         let group_hovered = active_group_hitbox
                             .is_some_and(|group_hitbox_id| group_hitbox_id.is_hovered(window));
                         let element_hovered = hitbox.is_hovered(window);
@@ -3311,6 +3325,9 @@ impl Interactivity {
                                 element: element_hovered,
                             };
                             window.refresh();
+                            if styled {
+                                cx.notify(current_view);
+                            }
                         }
                     }
                 });

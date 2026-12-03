@@ -11,15 +11,20 @@ use accesskit::{Action, NodeId, Role};
 use super::published::Kept;
 
 /// The elements whose nodes take a press or the keyboard and have no name:
-/// no label of their own and no words under them.
-pub(super) fn nameless(kept: &HashMap<NodeId, Kept>) -> Vec<String> {
+/// no label of their own, none from the nodes that label them
+/// (`labelled`, `relations.rs`), and no words under them.
+pub(super) fn nameless(
+    kept: &HashMap<NodeId, Kept>,
+    labelled: &dyn Fn(NodeId) -> bool,
+) -> Vec<String> {
     let mut found: Vec<String> = kept
-        .values()
-        .filter(|node| {
+        .iter()
+        .filter(|(_, node)| {
             let base = &node.base;
             base.supports_action(Action::Click) || base.supports_action(Action::Focus)
         })
-        .filter(|node| !has_words(kept, &node.base, 0))
+        .filter(|(id, node)| !labelled(**id) && !has_words(kept, &node.base, 0))
+        .map(|(_, node)| node)
         .filter_map(|node| node.element.as_deref().map(str::to_owned))
         .collect();
     found.sort_unstable();

@@ -30,6 +30,7 @@ use accesskit::{Action, Affine, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate
 use super::follow::Frames;
 use super::fragment::Fragment;
 use super::place::Placement;
+use super::relations::Relations;
 use super::text::{self, Laid};
 use super::tree::{hidden, node_id, Facts, Targets, ROOT};
 use super::walk::Walk;
@@ -145,6 +146,8 @@ pub(crate) struct Published {
     overlay: Option<Overlay>,
     /// Each field's text runs as last handed over.
     texts: HashMap<NodeId, Laid>,
+    /// Names, and the relations by them (`relations.rs`).
+    relations: Relations,
     stamp: u64,
 }
 
@@ -167,7 +170,14 @@ impl Published {
             around: &mut self.around,
             loose: &mut self.loose,
         };
-        let mut walk = Walk::new(document, facts, &mut self.kept, frames, self.stamp);
+        let mut walk = Walk::new(
+            document,
+            facts,
+            &mut self.kept,
+            frames,
+            &mut self.relations,
+            self.stamp,
+        );
         let window = walk.window(self.window.take());
         walk.follow(changes.as_ref());
         let Walk {
@@ -179,6 +189,9 @@ impl Published {
         } = walk;
         let selected = window.selected;
         self.window = Some(window);
+        // A node whose relations come to something else (a node it names
+        // came or went, or says other words) goes in with the node named.
+        changed.extend(self.relations.resolve(&self.kept));
 
         // The element with the keyboard is the focus when it is a node that
         // takes it: a field, or a focusable view.
@@ -272,7 +285,9 @@ impl Published {
     /// The node `id` as handed over, and a field's text runs.
     fn laid_node(&self, id: NodeId) -> Option<(Node, Option<Laid>)> {
         let overlay = self.overlay.as_ref().filter(|overlay| overlay.node == id);
-        Some(self.kept.get(&id)?.node(id, overlay))
+        let (mut node, laid) = self.kept.get(&id)?.node(id, overlay);
+        self.relations.apply(id, &mut node);
+        Some((node, laid))
     }
 
     /// Field `field`'s runs go in the update where they differ from its
@@ -298,7 +313,7 @@ impl Published {
     /// The elements a screen reader can press or focus but has no name
     /// for (`names.rs`).
     pub(crate) fn nameless(&self) -> Vec<String> {
-        super::names::nameless(&self.kept)
+        super::names::nameless(&self.kept, &|id| self.relations.names(id))
     }
 
     /// Whether nothing is kept (nothing handed over yet, or forgotten).

@@ -98,6 +98,9 @@ pub enum DriverMessage {
     /// Scroll a view to an offset, or a node into view (`{"scrollTo": …}`,
     /// `{"scrollIntoView": …}`; `scroll.rs`), after the trees sent before it.
     Scroll(ScrollCommand),
+    /// Move the keyboard (`{"focus": …}`, `{"blur": …}`; `focus/driver.rs`),
+    /// after the trees sent before it.
+    Focus(crate::focus::FocusCommand),
     /// Turn Reduce Motion on or off for the host (`{"reduceMotion": true}`):
     /// pulsing views stand still while it is on (`pulse.rs`).
     ReduceMotion(bool),
@@ -166,6 +169,9 @@ pub(crate) struct RootView {
     /// Set while rendering a child of a view that scrolls along its
     /// direction: the child keeps its length there (render.rs).
     pub(crate) keeps_length: bool,
+    /// While a view's children are rendered: the group its texts' hover
+    /// color follows, when it is theirs (`render/looks.rs`).
+    pub(crate) text_group: Option<sumi::SharedString>,
     /// Virtualized long lists, by id (`list.rs`).
     pub(crate) lists: HashMap<String, VirtualList>,
     /// Views that take raw keys (`onKeyDown`), by id.
@@ -228,6 +234,7 @@ impl RootView {
             drawn_generation: u64::MAX,
             image_errors: crate::media::ImageErrors::default(),
             keeps_length: false,
+            text_group: None,
             lists: HashMap::new(),
             key_targets: HashMap::new(),
             drag_candidate: None,
@@ -478,6 +485,7 @@ impl Render for RootView {
             self.files_gone(window);
         }
         let tree = Rc::clone(self.tree.tree());
+        self.text_group = None;
         self.pulses.begin();
         let content = render_node(&tree, self, window, cx);
         self.pulses.schedule(cx);
@@ -485,6 +493,7 @@ impl Render for RootView {
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);
         self.report_typing(window);
+        self.report_focus(window);
         let first = std::mem::take(&mut self.first_frame);
         // The first frame with the driver's tree in it: what a person
         // opening the app first sees of it (traced).

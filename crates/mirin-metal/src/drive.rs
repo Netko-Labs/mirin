@@ -20,7 +20,7 @@ use sumi::{
 
 use crate::access::Accessibility;
 use crate::events::{EventSender, NativeUiEvent};
-use crate::focus::FOCUS_MARKER;
+use crate::focus::{FocusCommand, FOCUS_MARKER};
 use crate::media::MetalAssets;
 use crate::patch::{Document, PatchError, PatchOp};
 use crate::scroll::ScrollCommand;
@@ -564,7 +564,22 @@ struct Turn {
     min_size: Option<(f32, f32)>,
     /// What the driver asked of scroll views, in order, after the turn's trees.
     scrolls: Vec<ScrollCommand>,
+    /// Where the driver moved the keyboard, in order, after the scrolls.
+    focus: Vec<FocusCommand>,
     unlock: bool,
+}
+
+/// What the driver asked of the window besides its tree, in order: scroll
+/// views moved, then the keyboard.
+struct Asked {
+    scrolls: Vec<ScrollCommand>,
+    focus: Vec<FocusCommand>,
+}
+
+impl Asked {
+    fn is_empty(&self) -> bool {
+        self.scrolls.is_empty() && self.focus.is_empty()
+    }
 }
 
 /// How many scroll commands are kept for a window that is not shown: an
@@ -582,6 +597,9 @@ struct Drive {
     /// What the driver asked of scroll views while no window is shown, in
     /// order: the next open scrolls its window so (`HELD_SCROLLS` at most).
     held_scrolls: Vec<ScrollCommand>,
+    /// Where the driver last moved the keyboard while no window is shown:
+    /// the next open moves it so.
+    held_focus: Option<FocusCommand>,
     /// A patch failed and the driver was asked for the whole tree: patches
     /// are dropped until it comes (they would apply to a tree it doesn't
     /// have).
@@ -719,6 +737,7 @@ impl Drive {
             resident,
             held: None,
             held_scrolls: Vec::new(),
+            held_focus: None,
             desynced: false,
             pending: VecDeque::new(),
             access,
@@ -810,6 +829,7 @@ impl Drive {
                     turn.min_size = Some((width, height));
                 }
                 HostMessage::Driver(DriverMessage::Scroll(command)) => turn.scrolls.push(command),
+                HostMessage::Driver(DriverMessage::Focus(command)) => turn.focus.push(command),
                 HostMessage::Driver(DriverMessage::ReduceMotion(reduce)) => {
                     // The host's, kept across hides: a window drawn later stands still too.
                     if crate::pulse::set_reduce_motion(reduce) {
@@ -871,6 +891,12 @@ impl Drive {
         self.held_scrolls.append(&mut turn.scrolls);
         let over = self.held_scrolls.len().saturating_sub(HELD_SCROLLS);
         self.held_scrolls.drain(..over);
+        // The keyboard of a window that is not there: the newest word stands
+        // for the next open.
+        if let Some(command) = turn.focus.pop() {
+            self.held_focus = Some(command);
+        }
+        turn.focus.clear();
         if !self.pending.is_empty() {
             eprintln!("[mirin-metal-host] dropped simulated input: no window is shown");
             self.drop_pending();
@@ -906,9 +932,13 @@ impl Drive {
             });
         }
         let (sims, settle) = take_due(&mut self.pending);
-        if !turn.trees.is_empty() || !sims.is_empty() || !turn.scrolls.is_empty() {
+        let asked = Asked {
+            scrolls: turn.scrolls,
+            focus: turn.focus,
+        };
+        if !turn.trees.is_empty() || !sims.is_empty() || !asked.is_empty() {
             touched = true;
-            if !self.perform(window, turn.trees, turn.scrolls, sims, cx) {
+            if !self.perform(window, turn.trees, asked, sims, cx) {
                 return false;
             }
         }
@@ -928,7 +958,7 @@ impl Drive {
         &mut self,
         window: WindowHandle<RootView>,
         trees: Trees,
-        scrolls: Vec<ScrollCommand>,
+        asked: Asked,
         sims: Vec<SimCommand>,
         cx: &mut AsyncApp,
     ) -> bool {
@@ -944,8 +974,11 @@ impl Drive {
                 view.apply_pending_focus(window, cx);
                 cx.notify();
             }
-            for command in scrolls {
+            for command in asked.scrolls {
                 view.scroll(command, cx);
+            }
+            for command in asked.focus {
+                view.focus_command(command, window, cx);
             }
             let actions: Vec<_> = sims
                 .iter()
@@ -1090,10 +1123,14 @@ impl Drive {
                 self.window = Some(window);
                 // What was asked of its scroll views before it was there.
                 let scrolls = std::mem::take(&mut self.held_scrolls);
-                if !scrolls.is_empty() {
-                    let _ = window.update(cx, |view, _window, cx| {
+                let focus = self.held_focus.take();
+                if !scrolls.is_empty() || focus.is_some() {
+                    let _ = window.update(cx, |view, window, cx| {
                         for command in scrolls {
                             view.scroll(command, cx);
+                        }
+                        if let Some(command) = focus {
+                            view.focus_command(command, window, cx);
                         }
                     });
                 }

@@ -14,6 +14,7 @@ import type {
   TextRun,
   TextStyle,
 } from "../types.ts";
+import { type AccessNodeProps, accessOf } from "./access-props.ts";
 import type {
   DotsInstance,
   HostInstance,
@@ -26,7 +27,7 @@ import type {
   ViewInstance,
 } from "./instances.ts";
 import { ownText } from "./instances.ts";
-import { type AccessNodeProps, accessOf, viewHeadJson } from "./view-props.ts";
+import { viewHeadJson } from "./view-props.ts";
 import { wireJson } from "./wire.ts";
 
 interface TextNodeProps {
@@ -45,6 +46,8 @@ interface TextNodeProps {
   lineThrough?: boolean;
   lineHeight?: number;
   tabSize?: number;
+  hoverColor?: Color;
+  nativeId?: string;
 }
 
 interface InputNodeProps {
@@ -89,6 +92,8 @@ interface InputNodeProps {
   highlights?: TextHighlight[];
   lineNumbers?: LineNumbers;
   access?: AccessNodeProps;
+  onFocusChange?: boolean;
+  nativeId?: string;
 }
 
 interface TextNode {
@@ -177,14 +182,18 @@ const WEIGHT: Record<NonNullable<TextStyle["fontWeight"]>, FontWeightName | "nor
 /**
  * How heads are written: with an `id` on every node (a patching host), as
  * the root (which always fills the window), with `onScroll` said (a host
- * that reports scroll offsets), and with an image's `onError` said (a host
- * that tells of images it cannot draw).
+ * that reports scroll offsets), with an image's `onError` said (a host
+ * that tells of images it cannot draw), with `onFocusChange` said (a host
+ * that sends focus events) and with `onAccessibilityAction` said (a host
+ * that takes a screen reader's steps).
  */
 export interface HeadOptions {
   ids: boolean;
   root: boolean;
   scrolls?: boolean;
   imageErrors?: boolean;
+  focusEvents?: boolean;
+  accessActions?: boolean;
 }
 
 /**
@@ -199,7 +208,7 @@ export function headJson(
 ): string {
   // A view's head is written as text, from the fields it sets (`view-props.ts`).
   if (node.kind === "view") {
-    return viewHeadJson(node.key, node.props, options.root, options.scrolls);
+    return viewHeadJson(node.key, node.props, options.root, options);
   }
   // Never undefined: a head is an object.
   return wireJson(head(node, parent, options)) ?? "{}";
@@ -219,7 +228,7 @@ function head(
     case "text":
       return serializeText(node, id);
     case "input":
-      return { type: "input", props: inputProps(node) };
+      return { type: "input", props: inputProps(node, options.focusEvents === true) };
     case "svg":
       return serializeSvg(node, id);
     case "image":
@@ -300,7 +309,10 @@ function serializeText(instance: TextInstance, id: string | undefined): TextNode
       : instance.children
           .filter((child): child is RawTextInstance => child.kind === "raw")
           .map((child) => child.text);
-  return textNode(instance.props.style ?? {}, instance.props.numberOfLines, children, id);
+  const node = textNode(instance.props.style ?? {}, instance.props.numberOfLines, children, id);
+  const { nativeID } = instance.props;
+  if (typeof nativeID === "string" && nativeID !== "") node.props.nativeId = nativeID;
+  return node;
 }
 
 /** A tab size as the renderer takes it: whole, from 1 to 64; none unless it is a number. */
@@ -331,6 +343,8 @@ function textNode(
   if (style.lineHeight !== undefined) props.lineHeight = style.lineHeight;
   const tabSize = tabStops(style.tabSize);
   if (tabSize !== undefined) props.tabSize = tabSize;
+  // It names the text, which only a patching host's ids do.
+  if (style.hoverColor && id !== undefined) props.hoverColor = style.hoverColor;
   return { type: "text", props, children };
 }
 
@@ -369,7 +383,7 @@ function offset(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
-function inputProps(instance: InputInstance): InputNodeProps {
+function inputProps(instance: InputInstance, focusEvents: boolean): InputNodeProps {
   const id = instance.key;
   const { props: input } = instance;
   const style: TextInputStyle = input.style ?? {};
@@ -429,5 +443,7 @@ function inputProps(instance: InputInstance): InputNodeProps {
     };
   const access = accessOf(input);
   if (access) props.access = access;
+  if (focusEvents && input.onFocusChange) props.onFocusChange = true;
+  if (typeof input.nativeID === "string" && input.nativeID !== "") props.nativeId = input.nativeID;
   return props;
 }

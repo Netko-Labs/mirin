@@ -107,6 +107,17 @@ export interface ViewStyle {
   backgroundColor?: Color;
   /** Background while the pointer is over the view. */
   hoverBackgroundColor?: Color;
+  /**
+   * Background while the pointer is held down on the view (CSS `:active`),
+   * drawn by the host with no round trip through the app. Needs a host
+   * whose `protocol` event says `stateLooks` (an older one refuses the
+   * tree): send it as `useHostProtocol()` says.
+   */
+  pressedBackgroundColor?: Color;
+  /** Border color while the pointer is over the view (`stateLooks`, as `pressedBackgroundColor`). */
+  hoverBorderColor?: Color;
+  /** Border color while the pointer is held down on the view; wins over `hoverBorderColor` (`stateLooks`). */
+  pressedBorderColor?: Color;
   borderRadius?: number;
   borderWidth?: number;
   borderTopWidth?: number;
@@ -188,6 +199,13 @@ export interface TextStyle {
   lineHeight?: number;
   /** How far apart the text's tab stops are, in widths of its font's "0": 4 unless given (see `TextInputProps.tabSize`). */
   tabSize?: number;
+  /**
+   * The text's color while the nearest `<View>` around it is hovered (a menu
+   * item's words lit with it), drawn by the host with no round trip. Needs a
+   * host whose `protocol` event says `stateLooks` (an older one refuses the
+   * tree), and a patching one (it names the text).
+   */
+  hoverColor?: Color;
 }
 
 /** Appearance for a `<TextInput>`. */
@@ -358,6 +376,49 @@ export interface ViewHandle {
    * row a long list has not laid out yet is brought in too.
    */
   scrollIntoView(): void;
+  /**
+   * Give this view the keyboard, as Tab would (it must be `focusable`; a
+   * view behind the shown `focusTrap` is left alone). `visible` says
+   * whether its focus ring shows: `true` as if the keyboard had moved there,
+   * `false` as if a press had; left out, as whatever moved focus last.
+   * Needs a host whose `protocol` event says `focusCommands`; on an older
+   * one it does nothing.
+   */
+  focus(options?: FocusOptions): void;
+  /** Give the keyboard back to the window, when this view has it (`focusCommands`, as `focus`). */
+  blur(): void;
+}
+
+/** What `ViewHandle.focus()` and `TextInputHandle.focus()` take. */
+export interface FocusOptions {
+  /** Whether the focus ring shows (`:focus-visible`); whatever moved focus last when left out. */
+  visible?: boolean;
+}
+
+/**
+ * What a `<TextInput>`'s `ref` holds: `focus()` and `blur()`, as a view's
+ * (`ViewHandle`). A field shows its focus with its own border, so
+ * `visible` only says what `onFocusChange` hears.
+ */
+export interface TextInputHandle {
+  focus(options?: FocusOptions): void;
+  blur(): void;
+}
+
+/**
+ * A field or a `focusable` view took the keyboard (`focused`) or let it go,
+ * or, while it has it, its ring came or went (`visible`: the keyboard moved
+ * it there last, CSS `:focus-visible`; a press did not). Only changes are
+ * told; `visible` is false when `focused` is.
+ */
+export interface FocusChangeInfo {
+  focused: boolean;
+  visible: boolean;
+}
+
+/** A screen reader asks a slider or a spin button to go one step up or down. */
+export interface AccessibilityActionInfo {
+  action: "increment" | "decrement";
 }
 
 /** Painted bounds of a node in window pixels. */
@@ -396,15 +457,67 @@ export interface AccessibilityProps {
   accessibilityRole?: AccessibilityRole;
   /** What it is called; on a view it stands for the text inside it. */
   accessibilityLabel?: string;
-  /** Selected (the option a combo box's selection is on), checked, expanded, disabled. */
-  accessibilityState?: {
-    selected?: boolean;
-    checked?: boolean;
-    expanded?: boolean;
-    disabled?: boolean;
-  };
+  /**
+   * Selected (the option a combo box's selection is on), checked (or
+   * `"mixed"`: a checkbox over some of its items), pressed (a toggle
+   * button), expanded, disabled; and `invalid`, `required`, `readonly`,
+   * `multiselectable`, `orientation`. All but the first five need a host
+   * whose `protocol` event says `accessRoles` (an older one refuses the
+   * tree), as `checked: "mixed"` does.
+   */
+  accessibilityState?: AccessibilityState;
+  /**
+   * A slider's, a progress bar's or a spin button's value: its range and
+   * where it stands (`min`, `max`, `now`), and the words for it (`text`,
+   * which is what is read: `"40%"`). React Native's name; needs
+   * `accessRoles`.
+   */
+  accessibilityValue?: AccessibilityValue;
   /** A change to it is announced as it happens (`polite` waits for a pause). */
   accessibilityLiveRegion?: "polite" | "assertive" | "none";
+  /**
+   * The nodes whose words name it, by their `nativeID` (a dialog by its
+   * title): its name when it has no `accessibilityLabel`. A name no mounted
+   * node has is left out. Needs `accessRoles`.
+   */
+  accessibilityLabelledBy?: string | readonly string[];
+  /** The nodes whose words describe it, by `nativeID` (a field by its hint or its error); `accessRoles`. */
+  accessibilityDescribedBy?: string | readonly string[];
+  /** The nodes it controls, by `nativeID` (a tab its panel, a combo box its list); `accessRoles`. */
+  accessibilityControls?: string | readonly string[];
+  /**
+   * The name other nodes' `accessibilityLabelledBy`, `accessibilityDescribedBy`
+   * and `accessibilityControls` call it by (React Native's name). A view
+   * with one is a node of the tree a screen reader never sees by itself, so
+   * it can be named. Needs `accessRoles`.
+   */
+  nativeID?: string;
+}
+
+/** `AccessibilityProps.accessibilityState`. */
+export interface AccessibilityState {
+  selected?: boolean;
+  checked?: boolean | "mixed";
+  pressed?: boolean | "mixed";
+  expanded?: boolean;
+  disabled?: boolean;
+  /** What was entered is not accepted. */
+  invalid?: boolean;
+  /** It must be filled. */
+  required?: boolean;
+  /** It can be read and not changed. */
+  readonly?: boolean;
+  /** More than one of its items can be selected. */
+  multiselectable?: boolean;
+  orientation?: "horizontal" | "vertical";
+}
+
+/** `AccessibilityProps.accessibilityValue`. */
+export interface AccessibilityValue {
+  min?: number;
+  max?: number;
+  now?: number;
+  text?: string;
 }
 
 export type AccessibilityRole =
@@ -429,7 +542,22 @@ export type AccessibilityRole =
   | "tab"
   | "tablist"
   | "dialog"
-  | "search";
+  | "search"
+  // The rest need a host whose `protocol` event says `accessRoles`.
+  | "radio"
+  | "radiogroup"
+  | "slider"
+  | "progressbar"
+  | "tabpanel"
+  | "separator"
+  | "tooltip"
+  | "toolbar"
+  | "menubar"
+  | "menuitemcheckbox"
+  | "menuitemradio"
+  | "spinbutton"
+  | "tree"
+  | "treeitem";
 
 export interface ViewProps extends AccessibilityProps {
   /**
@@ -487,6 +615,21 @@ export interface ViewProps extends AccessibilityProps {
    * to type into gets its shortcuts this way.
    */
   onWindowKeyDown?: (event: WindowKeyInfo) => void;
+  /**
+   * A `focusable` view took the keyboard or let it go, or its ring came or
+   * went while it has it (`FocusChangeInfo`). Needs a host whose `protocol`
+   * event says `focusEvents`; an older one is not told of the handler, and
+   * never calls it.
+   */
+  onFocusChange?: (event: FocusChangeInfo) => void;
+  /**
+   * A screen reader asks this view (a `slider`, a `spinbutton`) to go one
+   * step up or down: AT-SPI's `increment` and `decrement`, and its
+   * `SetCurrentValue`, which goes one step toward the value asked. Needs a
+   * host whose `protocol` event says `accessRoles`; an older one is not told
+   * of the handler.
+   */
+  onAccessibilityAction?: (event: AccessibilityActionInfo) => void;
   /** Pointer entered (`true`) or left (`false`) the view. */
   onHoverChange?: (hovered: boolean, bounds?: Bounds) => void;
   /**
@@ -609,12 +752,22 @@ export interface DotsProps {
 
 export interface TextProps {
   style?: TextStyle;
+  /** The name other nodes' accessibility relations call it by (`AccessibilityProps.nativeID`). */
+  nativeID?: string;
   /** Keep on one line and cut with an ellipsis instead of wrapping. */
   numberOfLines?: 1;
   children?: ReactNode;
 }
 
 export interface TextInputProps extends AccessibilityProps {
+  /** Receives a `TextInputHandle` (`focus`, `blur`). */
+  ref?: Ref<TextInputHandle>;
+  /**
+   * The field took the keyboard or let it go, or the keyboard or a press
+   * moved it there last (`FocusChangeInfo.visible`). Needs a host whose
+   * `protocol` event says `focusEvents`; an older one is not told of it.
+   */
+  onFocusChange?: (event: FocusChangeInfo) => void;
   /**
    * Controlled value. Setting the text the field last reported leaves the
    * native buffer alone; any other value replaces it. Keys typed before
@@ -889,6 +1042,10 @@ export type NativeEvent =
    * `onKeyDown` is not typing. A host older than this never sends it.
    */
   | { type: "typing"; nodeId: "root"; typing: boolean }
+  /** A field or a view with `onFocusChange` took the keyboard or let it go, or its ring came or went. */
+  | ({ type: "focus"; nodeId: string } & FocusChangeInfo)
+  /** A screen reader asked a view with `onAccessibilityAction` for a step of its value. */
+  | ({ type: "accessaction"; nodeId: string } & AccessibilityActionInfo)
   /**
    * The host applies tree patches of protocol `patches` (sent once, as it
    * starts): `render` then sends only what each commit changed. A host older
@@ -945,6 +1102,22 @@ export type NativeEvent =
       selectedText?: boolean;
       /** It draws a highlight's words in its `textColor` (an older one refuses a tree with it). */
       highlightText?: boolean;
+      /** It takes `focus()` and `blur()` (`ViewHandle`, `TextInputHandle`). */
+      focusCommands?: boolean;
+      /** It tells a field or a view with `onFocusChange` of the keyboard. */
+      focusEvents?: boolean;
+      /** Home and End move to a `focusGroup`'s first and last member. */
+      groupEnds?: boolean;
+      /**
+       * It takes the roles, states, `accessibilityValue`, relations by
+       * `nativeID` and `onAccessibilityAction` an older one refuses.
+       */
+      accessRoles?: boolean;
+      /**
+       * It draws `pressedBackgroundColor`, `hoverBorderColor`,
+       * `pressedBorderColor` and a text's `hoverColor` (an older one refuses them).
+       */
+      stateLooks?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),
@@ -1038,8 +1211,7 @@ export type SimCommand =
    * answer, and what the app does in answer to the events before
    * `settled` is applied after it, so a check that presses
    * something sends `settle` again once its driver has answered, until a
-   * round brings nothing new (`bench/layout-check.tsx` in
-   * `@mirinjs/metal-ui`). Only a host whose `protocol` event says
+   * round brings nothing new (`bench/layout-check.tsx`). Only a host whose `protocol` event says
    * `settle: true` takes it; one from before refuses the line. With
    * `MIRIN_METAL_CHECK=1` in the host's environment the window hears no
    * input but simulated input, animations run to their end at once, and
@@ -1060,7 +1232,22 @@ export type SimCommand =
    * host whose `protocol` event says `activation: true` takes them; one
    * from before logs "unknown action" and stays as it was.
    */
-  | { kind: "window"; action: "activate" | "deactivate" };
+  | { kind: "window"; action: "activate" | "deactivate" }
+  /**
+   * Press the left button over node `id` (or at `x`, `y`) and let it go
+   * where the pointer is, through the host's real mouse dispatch: a view's
+   * `pressedBackgroundColor` shows between the two, and an `up` over the
+   * view pressed is a click. Only a host whose `protocol` event says
+   * `stateLooks` takes them.
+   */
+  | { kind: "down"; id: string }
+  | { kind: "down"; x: number; y: number }
+  | { kind: "up" }
+  /**
+   * A screen reader's step of view `id`'s value (`onAccessibilityAction`).
+   * Only a host whose `protocol` event says `accessRoles` takes it.
+   */
+  | { kind: "accessaction"; id: string; action: "increment" | "decrement" };
 
 /**
  * The channel to the native renderer. `spawnNativeHost` provides the stdio

@@ -132,11 +132,32 @@ patches change it in place, in order (section "Patches").
   (`start|center|end|between`), `background`, `hoverBackground`, `cornerRadius`,
   `borderWidth` (1 or 2), `borderColor`, `scroll` (vertical), `scrollX`, `clip`, `opacity`,
   `onPress`, `onScroll` and `scrollThrottle` (a scroll view's offset, "Scroll views" below),
+  `pressedBackground`, `hoverBorderColor`, `pressedBorderColor` (looks the
+  host draws for a state, below), `onFocusChange` (section "Focus"),
+  `onAccessAction` and `nativeId` (section 4, "Accessibility"),
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
   draws, "Glass (Dashi)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
   every node.
+- Looks for a state (`src/render/looks.rs`), drawn by the host with no round
+  trip through the driver: `hoverBackground` and `hoverBorderColor` while
+  the pointer is over the view, `pressedBackground` and
+  `pressedBorderColor` while the left button is held down on it (GPUI's
+  active style; the pressed border wins over the hovered one), and a text's
+  `hoverColor` while the nearest view around it with an `id` is hovered
+  (GPUI's group hover; the text needs its own `id` too, which a patching
+  driver gives every node). Each needs the view's `id`. A press shows its
+  look whether or not it presses anything, and in a retained subtree too:
+  sumi's active style ignores `prevent_default` (which only stops a press
+  moving the focus, and the host prevents it for every press, `pointer.rs`)
+  and notifies the view it is drawn in on a press and a release, as a hover
+  does, so the subtree is drawn again (`render::looks_tests`, retained and
+  not). A host that draws them says `"stateLooks":true` in its `protocol`
+  line (names `MIRIN_METAL_STATE_LOOKS`); one from before refuses a tree
+  with any of them. `@mirinjs/metal`: `pressedBackgroundColor`,
+  `hoverBorderColor`, `pressedBorderColor` on a view's style and
+  `hoverColor` on a text's (and a view's `textStyle`).
 - `pulse` (`src/pulse.rs`): the view's opacity goes from `to` (1) down to
   `from` (0.4) and back over `periodMs` (2000, at least 400) as a cosine,
   multiplying `opacity`: a tag that breathes. It is worked out from the
@@ -182,7 +203,8 @@ patches change it in place, in order (section "Patches").
   100 to 900), `mono` (system monospace via `fc-match`), `display` (the
   display cut: `Inter Display` when fontconfig has that family,
   `MIRIN_METAL_DISPLAY_FONT` overriding it, the sans family otherwise; `mono`
-  wins), `truncate`, `opacity`. The text system finds the face nearest the
+  wins), `truncate`, `opacity`, `hoverColor` (above, "Looks for a
+  state") and `nativeId` (section 4, "Accessibility"). The text system finds the face nearest the
   weight and draws a variable face at any weight on its axis (sumi's
   `cosmic_text_system.rs`); until 2026-11-17 the protocol took only `normal`
   to `bold`, so Inter Light or Thin was never asked for and a light number
@@ -216,7 +238,8 @@ patches change it in place, in order (section "Patches").
   field's start keeps its text clear; the caret follows inside them),
   `cornerRadius`,
   `borderColor`, `focusBorderColor`, `width`, `height`, `minHeight`, `flex`,
-  `fill`, `autofocus`, `onChange`, `onSubmit`, `onKey`, `selection`
+  `fill`, `autofocus`, `onChange`, `onSubmit`, `onKey`, `onFocusChange`
+  (section "Focus"), `nativeId`, `selection`
   (`{"start","end"}`), `onSelection`, `selectionColor`, `selectionTextColor`, `runs`, `highlights`
   (`[{"start","end","color","textColor"}]`), `lineNumbers` (`{"width","color"}`), `align`
   (`"right"`: a one-line field's text at its right edge, 2 px in for the
@@ -496,7 +519,11 @@ patches change it in place, in order (section "Patches").
   `{"type":"visibility","nodeId":"root","visible"}` when the compositor
   suspends the window or stops (section "Visibility"), and
   `{"type":"typing","nodeId":"root","typing"}` when a text field takes the
-  keyboard (`true`) or the last one lets it go (section "Focus").
+  keyboard (`true`) or the last one lets it go (section "Focus"),
+  `{"type":"focus","nodeId","focused","visible"}` to a field or view with
+  `onFocusChange` (section "Focus"), and
+  `{"type":"accessaction","nodeId","value"}` (`increment` or `decrement`) to
+  a view with `onAccessAction` (section 4, "Accessibility").
 - Opening: a host started with its window (not `MIRIN_METAL_DEFERRED`) opens
   it on the driver's first tree, so the first frame the compositor shows is
   the app. It used to open at once on a dark stand-in (`#111114`) and show
@@ -525,6 +552,13 @@ patches change it in place, in order (section "Patches").
   where it is; a host with `"fieldText": true`), and `{"kind":"move","id"}` / `{"kind":"move","x","y"}`
   moves the pointer there through GPUI's real mouse dispatch, so
   `hoverBackground` and `onHover` respond (`hover` only reports `onHover`).
+  `{"kind":"down","id"}` / `{"kind":"down","x","y"}` presses the left
+  button there and `{"kind":"up"}` lets it go where the pointer is, through
+  GPUI's real mouse dispatch: a `pressedBackground` shows between the two,
+  and an `up` over the view pressed is a click (`press`; a host that says
+  `stateLooks`). `{"kind":"accessaction","id","action"}` is a screen
+  reader's `increment` or `decrement` of a view with `onAccessAction` (a
+  host that says `accessRoles`).
   `{"kind":"window","action":"deactivate"}` makes the window count as not
   the active one, as when another window takes the keyboard, and
   `"activate"` as active again (`Window::simulate_active_status` in sumi):
@@ -826,8 +860,13 @@ node stress bench a card's highlight is ~0.2 KB instead of 1.3 MB (5b).
   a field's `baseHash`, `"selectionHash":true` for a `selection`'s
   `textHash`, `"revisionRebase":true` for typing carried over a new
   `revision`, `"scroll":true` for a scroll view's offset,
-  `"imageError":true` for an image's `onError`, and `"opaqueSurface":true`
-  for a surface's `opaque`). A driver
+  `"imageError":true` for an image's `onError`, `"opaqueSurface":true`
+  for a surface's `opaque`, `"focusCommands":true` for the `focus` and
+  `blur` lines, `"focusEvents":true` for `onFocusChange`,
+  `"groupEnds":true` for Home and End in a focus group,
+  `"accessRoles":true` for the roles, states, values, relations and
+  `onAccessAction` of section 4, "Accessibility", and `"stateLooks":true`
+  for the looks of a pressed or hovered view). A driver
   patches only a host that announced a version it speaks; until then, and
   for a host that never announces (older ones), it sends the whole tree on
   every commit, as before. Switching, it sends the whole tree once more, now
@@ -958,9 +997,12 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
 - `focusGroup` on a view: the focusable views inside it are one Tab stop,
   entered at the one that last had the keyboard, else the one whose
   `access` says `selected` or `checked`, else the first. The arrow keys
-  move between them, stopping at the ends. With `selectsOnFocus` the arrows
-  also press the view they reach (a sidebar, a tab list). Fields never join
-  a group.
+  move between them, stopping at the ends, and Home and End go to the first
+  and the last (inside the shown trap; a key that moves nothing presses
+  nothing). With `selectsOnFocus` they also press the view they reach (a
+  sidebar, a tab list). Fields never join a group. A host whose Home and
+  End do this says `"groupEnds":true` in its `protocol` line (names
+  `MIRIN_METAL_GROUP_ENDS`); in one from before they reach `onWindowKey`.
 - `focusTrap` on a view: while it is in the tree, Tab stays inside it (the
   last trap in document order holds it), and a focused view outside it gives
   the keyboard back to the window. A trap appearing does too, so Enter goes
@@ -995,6 +1037,39 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   the keyboard back to the window (a driver remounts it to take the
   keyboard back from a field). A field's or an `onKeyDown` view's keys are
   its own, taken or not: a terminal keeps Tab.
+- Escape is never the focus model's: in a field it is the field's
+  (`{"type":"key","value":"Escape"}` to `onKey`, `onKeyPress` in
+  `@mirinjs/metal`), and with a focusable view or nothing focused it goes,
+  like any key the model doesn't use, to the last `onWindowKey` view, which
+  inside a shown trap (a dialog) is the trap's own when it has one (the
+  last in document order). The focused view keeps the keyboard; the driver
+  closes the dialog (`focus::tests`).
+- Focus from the driver (`src/focus/driver.rs`): `{"focus":{"id","visible"}}`
+  gives a field or a `focusable` view the keyboard, and `{"blur":{"id"}}`
+  gives it back to the window from `id`, when `id` has it (a blur of
+  anything else does nothing). `visible` says whether the ring shows, as if
+  the keyboard (`true`) or a press (`false`) had moved focus there; left
+  out, it stays as whatever moved focus last. A node that takes no keyboard,
+  or one behind the shown trap, is left alone (logged on stderr). The lines
+  are applied after the trees and the scroll lines sent before them; while
+  no window is shown the newest is kept for the next open. A host that takes
+  them says `"focusCommands":true` in its `protocol` line (names
+  `MIRIN_METAL_FOCUS_COMMANDS`); one from before refuses the lines on
+  stderr. The screen reader's focus is the `focus` simulation, which moves
+  the keyboard without touching the ring.
+- Focus events (`src/focus/report.rs`): a field or a focusable view with
+  `onFocusChange` hears `{"type":"focus","nodeId","focused","visible"}`
+  when it takes the keyboard (`focused`), when it lets it go (`visible`
+  false), and, while it has it, when `visible` changes (a press in a field
+  Tab reached: the ring would go). The one that let it go is told first.
+  `visible` is the same "the keyboard moved focus last" that decides a ring
+  (`:focus-visible`), whether or not the window is active. Worked out as the
+  window renders, after whatever moved the keyboard, and only changes are
+  sent. A host that sends them says `"focusEvents":true` (names
+  `MIRIN_METAL_FOCUS_EVENTS`); one from before refuses a tree with
+  `onFocusChange`. `focus::tests` drives all of this through the host's own
+  view on sumi's test platform, and `bench/focus-check.tsx` in
+  `@mirinjs/metal` (one of the gates) through a real host's simulations.
 - Autofocus: fields new in a tree that ask for the keyboard (`autofocus`)
   don't race. One wins, the same every time: a field inside the shown trap
   before one behind it, then the first in document order, as in HTML
@@ -1019,9 +1094,13 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   `style.focusRingColor`; `onPress` gets `{ bounds, modifiers }` and
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).
-- Not yet: focus moved by the driver (a `focus()` call), Home and End in a
-  group, a grid's two-dimensional arrows, rings on views in a virtualized
-  list that clip them.
+  `focus({ visible? })` and `blur()` on a view's `ref` (`ViewHandle`) and a
+  `<TextInput>`'s (`TextInputHandle`), sent only to a host that said
+  `focusCommands` (elsewhere they do nothing), after the tree that has the
+  node; `onFocusChange({ focused, visible })` on both, said to the host only
+  when it said `focusEvents`.
+- Not yet: a grid's two-dimensional arrows, rings on views in a virtualized
+  list that clip them, typeahead in a group (a menu's first letter).
 
 ### Tab stops
 
@@ -1635,6 +1714,63 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   collapsed (AT-SPI `EXPANDABLE`, `EXPANDED`, `COLLAPSED`), and when it can
   be pressed it takes `expand` or `collapse`, which press it; a `dialog` is
   modal. Node ids are hashes of the elements' ids, stable across trees.
+- **Roles, states and values** (`access/roles.rs`). Besides the roles above,
+  `radio`, `radiogroup`, `slider`, `progressbar`, `tabpanel`, `separator`
+  (AccessKit's splitter, AT-SPI `SEPARATOR`), `tooltip`, `toolbar`,
+  `menubar`, `menuitemcheckbox`, `menuitemradio`, `spinbutton`, `tree` and
+  `treeitem`; a radio's, a slider's, a progress bar's, a tooltip's and a
+  checkable menu item's label stands for its content, as a button's does.
+  `access` takes `checked` and `pressed` as `true`, `false` or `"mixed"`
+  (AccessKit's toggled: a button with `pressed` is a toggle button, AT-SPI
+  `TOGGLE_BUTTON` and `PRESSED`; mixed is `INDETERMINATE`), `invalid`
+  (`INVALID_ENTRY`, through mirin's fork of the AT-SPI layer), `required`,
+  `readonly`, `multiselectable`, `orientation` (`horizontal` or
+  `vertical`), and `value`: `{"min","max","now","text"}`, React Native's
+  `accessibilityValue`, the AT-SPI `Value` interface (`CurrentValue`,
+  `MinimumValue`, `MaximumValue`) with `text` as the words read; a number
+  that is not finite is left out. A view with `onAccessAction` takes the
+  `increment` and `decrement` actions (named so by mirin's fork of the
+  AT-SPI layer, `forks/accesskit_atspi_common/MIRIN.md`), and AT-SPI's
+  `SetCurrentValue` is one step toward the value asked; each reaches the
+  driver as `{"type":"accessaction","nodeId","value"}`, and the driver moves
+  the value (it owns it). Parsed strictly: an unknown field, a `checked` of
+  any other word, an `orientation` of any other is refused.
+- **Relations** (`access/relations.rs`). `labelledBy`, `describedBy` and
+  `controls` name other nodes by their `nativeId` (a view's, a text's or a
+  field's; React Native's `nativeID`). A view with a `nativeId` and nothing
+  else to say is a node a screen reader never sees by itself (a generic
+  container, as a frame's), so it can be named. They are resolved against
+  the tree as published, as each update ends: a name no node has is left
+  out (AccessKit's consumer unwraps every relation it follows, so one that
+  led nowhere would bring the adapter down), and when a node named comes,
+  goes or says other words, the nodes that name it go in the same update.
+  `labelledBy` is AccessKit's `labelled_by`, and the named nodes' words
+  (a label, a text's words, else the texts under it) are the node's label
+  when it has none; `describedBy`'s words are its description (AT-SPI
+  `Description`; AccessKit's `described_by` reaches no Linux screen reader);
+  `controls` is AT-SPI's `CONTROLLER_FOR`. A node named by others is not
+  reported nameless (`MIRIN_METAL_ACCESS_CHECK`).
+- A host that takes all of these says `"accessRoles":true` in its
+  `protocol` line (names `MIRIN_METAL_ACCESS_ROLES`); one from before
+  refuses a tree with any of them (an unknown role was always taken: a
+  node with no role of its own). `@mirinjs/metal`: the new
+  `accessibilityRole`s, `accessibilityState`'s `checked: "mixed"`,
+  `pressed`, `invalid`, `required`, `readonly`, `multiselectable` and
+  `orientation`, `accessibilityValue`, `accessibilityLabelledBy`,
+  `accessibilityDescribedBy` and `accessibilityControls` (a name or a
+  list), `nativeID` on a view, a text and a field, and
+  `onAccessibilityAction({ action })` on a view (said to the host only when
+  it said `accessRoles`). Checked against AccessKit's own tree in
+  `access/tests/roles.rs`, through the AT-SPI layer's actions and states in
+  its fork's tests, and over the bus by an AT-SPI client (Atspi, as Orca
+  reads it): `bench/a11y/roles.tsx` in `@mirinjs/metal`, under
+  `bench/a11y/run.sh on` (a private session and accessibility bus) in a
+  nested compositor, reads each role, name, description, state, value and
+  range, action and `CONTROLLER_FOR`, then calls `increment`,
+  `SetCurrentValue` and a disclosure's `expand` and checks the app heard
+  each. Until 2026-12-03 the host passed on only a press, a focus and a
+  field's edits from AccessKit (`access/linux.rs`), so a disclosure's
+  `expand` and `collapse` reached AT-SPI and did nothing; they press it now.
 - **A field's text.** Every field publishes its text as AccessKit text runs
   (`access/text.rs`), so AT-SPI gives it `Text` and `EditableText`: an agent,
   Orca or dictation reads its words (`GetText`), the caret
@@ -1684,8 +1820,8 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
 - **Not yet.** Where each character of a field is (character positions:
   a magnifier following the caret, `GetCharacterExtents`), text attributes,
   a label's text as runs, a tree for macOS and Windows (AccessKit has
-  adapters for both), tables and sliders' values, and scrolling a node into
-  view on request.
+  adapters for both), tables, a value's step (`numeric_value_step`), and
+  scrolling a node into view on request.
 
 ### macOS
 
@@ -3487,6 +3623,12 @@ bun bench/gates.ts <host> --reference=<host before the change>
   (`bench/scroll-check.tsx`): the wheel, `scrollTo`, `scrollIntoView`, and
   rows whose props change between and with the scrolls, each against where
   the host painted the rows;
+- the keyboard and the pointer's looks (`bench/focus-check.tsx`): `focus()`
+  and `blur()` and the `onFocusChange` they make heard, Home and End in a
+  group, Escape in a field and on a focused view, a screen reader's step,
+  and a card's hovered and pressed looks and its text's hover color, each
+  step's frame by its digest, drawn by a host that keeps subtrees as by one
+  that draws them whole;
 - a window and an opaque layer surface draw their text by subpixels when
   asked, any other surface in grays (`surface-text.ts`).
 
@@ -3520,14 +3662,14 @@ hears its layout, and `layout-check.tsx` settles again until each has been
 laid out at its size. After that a host draws those files from what it
 decoded, in the frame that shows them.
 
-23 checks, four at a time (`--jobs`), each in a nested compositor of its
+24 checks, four at a time (`--jobs`), each in a nested compositor of its
 own (`dashi-comp --backend winit --no-xwayland` on a private
 `DASHI_COMP_SOCKET`; the headless compositors cannot present on every
 machine). It prints a line a check and a summary, shows what a failed check
 said, and exits non-zero on any difference; `--only=<text>` runs the checks
 whose name has the text, `--logs=<dir>` keeps their output. Without
-`--reference` it runs the 15 scene checks, the window's two, the scroll check
-and the text check.
+`--reference` it runs the 15 scene checks, the window's two, the scroll and
+focus checks and the surface's text.
 
 The checks wait for nothing but the host: `layout-check.tsx` gives its
 hosts `MIRIN_METAL_CHECK=1` and after each step sends `settle`, lets React

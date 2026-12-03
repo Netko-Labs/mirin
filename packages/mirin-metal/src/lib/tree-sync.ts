@@ -18,7 +18,7 @@ import type {
   ViewInstance,
 } from "./instances.ts";
 import { longestIncreasing } from "./order.ts";
-import { headJson } from "./serialize.ts";
+import { type HeadOptions, headJson } from "./serialize.ts";
 
 /** The patch protocol this driver speaks (crates/mirin-metal `PATCH_PROTOCOL`). */
 export const PATCH_PROTOCOL = 1;
@@ -36,7 +36,16 @@ export interface HostSays {
   scroll?: boolean;
   /** It says when an image cannot be drawn (`onError`). */
   imageError?: boolean;
+  /** It takes `focus` and `blur` lines (`ViewHandle.focus()`). */
+  focusCommands?: boolean;
+  /** It sends focus events (`onFocusChange`). */
+  focusEvents?: boolean;
+  /** It takes a screen reader's steps of a value (`onAccessibilityAction`). */
+  accessRoles?: boolean;
 }
+
+/** What a line asked of the host needs it to take: scrolls, or the keyboard moved. */
+export type CommandKind = "scroll" | "focus";
 
 export class TreeSync {
   /** What the host holds, by id: each node sent and not removed since. */
@@ -48,8 +57,14 @@ export class TreeSync {
   private stampsSelections = false;
   /** The host reports scroll offsets and takes scroll commands (its `protocol` line says `scroll`). */
   private scrolls = false;
-  /** Scroll commands asked for while the first tree is held: they go after it. */
-  private held: string[] = [];
+  /** Commands asked for while the first tree is held: they go after it. */
+  private held: Array<{ line: string; kind: CommandKind }> = [];
+  /** The host takes focus and blur lines (its `protocol` line says `focusCommands`). */
+  private focuses = false;
+  /** The host sends focus events (its `protocol` line says `focusEvents`). */
+  private focusEvents = false;
+  /** The host takes a screen reader's steps (its `protocol` line says `accessRoles`). */
+  private accessActions = false;
   /** The host tells of images it cannot draw (its `protocol` line says `imageError`). */
   private imageErrors = false;
   /** The next send is the whole tree (the first, after a resync, a new root). */
@@ -89,9 +104,19 @@ export class TreeSync {
     this.stampsSelections = says.selectionHash === true;
     const scrolls = says.scroll === true;
     const imageErrors = says.imageError === true;
-    if (this.scrolls !== scrolls || this.imageErrors !== imageErrors) {
+    const focusEvents = says.focusEvents === true;
+    const accessActions = says.accessRoles === true;
+    this.focuses = says.focusCommands === true;
+    if (
+      this.scrolls !== scrolls ||
+      this.imageErrors !== imageErrors ||
+      this.focusEvents !== focusEvents ||
+      this.accessActions !== accessActions
+    ) {
       this.scrolls = scrolls;
       this.imageErrors = imageErrors;
+      this.focusEvents = focusEvents;
+      this.accessActions = accessActions;
       // Heads written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
       // it goes again when nothing below sends it.
@@ -119,12 +144,29 @@ export class TreeSync {
    * for node `id`: after the tree that has the node, and only to a host
    * that takes it. A node the host does not hold is not asked for.
    */
-  command(id: string, line: string): void {
+  command(id: string, line: string, kind: CommandKind = "scroll"): void {
     if (this.waiting) {
-      this.held.push(line);
+      this.held.push({ line, kind });
       return;
     }
-    if (this.scrolls && this.nodes.has(id)) this.send(line);
+    if (this.takes(kind) && this.nodes.has(id)) this.send(line);
+  }
+
+  /** Whether the host takes a line of `kind`. */
+  private takes(kind: CommandKind): boolean {
+    return kind === "scroll" ? this.scrolls : this.focuses;
+  }
+
+  /** How heads are written for this host. */
+  private says(root: boolean, ids: boolean): HeadOptions {
+    return {
+      ids,
+      root,
+      scrolls: this.scrolls,
+      imageErrors: this.imageErrors,
+      focusEvents: this.focusEvents,
+      accessActions: this.accessActions,
+    };
   }
 
   /** Send the whole tree now (the host asked: a patch didn't apply). */
@@ -191,7 +233,7 @@ export class TreeSync {
     // What was asked of the tree before it could go.
     const held = this.held;
     this.held = [];
-    if (this.scrolls) for (const line of held) this.send(line);
+    for (const { line, kind } of held) if (this.takes(kind)) this.send(line);
   }
 
   /** A node and its subtree as JSON; with `fields`, also what the host now holds. */
@@ -214,12 +256,7 @@ export class TreeSync {
     const wire =
       fields && kept && kept.head !== undefined && kept.headProps === kept.props
         ? kept.head
-        : headJson(node, parent, {
-            ids: this.patching,
-            root,
-            scrolls: this.scrolls,
-            imageErrors: this.imageErrors,
-          });
+        : headJson(node, parent, this.says(root, this.patching));
     if (fields) {
       if (kept) {
         kept.head = wire;
@@ -370,12 +407,7 @@ export class TreeSync {
     if (!this.holds(node) || fresh.has(node)) return;
     const parent = node.parent && node.parent.kind !== "root" ? node.parent : null;
     if (node.kind === "input") this.followField(node);
-    const wire = headJson(node, parent, {
-      ids: true,
-      root: node === this.root,
-      scrolls: this.scrolls,
-      imageErrors: this.imageErrors,
-    });
+    const wire = headJson(node, parent, this.says(node === this.root, true));
     if (wire === node.wire) return;
     node.wire = wire;
     ops.push(`{"op":"set","id":"${node.key}","node":${wire}}`);
@@ -385,12 +417,7 @@ export class TreeSync {
   private freshJson(node: HostNode, parent: HostInstance, fresh: Set<HostNode>): string {
     fresh.add(node);
     if (node.kind === "input") this.followField(node);
-    const wire = headJson(node, parent, {
-      ids: true,
-      root: false,
-      scrolls: this.scrolls,
-      imageErrors: this.imageErrors,
-    });
+    const wire = headJson(node, parent, this.says(false, true));
     node.wire = wire;
     this.nodes.set(node.key, node);
     if (node.kind !== "view") return wire;
