@@ -12,7 +12,10 @@
 //! a cosine (eased at both ends). Every pulse keeps time from the wall
 //! clock's day, so two with the same period breathe together: in one
 //! window, in two, or in two hosts started at different times (a desktop's
-//! surfaces are many hosts; one heartbeat across them). Under Reduce
+//! surfaces are many hosts; one heartbeat across them). The time between
+//! steps is the window's executor's (`BackgroundExecutor::now`): the real
+//! clock in a host, a test's fake one under test, whose wall clock reads
+//! midnight so its first step is a whole step away. Under Reduce
 //! Motion (`{"reduceMotion":true}` from the driver, or
 //! `MIRIN_METAL_REDUCE_MOTION=1` as the host starts) and under a check
 //! (`MIRIN_METAL_CHECK=1`, whose frames must settle) a pulse stands still
@@ -23,7 +26,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -105,9 +107,11 @@ impl Pulse {
 /// pulse is likely to take (a second, two, four) divides.
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// What every pulse keeps time from: how far into its day the wall clock
-/// was as the host started, and that moment. Hosts started at different
-/// times read the same time from it, so their pulses breathe as one.
+/// What a window's pulses keep time from: how far into its day the wall
+/// clock was at the window's first pulse, and that moment on its executor's
+/// clock. Windows and hosts started at different times read the same time
+/// from theirs, so their pulses breathe as one.
+#[derive(Debug, Clone, Copy)]
 struct Clock {
     into_day: Duration,
     start: Instant,
@@ -121,9 +125,20 @@ impl Clock {
         }
     }
 
-    /// The time on the shared clock now.
-    fn now(&self) -> Duration {
-        self.into_day + self.start.elapsed()
+    /// The time on the shared clock at `now` (the executor's), never before
+    /// the clock started.
+    fn at(&self, now: Instant) -> Duration {
+        self.into_day + now.saturating_duration_since(self.start)
+    }
+}
+
+/// The wall clock as a window's pulses start. A test's reads midnight: its
+/// timers are fake, and a real wall clock would put its first step anywhere.
+fn wall_now() -> SystemTime {
+    if cfg!(test) {
+        UNIX_EPOCH
+    } else {
+        SystemTime::now()
     }
 }
 
@@ -132,11 +147,6 @@ impl Clock {
 fn into_day(wall: SystemTime) -> Duration {
     let since = wall.duration_since(UNIX_EPOCH).unwrap_or_default();
     Duration::from_nanos(u64::try_from(since.as_nanos() % DAY.as_nanos()).unwrap_or(0))
-}
-
-fn clock() -> &'static Clock {
-    static CLOCK: OnceLock<Clock> = OnceLock::new();
-    CLOCK.get_or_init(|| Clock::new(SystemTime::now(), Instant::now()))
 }
 
 /// Reduce Motion for the host: unset (0), off (1), on (2). One host draws
@@ -162,11 +172,14 @@ pub(crate) fn set_reduce_motion(reduce: bool) -> bool {
     reduced() != was
 }
 
-/// A window's pulses: the next step one needs, and its timer.
+/// A window's pulses: their clock, the next step one needs, and its timer.
 #[derive(Default)]
 pub(crate) struct Pulses {
     /// The earliest next step a pulse rendered this frame asked for.
     wake: Option<Duration>,
+    /// The clock, from the window's first frame, and this frame's time on it.
+    clock: Option<Clock>,
+    now: Duration,
     /// A timer is waiting to render the window again.
     waiting: Rc<Cell<bool>>,
     /// Timers started, for tests.
@@ -175,9 +188,14 @@ pub(crate) struct Pulses {
 }
 
 impl Pulses {
-    /// A frame starts: no pulse has asked for a step yet.
-    pub(crate) fn begin(&mut self) {
+    /// A frame starts at `now` (the executor's): no pulse has asked for a
+    /// step yet.
+    pub(crate) fn begin(&mut self, now: Instant) {
         self.wake = None;
+        let clock = *self
+            .clock
+            .get_or_insert_with(|| Clock::new(wall_now(), now));
+        self.now = clock.at(now);
     }
 
     /// A pulsing view's opacity this frame (its own `opacity` times the
@@ -191,7 +209,7 @@ impl Pulses {
         if !TRACED.with(|traced| traced.replace(true)) {
             crate::trace::log(format_args!("{PULSE_MARKER}: a view pulsed"));
         }
-        let (opacity, next) = pulse.at(clock().now());
+        let (opacity, next) = pulse.at(self.now);
         self.wake = Some(self.wake.map_or(next, |wake| wake.min(next)));
         own * opacity
     }
@@ -216,7 +234,10 @@ impl Pulses {
         {
             self.armed += 1;
         }
-        let delay = wake.saturating_sub(clock().now());
+        let now = self
+            .clock
+            .map_or(self.now, |clock| clock.at(cx.background_executor().now()));
+        let delay = wake.saturating_sub(now);
         let waiting = Rc::clone(&self.waiting);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
@@ -230,11 +251,9 @@ impl Pulses {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    use super::{into_day, Pulse, Pulses, DAY};
+    use super::{into_day, Clock, Pulse, Pulses, DAY};
     use crate::tree::{parse_tree, NodeSpec};
 
     fn ms(ms: u64) -> Duration {
@@ -287,6 +306,19 @@ mod tests {
     }
 
     #[test]
+    fn a_windows_clock_counts_on_its_executors_time_from_the_wall_clocks_day() {
+        let start = Instant::now();
+        let wall = UNIX_EPOCH + Duration::from_secs(1_764_700_000) + ms(120);
+        let clock = Clock::new(wall, start);
+        assert_eq!(clock.at(start), into_day(wall));
+        assert_eq!(clock.at(start + ms(2_700)), into_day(wall) + ms(2_700));
+        // An instant from before it started reads its start, never earlier.
+        assert_eq!(clock.at(start - ms(5)), into_day(wall));
+        // Under test the wall clock reads midnight: a first step a whole step away.
+        assert_eq!(into_day(super::wall_now()), Duration::ZERO);
+    }
+
+    #[test]
     fn a_pulse_never_asks_for_more_than_ten_steps_a_second() {
         let fast = Pulse {
             fps: Some(60.0),
@@ -307,13 +339,13 @@ mod tests {
     fn reduce_motion_holds_a_pulse_still_and_asks_for_no_frame() {
         let pulse = Pulse::default();
         let mut pulses = Pulses::default();
-        pulses.begin();
+        pulses.begin(Instant::now());
         pulses.opacity(&pulse, Some(0.5), false);
         assert!(
             pulses.wake.is_some(),
             "a moving pulse asks for its next step"
         );
-        pulses.begin();
+        pulses.begin(Instant::now());
         assert_eq!(pulses.opacity(&pulse, Some(0.5), true), 0.5);
         assert_eq!(pulses.wake, None);
     }
@@ -321,7 +353,7 @@ mod tests {
     #[test]
     fn the_earliest_step_of_the_frame_wins() {
         let mut pulses = Pulses::default();
-        pulses.begin();
+        pulses.begin(Instant::now());
         let slow = Pulse {
             fps: Some(1.0),
             ..Pulse::default()

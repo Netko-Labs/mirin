@@ -478,7 +478,7 @@ impl Render for RootView {
             self.files_gone(window);
         }
         let tree = Rc::clone(self.tree.tree());
-        self.pulses.begin();
+        self.pulses.begin(cx.background_executor().now());
         let content = render_node(&tree, self, window, cx);
         self.pulses.schedule(cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
