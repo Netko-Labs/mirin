@@ -1060,46 +1060,36 @@ Space) through its compositor's `suspend` request. An app that polls stops
 meanwhile (Dashi's Activity Monitor); GPUI keeps drawing as before, which
 costs nothing while the compositor sends no frame callbacks.
 
-## 2b. `@mirinjs/metal-ui`: shadcn/ui on Metal
+## 2b. `@mirinjs/metal-ui`: being rebuilt as behaviors
 
-`packages/mirin-metal-ui` ports shadcn/ui `main` 1:1 so apps built on that
-design system move to Metal by changing imports. All upstream components and
-all registry examples are ported with markup, props, variants, and `className`
-strings unchanged (`scripts/port-ui.ts` rewrites only imports).
+`packages/mirin-metal-ui` was a 1:1 port of shadcn/ui `main` onto Metal:
+every upstream component and registry example with its markup, props,
+variants and `className` strings, a JSX runtime that drew `div`, `button`,
+`input` and the rest through Metal views, primitives in place of Radix and
+the other libraries shadcn uses, a portal overlay layer, and a Tailwind
+engine for the class strings. The owner removed it in 2026-12 to rebuild
+the package as unstyled behaviors. No copy is kept. It was never published,
+and nothing outside the package imported it: Dashi uses `@mirinjs/metal`
+alone (section 5c). Its example browser was the corpus of the engine's
+gates and benches. They now run on `scenes`, `@mirinjs/metal`'s own
+(section 6, "Validate an engine change"), and numbers measured on the
+browser are labeled so in section 5b.
 
-- A JSX runtime (`jsxImportSource: "@mirinjs/metal-ui"`) renders lowercase
-  tags (`div`, `button`, `input`, `select`, `table`, `form`, `svg`, `img`)
-  through Metal views.
-- A Tailwind engine (`src/tw/`) evaluates class strings, variants against
-  element attributes, breakpoints against the window width, and CSS custom
-  properties through the tree.
-- Primitives (`src/primitives/`) stand in for Radix and the third-party
-  libraries shadcn uses; overlays are React portals into a window-wide layer
-  anchored by painted bounds.
-- `<form>` behaves like the DOM: submit and reset buttons (also through
-  `form="id"`), `FormData` on submit, and named controls registering values.
-- An HTML element is two fibers, its `Box` and the host view it makes (a run
-  of text is one, the host text). What flows down like CSS inheritance (text
-  style, the parent's direction) and a child's place among its siblings
-  (`first:`/`last:`) reach a child box as props set on its element; only a
-  child that is not a box (a component, a control, an icon) reads them from
-  context, under providers that are always there, so none is added or
-  dropped above a subtree (which would remount it).
+What is left in the package:
 
-Layout follows CSS where shadcn depends on it: grids are native (track lists,
-placement, `justify-*`), tables are rows sharing one grid template (pinned
-widths, the rest `minmax(0, 1fr)`; no measuring), `has-*` variants match what
-descendants render (`has-[>svg]`, `has-data-[slot=x]`, `has-[[aria-checked=true]]`,
-`:disabled`/`:checked`), inline-level boxes keep their content width in block
-flow, and text measures its min-content width as its widest word (mirin's
-GPUI fork). Images round to their clipping ancestor's radius.
+- `@mirinjs/metal-ui/icons` and `/icons/create`: the lucide icons under
+  their lucide-react names, drawn with `Svg`. An icon is 16 px in the
+  theme's foreground unless its `size`, `color` or `className` says
+  otherwise. Its data loads when it first renders.
+- `src/tw/`, the Tailwind-class-to-style translator (variants against an
+  element's attributes, breakpoints, grid, the v4 palette). It is not
+  exported; it becomes an opt-in entry next.
+- `src/theme.ts`: the token type the translator reads, one default set of
+  tokens (shadcn's neutral dark) and the context icons read a theme from.
+- `test/harness.ts`, which mounts a tree on a fake transport and fires the
+  events a host would, for the behaviors' tests.
 
-Differences from the web: no keyboard navigation or Escape handling yet; no
-transforms or animations; one radius per element; `peer-*`, `even:`/`odd:`,
-and descendant selectors are ignored; charts are bar-only.
-`demo/browser.tsx` browses every example natively and `bun test` mounts each
-one headlessly plus behavior tests per component group. `PORTING.md` is the
-porting guide.
+The behaviors come next.
 
 ## 3. Process model (decision pending)
 
@@ -1268,7 +1258,7 @@ swash (rasterising), in `forks/sumi/crates/sumi-wgpu`.
   `draws_decorations`): a layer or lock surface has no decorations, and
   was taken for a client-decorated window, which is always transparent.
   Default unchanged: without `opaque` a surface is what it was, pixel for
-  pixel. `bench/surface-text.ts` in `@mirinjs/metal-ui` (one of the
+  pixel. `bench/surface-text.ts` in `@mirinjs/metal` (one of the
   gates) reads what the host drew for a window, a layer surface and an
   opaque one. A host that takes it says `"opaqueSurface":true` in its
   `protocol` line and names `MIRIN_METAL_OPAQUE_SURFACE`; one from before
@@ -1339,8 +1329,7 @@ adds glass ("Glass (Dashi)" below).
   (`window.start_window_move()`), a double click zooms
   (`window.zoom_window()`). A descendant with `onPress`, `onPointer`, or a
   `TextInput` keeps its clicks: those handlers run first and mark the press
-  taken, and the region ignores a taken press. In metal-ui write
-  `<header data-drag-region>`.
+  taken, and the region ignores a taken press.
 - **Fallback.** On a compositor without the protocol (KDE, GNOME) the window
   keeps the standard server-side title bar, `titleBar` reports `"standard"`,
   and `controls` is `null`. The same holds if Dashi does not honor the style
@@ -1593,7 +1582,7 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
     the adapter took Y ms, S signals)` after each update: nodes made again
     from their elements, nodes handed over, the time on the window's
     thread, the kept nodes the layout said moved, and the AT-SPI signals
-    the update queued for the bus (`bench/stress.tsx` and metal-ui's
+    the update queued for the bus (`bench/stress.tsx` and
     `bench/native.tsx` read it).
 - **What it says.** A view with `access` (`accessibilityRole`,
   `accessibilityLabel`, `accessibilityState`, `accessibilityLiveRegion` in
@@ -1698,12 +1687,21 @@ Renders through DirectX. Not yet verified.
 
 ## 5b. Performance
 
-`bun bench/native.tsx` in `packages/mirin-metal-ui` opens the example browser
+`bun bench/native.tsx` in `packages/mirin-metal` opens `scenes`
+(`bench/scenes/`, a dozen dense screens built from `@mirinjs/metal` alone)
 in an off-screen virtual compositor (`startHeadlessDisplay()`, which runs
-`kwin_wayland --virtual`; `--visible` uses the desktop), clicks between
-examples and scrolls the example list through the simulation channel, and
-splits each click into driver, transport, and frame stages from the host's
-`MIRIN_METAL_TRACE=1` log. For CPU profiles, build the host with
+`kwin_wayland --virtual`; `--visible` uses the desktop, or a nested
+`dashi-comp`), clicks between two screens and scrolls the sidebar's list
+through the simulation channel, and splits each click into driver,
+transport, and frame stages from the host's `MIRIN_METAL_TRACE=1` log.
+
+**Where the numbers below come from.** Until 2026-12 these benches lived in
+`packages/mirin-metal-ui` and drove its example browser: the shadcn/ui port's
+every example behind a filtering sidebar (~900 nodes on screen, the
+866-node tree below). The port was removed (section 2b). Every number in
+this section labeled "example browser" was measured on that shadcn example
+browser and stays as history; the same benches now run on `scenes`, whose
+numbers are not comparable to them. For CPU profiles, build the host with
 `--features profiling` and set `MIRIN_METAL_PROFILE=<path>` (folded stacks;
 `MIRIN_METAL_PROFILE_SECS` long, after `MIRIN_METAL_PROFILE_AFTER` seconds,
 to leave the first frames out; `bench/stress.tsx --only=scroll` runs one
@@ -1730,8 +1728,10 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
 - The host woke on a 16 ms poll; it now wakes when a message arrives. Lines
   are parsed once and the tree is shared per frame instead of deep-copied.
 - React ran its development build because Bun leaves `NODE_ENV` unset
-  (2–3× slower renders); `packages/mirin-metal-ui/bunfig.toml` defines
-  production. Apps should do the same until the Metal runner sets it.
+  (2–3× slower renders); `packages/mirin-metal-ui/bunfig.toml` defined
+  production then. Apps should do the same until the Metal runner sets it.
+  (`mirin-metal run` sets it now, section 6, and the benches run React's
+  production build through `bench/lib/production.ts`.)
 - Debug builds optimize dependencies (`[profile.dev.package."*"]`); unoptimized
   GPUI/taffy made the debug host several times slower.
 
@@ -1833,7 +1833,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   a fully reused frame); and mirin-metal gives a GPUI element id only to
   views that interact (5 of every 6 nodes in the bench needed no state).
   Layout equivalence: `bun bench/layout-check.tsx <grid|browser> <host-a>
-  <host-b>` in `packages/mirin-metal-ui` compares every id'd node's bounds
+  <host-b>` (then in `packages/mirin-metal-ui`; now in `packages/mirin-metal`,
+  with `scenes` in place of `browser`) compares every id'd node's bounds
   after each of a series of interactions (selections that grow a row and
   move every row below it, hovers, typing; example swaps, a list scroll, a
   theme switch, a search): identical to the baseline host on both apps. The
@@ -1917,7 +1918,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   comes into view (built once: ~150 nodes, 26 subtrees) and little else.
 
   Checks: `bun bench/layout-check.tsx scroll <host-a> <host-b>` (in
-  `packages/mirin-metal-ui`) drives the grid in a scroll view through
+  `packages/mirin-metal`) drives the grid in a scroll view through
   scrolls (whole and half pixels, to the end and back), a banner growing
   above it, and presses and pointer moves by window coordinates, and
   compares every id'd node's bounds and the node each press and hover
@@ -2091,7 +2092,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   process is the larger half of what an app costs, so it has benches of its
   own, on a stand-in host (a transport that announces the patch protocol and
   counts lines: no process, no compositor, so nothing is timed by a frame
-  callback): `packages/mirin-metal-ui/bench/driver.tsx` (`startup`: fresh
+  callback): `packages/mirin-metal-ui/bench/driver.tsx` (now
+  `packages/mirin-metal/bench/app-driver.tsx`, on `scenes`; `startup`: fresh
   processes, wall and CPU to each part of the start; `interact`: per switch
   of example, character typed, theme toggle and window resize on the example
   browser, with `--profile` the main thread's samples by part, taken with
@@ -2303,7 +2305,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
     `InheritedContext` provider; a run of text was `TextRun`, `Text` and
     the host text. A box now makes the host view and text itself and hands
     a child box both values as props on its element; only a child that is
-    not a box reads them from context (section 2b). The example browser's
+    not a box reads them from context (the port's design, removed since:
+    section 2b). The example browser's
     pages: 3,790 → 1,768 fibers (button page, 1,171 host nodes), 3,918 →
     1,859 (card), 4,317 → 2,182 (table). A box also no longer adds or
     drops a provider above its view when what it hands down starts or
@@ -3072,10 +3075,12 @@ thread remain, idle.
 ### Footprint: what one small app costs
 
 A desktop runs a host and a driver per app (section 0b), so the floor
-multiplies. `bun bench/footprint.tsx [host] [--app=counter|browser] [--runs=3]
+multiplies. `bun bench/footprint.tsx [host] [--app=counter|scenes] [--runs=3]
 [--env=K=V] [--unset=K] [--json] --visible` in `packages/mirin-metal` starts an
-app as it really runs (a driver process, `demo/counter.tsx` or metal-ui's
-`demo/browser.tsx` from its own package directory, that spawns the host) and
+app as it really runs (a driver process, `demo/counter.tsx` or
+`bench/scenes/index.tsx`, that spawns the host; the example browser's numbers
+below were taken with `--app=browser`, metal-ui's shadcn example browser,
+before it was removed) and
 reports, per run and as medians: driver spawn to the host's `first content
 frame painted` and the host's own share, the CPU each process used by then
 (the host's with the children it waited for), and after a quiet spell the
@@ -3188,10 +3193,11 @@ bench's frame, apply and parse unchanged within noise over four rounds
 Dashi, the Linux desktop of section 0b, is Metal's first and main consumer. Its
 shell surfaces (menu bar, dock, launcher, notifications, lock screen) and its
 apps (Activity Monitor, Software, Calculator, Notes, Calendar, a terminal, and
-more) are React on `@mirinjs/metal` and `@mirinjs/metal-ui`, each window drawn by
-a `mirin-metal-host` process its driver spawns (`spawnNativeHost`). Dashi
-depends on the packages by path (`"@mirinjs/metal": "file:../mirin/..."`, see
-section 6 on sharing one React) and builds the host from this crate. Most of
+more) are React on `@mirinjs/metal`, each window drawn by a
+`mirin-metal-host` process its driver spawns (`spawnNativeHost`). Dashi
+imports only `@mirinjs/metal`, not `@mirinjs/metal-ui`. It depends on the
+package by path (`"@mirinjs/metal": "file:../mirin/..."`, see section 6 on
+sharing one React) and builds the host from this crate. Most of
 the engine's changes against Zed (`forks/sumi/MIRIN.md`) came from Dashi's needs:
 layer-shell and session-lock surfaces, the unified title bar on Dashi's
 compositor, idle windows that stop drawing, text input only while a field
@@ -3250,11 +3256,10 @@ rustup or a packager's cargo download another. A vendored crate's own
 toolchain file is never read, since cargo is not started in its directory.
 
 The TypeScript packages are checked with the rest of the repository
-(`bun run fmt-lint`, `bun run typecheck`, `bun run test`). The root `test`
-script runs `@mirinjs/metal-ui`'s tests from their package directory, because
-Bun applies that package's `tsconfig.json` (`jsxImportSource`) and
-`bunfig.toml` only for the directory it runs in; run them by hand with
-`cd packages/mirin-metal-ui && bun test`.
+(`bun run fmt-lint`, `bun run typecheck`, `bun run test`, which runs
+`@mirinjs/metal`'s and `@mirinjs/metal-ui`'s tests with the others); run one
+package's by hand with `cd packages/mirin-metal && bun test` (or
+`packages/mirin-metal-ui`).
 
 Run a demo:
 
@@ -3266,8 +3271,9 @@ cd ../../packages/mirin-metal && bun demo/counter.tsx
 Start an app's driver as a resident app wants it. The driver is the app's
 own Bun process, and three things about it are decided before its first line
 runs, so only what starts it can set them: `NODE_ENV=production` (Bun leaves
-it unset, and React then runs its development build: the example browser's
-first render takes twice the time and CPU, and 10 MB more),
+it unset, and React then runs its development build: the first render of
+metal-ui's shadcn example browser, since removed, took twice the time and
+CPU, and 10 MB more),
 `BUN_JSC_numberOfGCMarkers=1` (JavaScriptCore marks on one thread, not
 eight) and `BUN_GC_TIMER_DISABLE=1` (for half a minute after an app last did
 something Bun collects once a second, each time waking the collector's
@@ -3288,8 +3294,7 @@ and a launcher that spawns apps itself (Dashi's shell) passes
 environment with those three set, and whatever it already says kept.
 `mirin-metal run` replaces its own process with the app's (`execve`), so no
 launcher stays behind; a `bunfig.toml` `define` of `process.env.NODE_ENV`
-in the app's directory (as `packages/mirin-metal-ui` has) is a fourth way
-for that one variable.
+in the app's directory is a fourth way for that one variable.
 
 `mirin-metal run` (not `--dev`, and with no bun flags before the entry)
 also starts the app from a bundle of itself (`lib/bundle-cache.ts`): one
@@ -3307,8 +3312,9 @@ is the bundle's. Each module keeps its own `import.meta.url`, `dir`,
 `__filename` (written in as the transpiler would define them, and checked
 against it); an app that resolves a path at run time (an `import()` of a
 path it makes, `require.resolve`, `import.meta.resolve`, a `Worker`) would
-resolve it from the cache, so it is not bundled (the example browser,
-which imports its examples by name), and that verdict is kept as well.
+resolve it from the cache, so it is not bundled (as metal-ui's example
+browser was not, which imported its examples by name), and that verdict is
+kept as well.
 `Bun.main` (and `process.argv[1]`) name the bundle; the arguments after it
 are the app's, as before. `MIRIN_METAL_BUNDLE=0` always starts from the
 sources. What it buys is in
@@ -3417,17 +3423,17 @@ echo '{"type":"view","props":{"fill":true,"center":true,"background":"#3b82f6"},
 
 ### Validate an engine change
 
-`bench/gates.ts` in `packages/mirin-metal-ui` runs the checks a change to
+`bench/gates.ts` in `packages/mirin-metal` runs the checks a change to
 the engine (the GPUI fork, retained subtrees, layout, text) has to pass, in
 one command:
 
 ```sh
-cd packages/mirin-metal-ui
+cd packages/mirin-metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
 
 - layouts, `<host>` against the reference: `layout-check.tsx` on `grid`,
-  `browser`, `scroll` and `scroll-fractional`;
+  `scenes`, `scroll` and `scroll-fractional`;
 - retained against `MIRIN_METAL_RETAIN=0` with `--scene`, at
   `MIRIN_METAL_SCALE` 1, 1.25 and 1.5: those four and `across`;
 - a host kept warm opens its window again after a hide, twenty times
@@ -3442,17 +3448,50 @@ bun bench/gates.ts <host> --reference=<host before the change>
   in one write; after each the host has to open a window and draw it, and
   to have logged no error from its GPU layer;
 - a scroll view and a long list tell their offset and take one
-  (`@mirinjs/metal`'s `bench/scroll-check.tsx`): the wheel, `scrollTo`,
-  `scrollIntoView`, and rows whose props change between and with the
-  scrolls, each against where the host painted the rows.
+  (`bench/scroll-check.tsx`): the wheel, `scrollTo`, `scrollIntoView`, and
+  rows whose props change between and with the scrolls, each against where
+  the host painted the rows;
+- a window and an opaque layer surface draw their text by subpixels when
+  asked, any other surface in grays (`surface-text.ts`).
 
-22 checks, four at a time (`--jobs`), each in a nested compositor of its
+`scenes` (`bench/scenes/`) is the gates' own corpus, built from
+`@mirinjs/metal` alone: a dozen dense screens (300 to 900 nodes each)
+browsed from a sidebar of 84 entries that filters as you type. Between them
+they have wrapped, cut (`numberOfLines`) and mixed-size text; nested flex
+rows and columns that grow and shrink, with and without `minWidth: 0` (a
+text in a shrinking row stops at its widest word); CSS grid with fixed,
+`fr`, `minmax`, `min-content`, `max-content` and `auto` tracks and spans;
+absolute boxes; a menu, a dialog over a scrim, toasts and a tooltip through
+a portal with `occlude`; nested scroll views, across and down, and long
+lists; borders per side, radii, shadow presets and spelled shadows;
+images (PNG, WebP, an SVG file, cover and contain) and SVG markup; hover
+backgrounds; a theme toggle; and a breakpoint at 1000 px where the shell
+and every screen take another layout. `layout-check.tsx` shows each screen,
+drives it (scrolls, typing, the overlays), scrolls the sidebar under a
+resting pointer, toggles the theme, then narrows the window to 900 px,
+shows seven screens there, types in the search, shows one it found, and
+widens it again. It
+replaced metal-ui's shadcn example browser (removed 2026-12; section 2b).
+Before that went, both were run against a host with sumi's text min-content
+rule reverted (`forks/sumi/crates/sumi/src/elements/text.rs`: min-content
+the whole line, not the widest word). `browser` and `scenes` each failed
+against it where `grid`, `scroll` and `scroll-fractional` passed (20 nodes
+differed on one of the browser's 13 snapshots; 1,476, over 23 of the 44
+snapshots of `scenes`: the first screen, cards, gallery, dashboard,
+kanban, the overlays page and two of the narrow screens). A host decodes an image file off the frame and says nothing when
+done, so `scenes` shows every file once at its own size, in a view that
+hears its layout, and `layout-check.tsx` settles again until each has been
+laid out at its size. After that a host draws those files from what it
+decoded, in the frame that shows them.
+
+23 checks, four at a time (`--jobs`), each in a nested compositor of its
 own (`dashi-comp --backend winit --no-xwayland` on a private
 `DASHI_COMP_SOCKET`; the headless compositors cannot present on every
 machine). It prints a line a check and a summary, shows what a failed check
 said, and exits non-zero on any difference; `--only=<text>` runs the checks
 whose name has the text, `--logs=<dir>` keeps their output. Without
-`--reference` it runs the 15 scene checks, the window's two and the scroll check.
+`--reference` it runs the 15 scene checks, the window's two, the scroll check
+and the text check.
 
 The checks wait for nothing but the host: `layout-check.tsx` gives its
 hosts `MIRIN_METAL_CHECK=1` and after each step sends `settle`, lets React
