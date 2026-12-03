@@ -27,7 +27,7 @@
  * without `--window`): `bench/gates.ts` runs it in a nested one.
  */
 
-import { type NativeHostOptions, spawnNativeHost } from "@mirinjs/metal";
+import { type NativeHostOptions, spawnNativeHost } from "../src/index.ts";
 
 /** How long the frame after a round may take before it counts as not having come. */
 const FRAME_MS = 10_000;

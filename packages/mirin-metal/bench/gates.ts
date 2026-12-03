@@ -6,7 +6,7 @@
  *   bun bench/gates.ts <host> [--reference=<host>] [--jobs=4] [--only=<text>]
  *     [--logs=<dir>]
  *
- * - With `--reference` (the engine before the change): `grid`, `browser`,
+ * - With `--reference` (the engine before the change): `grid`, `scenes`,
  *   `scroll` and `scroll-fractional` lay out on `<host>` what they do on it.
  * - `<host>` against itself with `MIRIN_METAL_RETAIN=0`, `--scene`, at scale
  *   factors 1, 1.25 and 1.5: those four and `across` draw with retained
@@ -15,8 +15,7 @@
  *   (`reopen.ts`), and outlives a layer surface hidden as it opens and
  *   opened as it hides (`hide-race.ts`).
  * - A scroll view and a long list on `<host>` tell their offset and take
- *   one, their rows changing meanwhile (`@mirinjs/metal`'s
- *   `bench/scroll-check.tsx`).
+ *   one, their rows changing meanwhile (`scroll-check.tsx`).
  * - A window and an opaque layer surface on `<host>` draw their text by
  *   subpixels when asked, and any other surface in grays
  *   (`surface-text.ts`).
@@ -116,7 +115,7 @@ process.exit(failed === 0 ? 0 : 1);
 
 /** The set: layouts against the reference, retained against not by scale, the window's two, then the scroll check. */
 function gateSet(host: string, reference: string | undefined): Check[] {
-  const layouts = ["grid", "browser", "scroll", "scroll-fractional"];
+  const layouts = ["grid", "scenes", "scroll", "scroll-fractional"];
   const against: Check[] = reference
     ? layouts.map((app) => ({ name: `layout ${app} vs reference`, args: [app, host, reference] }))
     : [];
@@ -144,11 +143,10 @@ function gateSet(host: string, reference: string | undefined): Check[] {
     args: [host, "--rounds=40", "--gpu-errors"],
     script: "hide-race.ts",
   };
-  // `@mirinjs/metal`'s check, beside what it checks; `scroll-check.ts` here runs it.
   const scroll: Check = {
     name: "scroll offset read and written, rows changing",
     args: [host],
-    script: "scroll-check.ts",
+    script: "scroll-check.tsx",
   };
   const surfaceText: Check = {
     name: "text by subpixels on an opaque surface only",
@@ -253,7 +251,14 @@ async function runInside(): Promise<number> {
       ...inside.args,
       ...(inside.script === LAYOUT_CHECK ? ["--visible"] : []),
     ],
-    { cwd: packageDir, stdin: "ignore", stdout: log, stderr: log },
+    {
+      cwd: packageDir,
+      // React's production build, as `bench/lib/production.ts` would give it, without running twice.
+      env: { ...process.env, NODE_ENV: process.env.NODE_ENV ?? "production" },
+      stdin: "ignore",
+      stdout: log,
+      stderr: log,
+    },
   );
   const code = await child.exited;
   closeSync(log);

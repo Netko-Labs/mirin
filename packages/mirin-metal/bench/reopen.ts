@@ -16,7 +16,7 @@
  * nested one, with the layout checks.
  */
 
-import { spawnNativeHost } from "@mirinjs/metal";
+import { spawnNativeHost } from "../src/index.ts";
 
 /** How long one open may take before it counts as not having come. */
 const OPEN_MS = 10_000;

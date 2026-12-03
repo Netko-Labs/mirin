@@ -1,21 +1,21 @@
 /**
- * What one interaction on the example browser costs the driver: the time
+ * What one interaction on `scenes` costs the driver: the time
  * from the event to the last line sent, the CPU of the whole process (the
  * JIT's and the collector's threads too), the lines and bytes sent, and,
  * from a second profiled pass, where the main thread's time went.
  */
 
-import type { NativeEvent } from "@mirinjs/metal";
-import { openInstructionCounter } from "../../../mirin-metal/bench/lib/instructions.ts";
-import { attribute, attributionTable, profiled } from "../../../mirin-metal/bench/lib/profile.ts";
-import { openBrowser, type Session } from "./session.tsx";
+import type { NativeEvent } from "../../src/index.ts";
+import { openInstructionCounter } from "../lib/instructions.ts";
+import { attribute, attributionTable, profiled } from "../lib/profile.ts";
+import { openScenes, type Session } from "./session.tsx";
 
 interface Sample {
   /** Event in → the handler's own commit sent (discrete events render before they return). */
   syncMs: number;
   /** Event in → the driver's next free turn (a render the event only scheduled has run by then). */
   turnMs: number;
-  /** Event in → last line sent (effects, the example's import, later commits). */
+  /** Event in → last line sent (effects, later commits). */
   lastMs: number;
   cpuMs: number;
   /** Millions of main-thread instructions, event in → next free turn (steady where times are not). */
@@ -32,18 +32,17 @@ interface Interaction {
   event(session: Session, index: number): NativeEvent;
 }
 
-const QUERY = ["d", "dr", "dro", "drop", "dro", "dr", "d", ""];
+const QUERY = ["t", "ta", "tab", "tabl", "tab", "ta", "t", ""];
 
 const INTERACTIONS: Interaction[] = [
   {
-    name: "switch example (badge-demo ↔ button-demo)",
+    name: "switch scene (dashboard ↔ settings)",
     event: (session, index) =>
-      session.pressOf(`example:${index % 2 === 0 ? "badge-demo" : "button-demo"}`),
+      session.pressOf(`scene:${index % 2 === 0 ? "dashboard" : "settings"}`),
   },
   {
-    name: "switch example (card-demo ↔ table-demo)",
-    event: (session, index) =>
-      session.pressOf(`example:${index % 2 === 0 ? "card-demo" : "table-demo"}`),
+    name: "switch scene (cards ↔ table)",
+    event: (session, index) => session.pressOf(`scene:${index % 2 === 0 ? "cards" : "table"}`),
   },
   {
     name: "type in search (one character)",
@@ -102,10 +101,10 @@ const median = (values: number[]): number => {
 };
 
 export async function interact(rounds: number, withProfile: boolean, json: boolean): Promise<void> {
-  const session = await openBrowser({ quietMs: 12 });
+  const session = await openScenes({ quietMs: 12 });
   const report: Record<string, unknown> = {};
   for (const interaction of INTERACTIONS) {
-    // Warm: the examples' modules loaded, the code past its first tiers.
+    // Warm: the code past its first tiers.
     for (let index = 0; index < 16; index += 1) await measure(session, interaction, index);
     const samples: Sample[] = [];
     for (let index = 0; index < rounds; index += 1) {

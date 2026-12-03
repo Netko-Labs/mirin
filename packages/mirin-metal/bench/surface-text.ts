@@ -28,7 +28,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type NativeHostOptions, spawnNativeHost } from "@mirinjs/metal";
+import { type NativeHostOptions, spawnNativeHost } from "../src/index.ts";
 
 const [binary] = Bun.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 if (!binary) {

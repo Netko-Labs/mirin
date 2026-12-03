@@ -27,7 +27,7 @@
  * Exits non-zero on any difference. A host from before it (no
  * `"scroll":true` in its `protocol` line) fails every step.
  *
- * `bench/gates.ts` in `@mirinjs/metal-ui` runs it with the layout checks.
+ * `bench/gates.ts` runs it with the layout checks.
  * Needs a Wayland compositor that presents:
  * `dashi-comp --backend winit --no-xwayland -c "bun bench/scroll-check.tsx <host>"`
  * with a `DASHI_COMP_SOCKET` of its own.

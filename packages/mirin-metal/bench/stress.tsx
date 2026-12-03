@@ -2,8 +2,8 @@
  * Large-tree benchmark: a dashboard of `rows × cols` cards (about 6 nodes
  * each, ~15k nodes by default) where each interaction changes one small part.
  * It measures what a whole-tree protocol and GPUI's full per-frame relayout
- * cost as trees grow, which the example-browser bench (`metal-ui`'s
- * `bench/native.tsx`, ~900 nodes) is too small to show.
+ * cost as trees grow, which `bench/native.tsx` (`scenes`, a few hundred
+ * nodes a screen) is too small to show.
  *
  *   bun bench/stress.tsx [host-binary] [--rows=100] [--cols=25] [--visible] [--json] [--trace=<path>]
  *     [--only=scroll,grow] [--step=40] [--scroll-steps=24] [--shadow] [--memo]

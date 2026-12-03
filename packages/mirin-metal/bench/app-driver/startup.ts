@@ -1,5 +1,5 @@
 /**
- * `bench/driver.tsx startup`: start the example browser's driver in fresh
+ * `bench/app-driver.tsx startup`: start `scenes`' driver in fresh
  * processes (`startup-child.ts`) and report the medians of each part.
  */
 
@@ -91,7 +91,7 @@ export async function startup(options: StartupOptions): Promise<void> {
     return;
   }
   console.log(
-    `driver start, example browser, stand-in host: medians of ${options.runs} runs (NODE_ENV as React sees it: ${summary.nodeEnv ?? "unset"})`,
+    `driver start, scenes, stand-in host: medians of ${options.runs} runs (NODE_ENV as React sees it: ${summary.nodeEnv ?? "unset"})`,
   );
   console.log(
     `${"".padEnd(48)} ${"step".padStart(6)} ${"cpu".padStart(6)}   ${"at".padStart(6)} ${"cpu".padStart(6)}   first run at`,
@@ -106,7 +106,7 @@ export async function startup(options: StartupOptions): Promise<void> {
   );
   if (options.profile) {
     const profiled = await run(options, true);
-    console.log("first render to the example's tree, main thread samples:");
+    console.log("first render to a quiet driver, main thread samples:");
     console.log(profiled.table ?? "  (no profile)");
   }
 }

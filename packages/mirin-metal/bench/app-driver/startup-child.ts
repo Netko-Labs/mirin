@@ -1,13 +1,13 @@
 /**
- * One start of the example browser's driver, timed in parts. Spawned by
- * `bench/driver.tsx startup`; no JSX here, so nothing loads before the first
+ * One start of `scenes`' driver, timed in parts. Spawned by
+ * `bench/app-driver.tsx startup`; no JSX here, so nothing loads before the first
  * line. Prints one JSON line: the marks (wall ms since the parent spawned
  * this process, CPU ms of the whole process) and, with BENCH_PROFILE, where
  * the samples fell from the render on (the modules are loaded by then).
  */
 
 import { createElement } from "react";
-import { quiet, standIn } from "../../../mirin-metal/bench/lib/standin.ts";
+import { quiet, standIn } from "../lib/standin.ts";
 
 const spawnedAt = Number(process.env.BENCH_SPAWNED_AT ?? Date.now());
 const marks: Array<{ name: string; wall: number; cpu: number }> = [];
@@ -19,21 +19,16 @@ function markNow(name: string): Mark {
 function mark(name: string): void {
   marks.push(markNow(name));
 }
-/** The newest patch: the example's own tree. */
+/** The newest patch: a commit after the first (the overlay layer's ref, effects). */
 let later: Mark | null = null;
 
 mark("bun, react");
-const metal = await import("@mirinjs/metal");
+const metal = await import("../../src/index.ts");
 mark("@mirinjs/metal (reconciler)");
-await import("../../src/jsx-runtime.ts");
-mark("metal-ui runtime (Box, tw)");
-await import("../../src/icons/index.ts");
-mark("icons");
-const { ThemeProvider } = await import("../../src/provider.tsx");
-const { Browser } = await import("../../demo/browser.tsx");
-mark("app modules (browser, button)");
+const { Scenes } = await import("../scenes/index.tsx");
+mark("app modules (scenes)");
 
-/** Render the browser and wait for the example. */
+/** Render the scenes and wait for the driver to go quiet. */
 async function show(): Promise<void> {
   // As the real host: it says it takes patches a moment after it starts
   // (the driver is rendering by then), and the driver holds its first tree
@@ -49,8 +44,8 @@ async function show(): Promise<void> {
     onSend(line) {
       // The bench's own resync below is timed apart.
       if (resyncing) return;
-      // A patch is the example; a whole tree has ids on its texts once the host takes patches.
-      if (line.startsWith('{"patch"')) later = markNow("example loaded and sent");
+      // A patch is a later commit; a whole tree has ids on its texts once the host takes patches.
+      if (line.startsWith('{"patch"')) later = markNow("a later commit sent");
       else {
         whole += 1;
         const ids = /"type":"text","props":\{"id"/.test(line);
@@ -65,12 +60,9 @@ async function show(): Promise<void> {
   });
   const word = () => host.emit({ type: "protocol", nodeId: "root", patches: 1 });
   if (late) announce = () => setImmediate(word);
-  metal.render(
-    createElement(ThemeProvider, null, createElement(Browser, { initial: "button-demo" })),
-    host.transport,
-  );
+  metal.render(createElement(Scenes, { initial: "settings" }), host.transport);
   if (!late) setImmediate(word);
-  // BENCH_UNTIL_TREE: the start alone, for a build that cannot load the example (a bundle).
+  // BENCH_UNTIL_TREE: the start alone, up to the tree with ids.
   if (process.env.BENCH_UNTIL_TREE) {
     while (!withIds) await Bun.sleep(1);
     return;
@@ -91,9 +83,7 @@ let serializeMs = 0;
 let treeBytes = 0;
 let table: string | undefined;
 if (process.env.BENCH_PROFILE) {
-  const { attribute, attributionTable, profiled } = await import(
-    "../../../mirin-metal/bench/lib/profile.ts"
-  );
+  const { attribute, attributionTable, profiled } = await import("../lib/profile.ts");
   const { profile } = await profiled(show);
   table = attributionTable(attribute(profile));
 } else {

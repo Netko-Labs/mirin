@@ -1,8 +1,11 @@
 /**
- * Native click-to-frame benchmark. Opens the example browser in a real
- * window, clicks between examples through the simulation channel (no desktop
- * input), and lines up the driver's timings with the renderer's
- * `MIRIN_METAL_TRACE` log to split each click into stages.
+ * Native click-to-frame benchmark. Opens `scenes` (`bench/scenes/`) in a
+ * real window, clicks between two of its screens (`dashboard` and
+ * `settings`) through the simulation channel (no desktop input), and lines
+ * up the driver's timings with the renderer's `MIRIN_METAL_TRACE` log to
+ * split each click into stages. Numbers in docs/metal.md from before
+ * 2026-12 were measured on metal-ui's example browser (~900 nodes, its
+ * `badge-demo` and `button-demo`), not on this.
  *
  *   bun bench/native.tsx [host-binary] [clicks] [--visible] [--trace=<path>]
  *
@@ -17,10 +20,10 @@
  * Defaults to the release host when it exists, then the debug one.
  */
 
+import "./lib/production.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { type NativeEvent, render, spawnNativeHost, startHeadlessDisplay } from "@mirinjs/metal";
-import { Browser } from "../demo/browser.tsx";
-import { ThemeProvider } from "../src/provider.tsx";
+import { type NativeEvent, render, spawnNativeHost, startHeadlessDisplay } from "../src/index.ts";
+import { Scenes } from "./scenes/index.tsx";
 
 const target = new URL("../../../crates/mirin-metal/target/", import.meta.url).pathname;
 const args = Bun.argv.slice(2);
@@ -42,7 +45,7 @@ interface TraceLine {
 }
 const trace: TraceLine[] = [];
 const transport = spawnNativeHost(binary, {
-  title: "metal-ui bench",
+  title: "scenes bench",
   width: 1280,
   height: 800,
   env: { ...display?.env, MIRIN_METAL_TRACE: "1" },
@@ -68,12 +71,7 @@ transport.onEvent((event: NativeEvent) => {
   if (event.type === "press") presses.push(Date.now());
 });
 
-const root = render(
-  <ThemeProvider>
-    <Browser initial="button-demo" />
-  </ThemeProvider>,
-  transport,
-);
+const root = render(<Scenes initial="settings" />, transport);
 await Bun.sleep(3000);
 const hostPid = Number(
   Bun.spawnSync(["pgrep", "-n", "-P", String(process.pid)])
@@ -110,8 +108,8 @@ interface Sample {
 const samples: Sample[] = [];
 const clicksCpuFrom = cpuMs();
 for (let index = 0; index < clicks; index += 1) {
-  const name = index % 2 === 0 ? "badge-demo" : "button-demo";
-  const id = root.nodeId(`example:${name}`);
+  const name = index % 2 === 0 ? "dashboard" : "settings";
+  const id = root.nodeId(`scene:${name}`);
   if (!id) throw new Error(`no node for ${name}`);
   sends.length = 0;
   sentBytes = 0;
@@ -148,9 +146,9 @@ for (let index = 0; index < clicks; index += 1) {
 
 const clicksCpu = (cpuMs() - clicksCpuFrom) / clicks;
 
-// Scroll the example list down and back up, one wheel step per frame.
-const list = root.nodeId("example-list");
-if (!list) throw new Error("no example list");
+// Scroll the sidebar's list down and back up, one wheel step per frame.
+const list = root.nodeId("scene-list");
+if (!list) throw new Error("no scene list");
 // Each step waits for its frame (a nested compositor out of sight asks for
 // one a second, which would merge the steps into a few frames).
 const scrollSteps = 40;
@@ -198,7 +196,7 @@ for (let round = 0; round < 4; round += 1) {
   }
 }
 // Resized by the app (`setSize`, which a nested compositor honors): narrower
-// and back, across the example browser's breakpoint, so its text and
+// and back, across the scenes' breakpoint (1000 px), so their text and
 // columns reflow. Each timed to the first frame at the new width, with the
 // accessibility work and host CPU that resize took.
 const resizeFrames: number[] = [];

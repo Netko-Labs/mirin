@@ -8,12 +8,13 @@
  *   bun bench/layout-check.tsx <app> <host-a> <host-b> [--visible] [--scene]
  *     [--env-a=NAME=value] [--env-b=NAME=value]
  *
- * `app` is `browser` (the example browser, ~900 nodes), `grid` (a 40×25
- * card grid like `@mirinjs/metal`'s stress bench) or `scroll` (the grid in a
- * scroll view under a banner, scrolled, with clicks and pointer moves by
- * window coordinates: the node pressed or hovered is compared too). Exits
- * non-zero on any difference. Runs in an off-screen compositor unless
- * `--visible`.
+ * `app` is `scenes` (`bench/scenes/`: a dozen dense screens built from
+ * `@mirinjs/metal` alone, 300 to 900 nodes each, shown one after another,
+ * driven, and shown again narrower than their breakpoint), `grid` (a 40×25
+ * card grid like `bench/stress.tsx`) or `scroll` (the grid in a scroll view
+ * under a banner, scrolled, with clicks and pointer moves by window
+ * coordinates: the node pressed or hovered is compared too). Exits non-zero
+ * on any difference. Runs in an off-screen compositor unless `--visible`.
  *
  * `across` is the cards in columns in a view that scrolls across
  * (`overflow: "scroll-x"`), under a centered and a right-aligned caption
@@ -65,7 +66,8 @@
  * that way, to compare the two ways on one host.
  */
 
-import { join } from "node:path";
+import "./lib/production.ts";
+import { type ReactNode, startTransition, useEffect, useState } from "react";
 import {
   type NativeEvent,
   render,
@@ -76,17 +78,16 @@ import {
   Text,
   TextInput,
   View,
-} from "@mirinjs/metal";
-import { type ReactNode, startTransition, useEffect, useState } from "react";
-import { Browser } from "../demo/browser.tsx";
-import { ThemeProvider } from "../src/provider.tsx";
+} from "../src/index.ts";
+import { imagesIn } from "./scenes/images.tsx";
+import { Scenes } from "./scenes/index.tsx";
 
 const args = Bun.argv.slice(2);
 const [app, hostA, hostB] = args.filter((arg) => !arg.startsWith("--"));
-const apps = ["browser", "grid", "scroll", "scroll-fractional", "across"];
+const apps = ["scenes", "grid", "scroll", "scroll-fractional", "across"];
 if (!app || !hostA || !hostB || !apps.includes(app)) {
   console.error(
-    "usage: bun bench/layout-check.tsx <browser|grid|scroll|scroll-fractional|across> <host-a> <host-b> [--visible] [--scene]",
+    "usage: bun bench/layout-check.tsx <scenes|grid|scroll|scroll-fractional|across> <host-a> <host-b> [--visible] [--scene]",
   );
   process.exit(2);
 }
@@ -307,6 +308,79 @@ const fractionalSteps: Step[] = [
   { name: "move off", command: () => ({ kind: "move", x: 2, y: 2 }) },
 ];
 
+/** A press on the node with a test id (by its id, wherever it is drawn). */
+const click = (testId: string, name = testId): Step => ({
+  name,
+  command: (id) => ({ kind: "click", id: id(testId) }),
+});
+/** The pointer onto the node with a test id. */
+const hover = (testId: string, name = `hover ${testId}`): Step => ({
+  name,
+  command: (id) => ({ kind: "move", id: id(testId) }),
+});
+/** The scroll view with a test id scrolled down by `dy` (across by `dx`). */
+const scrollOf = (testId: string, dy: number, dx = 0): Step => ({
+  name: `scroll ${testId.replace(/^scene-/, "")}`,
+  command: (id) => ({ kind: "scroll", id: id(testId), dy, ...(dx === 0 ? {} : { dx }) }),
+});
+/** A scene shown by its sidebar entry. */
+const show = (entry: string): Step => click(`scene:${entry}`, entry);
+
+/**
+ * `scenes`: every screen shown, each driven where it has something to
+ * drive; the sidebar scrolled under a resting pointer; the theme toggled;
+ * then narrower than the breakpoint (the shell and every scene take another
+ * layout) and the screens shown again there; the search typed in; back.
+ */
+const scenesSteps: Step[] = [
+  show("cards"),
+  show("gallery"),
+  scrollOf("gallery-strip", 0, 220),
+  show("dashboard"),
+  scrollOf("dashboard-recent", 90),
+  show("table"),
+  click("table-filter", "focus filter"),
+  { name: "type filter", command: () => ({ kind: "type", text: "mir" }) },
+  show("calendar"),
+  scrollOf("calendar-day", 160),
+  show("inbox"),
+  scrollOf("inbox-list", 420),
+  show("chat"),
+  scrollOf("chat-log", 300),
+  show("files"),
+  scrollOf("files-tree", 120),
+  show("kanban"),
+  scrollOf("kanban-board", 0, 340),
+  show("settings"),
+  show("overlays"),
+  click("overlay-menu", "open menu"),
+  click("overlay-menu", "close menu"),
+  click("overlay-dialog", "open dialog"),
+  click("overlay-dialog-cancel", "close dialog"),
+  click("overlay-toast", "toasts"),
+  // The pointer rests on an entry while the list scrolls under it: the
+  // entry's highlight moves with the list, and another takes it.
+  hover("scene:typography", "rest on entry"),
+  scrollOf("scene-list", 300),
+  hover("scene:dashboard-2", "hover entry"),
+  show("dashboard-2"),
+  click("toggle-theme", "theme"),
+  // Narrower than the breakpoint, and the screens again there.
+  resize(900),
+  scrollOf("scene-list", -300),
+  show("inbox-3"),
+  show("table-2"),
+  show("chat-2"),
+  show("files-2"),
+  show("calendar-2"),
+  show("typography-4"),
+  show("cards-2"),
+  click("search", "focus search"),
+  { name: "type", command: () => ({ kind: "type", text: "ta" }) },
+  show("table-5"),
+  resize(1280),
+];
+
 const steps: Step[] =
   app === "scroll"
     ? [
@@ -365,35 +439,7 @@ const steps: Step[] =
           { name: "select 4", command: (id) => ({ kind: "click", id: id("card:4") }) },
           resize(1280),
         ]
-      : [
-          { name: "badge", command: (id) => ({ kind: "click", id: id("example:badge-demo") }) },
-          { name: "card", command: (id) => ({ kind: "click", id: id("example:card-demo") }) },
-          {
-            name: "accordion",
-            command: (id) => ({ kind: "click", id: id("example:accordion-demo") }),
-          },
-          // The pointer rests on an item while the list scrolls under it:
-          // the item's highlight moves with the list, and another takes it.
-          {
-            name: "rest on item",
-            command: (id) => ({ kind: "move", id: id("example:badge-demo") }),
-          },
-          {
-            name: "scroll list",
-            command: (id) => ({ kind: "scroll", id: id("example-list"), dy: 300 }),
-          },
-          {
-            name: "hover item",
-            command: (id) => ({ kind: "move", id: id("example:button-demo") }),
-          },
-          { name: "button", command: (id) => ({ kind: "click", id: id("example:button-demo") }) },
-          { name: "theme", command: (id) => ({ kind: "click", id: id("toggle-theme") }) },
-          { name: "search", command: (id) => ({ kind: "click", id: id("search") }) },
-          { name: "type", command: () => ({ kind: "type", text: "but" }) },
-          // Narrower (a breakpoint the example browser answers) and back.
-          resize(900),
-          resize(1280),
-        ];
+      : scenesSteps;
 
 /** `across`: scrolled across, as `scroll` is down, and by fractions of a pixel. */
 const acrossSteps: Step[] = [
@@ -574,15 +620,6 @@ async function run(binary: string): Promise<Array<{ name: string; layout: Snapsh
     if (event.type === "press") heard.push(`press ${event.nodeId}`);
     if (event.type === "hover") heard.push(`hover ${event.nodeId} ${event.hovered}`);
   });
-  // The example browser imports an example when it is first shown, from
-  // an effect: read from disk, that ends whenever it ends. Imported before,
-  // it is there within the step that shows it.
-  if (app === "browser") {
-    const shown = ["button-demo", "badge-demo", "card-demo", "accordion-demo"];
-    await Promise.all(
-      shown.map((name) => import(join(import.meta.dir, "../demo/examples", `${name}.tsx`))),
-    );
-  }
   const idle = new Idle();
   const root = render(
     <Settles idle={idle}>
@@ -593,9 +630,7 @@ async function run(binary: string): Promise<Array<{ name: string; layout: Snapsh
       ) : app === "grid" ? (
         <Grid />
       ) : (
-        <ThemeProvider>
-          <Browser initial="button-demo" />
-        </ThemeProvider>
+        <Scenes initial="typography" />
       )}
     </Settles>,
     transport,
@@ -617,6 +652,7 @@ async function run(binary: string): Promise<Array<{ name: string; layout: Snapsh
       await Bun.sleep(ms);
       return;
     }
+    const began = performance.now();
     for (let round = 0; ; round += 1) {
       if (round === 100) throw new Error(`${binary} and the app never came to rest`);
       const before = exchanged;
@@ -627,6 +663,17 @@ async function run(binary: string): Promise<Array<{ name: string; layout: Snapsh
       if (event.scene !== undefined) drew = event.scene;
       if (event.frames !== undefined && event.frames !== "0") frames.push(event.frames);
       await within(idle.idle(), "idle app");
+      // `scenes`' image files: the host decodes them off the frame, says
+      // nothing when done, and lays them out in the next frame a settle asks
+      // for (`scenes/images.tsx`). Settle again until they are in; the gap
+      // only spaces the rounds, the answer does not depend on it.
+      if (app === "scenes" && !imagesIn()) {
+        if (performance.now() - began > WAIT_MS)
+          throw new Error(`no decoded images in ${WAIT_MS / 1000} s`);
+        round -= 1;
+        await Bun.sleep(5);
+        continue;
+      }
       if (exchanged === before) return;
     }
   };

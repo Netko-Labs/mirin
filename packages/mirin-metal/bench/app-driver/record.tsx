@@ -1,13 +1,13 @@
 /**
  * The wire record: every line the driver sends over a scripted session on
- * the example browser (each example opened, some of them pressed, the search
+ * `scenes` (each entry opened, some of what is in it pressed, the search
  * typed in, the theme toggled). Two builds of the driver that send the same
  * bytes for it are the same driver as far as a host can tell; run it before
  * and after a change and compare the files (`cmp`, or `--against=<file>`).
  *
  * Timers fire when the session advances its own clock, `Math.random` is
- * seeded (`clock.ts`), the examples' modules are loaded up front and remote
- * images resolve to nothing, so two runs of one build give the same record.
+ * seeded (`clock.ts`) and remote images resolve to nothing, so two runs of
+ * one build give the same record.
  */
 
 import { mkdtempSync } from "node:fs";
@@ -17,20 +17,14 @@ import { installVirtualClock } from "./clock.ts";
 
 const clock = installVirtualClock();
 // Remote images: an empty cache and no network, so every one resolves to nothing, at once.
-process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "metal-ui-record-"));
+process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "scenes-record-"));
 globalThis.fetch = (() => Promise.reject(new Error("offline"))) as unknown as typeof fetch;
 // Nothing leaves the session: a pressed link opens no browser, a copy button runs no tool.
 (Bun as { spawn: unknown }).spawn = () => {
   throw new Error("the wire record spawns nothing");
 };
 // After the clock: React's scheduler keeps the `setTimeout` it finds when it loads.
-const { openBrowser } = await import("./session.tsx");
-const { listExamples } = await import("../../demo/browser.tsx");
-// Every example's module is loaded before the session: the browser's own
-// `import()` then resolves in microtasks, never racing a commit by the disk's time.
-for (const name of listExamples()) {
-  await import(join(import.meta.dir, "..", "..", "demo", "examples", `${name}.tsx`));
-}
+const { openScenes } = await import("./session.tsx");
 
 /** Let updates scheduled by a timer land (the scheduler's task is an immediate). */
 async function turns(): Promise<void> {
@@ -65,8 +59,8 @@ const BOUNDS = { x: 40, y: 40, width: 120, height: 32 };
 export async function record(path: string, options: { whole: boolean; against?: string }) {
   const hasher = new Bun.CryptoHasher("sha256");
   const lines: string[] = [];
-  const session = await openBrowser({
-    initial: "button-demo",
+  const session = await openScenes({
+    initial: "settings",
     patches: !options.whole,
     quietMs: 40,
     onSend(line) {
@@ -83,19 +77,17 @@ export async function record(path: string, options: { whole: boolean; against?: 
     await session.settle();
   };
   await settle();
-  // The browser's own controls: everything else that can be pressed is the example's.
+  // The shell's own controls: everything else that can be pressed is the scene's.
   const chrome = new Set<string>();
-  for (const testID of ["toggle-theme", "search", ...session.examples.map((n) => `example:${n}`)]) {
+  for (const testID of ["toggle-theme", "search", ...session.entries.map((n) => `scene:${n}`)]) {
     const id = root.nodeId(testID);
     if (id) chrome.add(id);
   }
-  const examples = options.whole
-    ? session.examples.filter((_, i) => i % 6 === 0)
-    : session.examples;
-  for (const name of examples) {
-    if (!session.press(`example:${name}`)) throw new Error(`no example ${name}`);
+  const entries = options.whole ? session.entries.filter((_, i) => i % 6 === 0) : session.entries;
+  for (const name of entries) {
+    if (!session.press(`scene:${name}`)) throw new Error(`no entry ${name}`);
     await settle();
-    // In the example: hover the first thing that answers, type in the first
+    // In the scene: hover the first thing that answers, type in the first
     // field, press the first two things (a trigger, then what it opened).
     const before = targets(root.lastTree(), chrome);
     const hovered = before.hover[0];
@@ -118,14 +110,14 @@ export async function record(path: string, options: { whole: boolean; against?: 
       await settle();
     }
   }
-  for (const query of ["d", "dr", "dro", "drop", "dropdown", "", "zzz", ""]) {
+  for (const query of ["t", "ta", "tab", "tabl", "table", "", "zzz", ""]) {
     session.type("search", query);
     await settle();
   }
   for (let round = 0; round < 4; round += 1) {
     session.press("toggle-theme");
     await settle();
-    session.press(`example:${round % 2 === 0 ? "card-demo" : "table-demo"}`);
+    session.press(`scene:${round % 2 === 0 ? "cards" : "table"}`);
     await settle();
   }
   host.emit({ type: "resync", nodeId: "root", reason: "record" });

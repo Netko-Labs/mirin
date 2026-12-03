@@ -1,18 +1,12 @@
 /**
- * The example browser on a stand-in host, driven the way a person would:
- * switch example, type in the search field, toggle the theme. No process and
- * no compositor: what is timed (or recorded) is the driver alone.
+ * `scenes` on a stand-in host, driven the way a person would: switch scene,
+ * type in the search field, toggle the theme. No process and no compositor:
+ * what is timed (or recorded) is the driver alone.
  */
 
-import { type NativeEvent, type NativeRoot, render } from "@mirinjs/metal";
-import {
-  quiet,
-  type StandIn,
-  type StandInOptions,
-  standIn,
-} from "../../../mirin-metal/bench/lib/standin.ts";
-import { Browser, listExamples } from "../../demo/browser.tsx";
-import { ThemeProvider } from "../../src/provider.tsx";
+import { type NativeEvent, type NativeRoot, render } from "../../src/index.ts";
+import { quiet, type StandIn, type StandInOptions, standIn } from "../lib/standin.ts";
+import { listScenes, Scenes } from "../scenes/index.tsx";
 
 const PRESS_BOUNDS = { x: 10, y: 10, width: 80, height: 30 };
 const WINDOW = { x: 0, y: 0, width: 1280, height: 800 };
@@ -20,7 +14,8 @@ const WINDOW = { x: 0, y: 0, width: 1280, height: 800 };
 export interface Session {
   host: StandIn;
   root: NativeRoot;
-  examples: string[];
+  /** Every sidebar entry (`scene:<entry>`). */
+  entries: string[];
   /** The window resized to `width` px: the layout event of the view that fills it. */
   resizeOf(width: number): NativeEvent;
   /** A press on the node with `testID`; throws when nothing has it. */
@@ -41,7 +36,7 @@ export interface SessionOptions extends StandInOptions {
   quietMs?: number;
 }
 
-export async function openBrowser(options: SessionOptions = {}): Promise<Session> {
+export async function openScenes(options: SessionOptions = {}): Promise<Session> {
   const measured = new Set<string>();
   const pending: string[] = [];
   const host = standIn({
@@ -58,18 +53,13 @@ export async function openBrowser(options: SessionOptions = {}): Promise<Session
       options.onSend?.(line);
     },
   });
-  const root = render(
-    <ThemeProvider>
-      <Browser initial={options.initial ?? "button-demo"} />
-    </ThemeProvider>,
-    host.transport,
-  );
+  const root = render(<Scenes initial={options.initial ?? "settings"} />, host.transport);
   let first = true;
   let windowId: string | undefined;
   const session: Session = {
     host,
     root,
-    examples: listExamples(),
+    entries: listScenes(),
     resizeOf(width) {
       if (!windowId) throw new Error("no view asked for the window's layout");
       return { type: "resize", nodeId: windowId, bounds: { ...WINDOW, width } };
@@ -99,7 +89,7 @@ export async function openBrowser(options: SessionOptions = {}): Promise<Session
         await quiet(host, options.quietMs ?? 30);
         if (pending.length === 0) return;
         for (const id of pending.splice(0)) {
-          // The first is the window's own view; the rest are popups and panels.
+          // The first is the window's own view; any other a scene's.
           const bounds = first ? WINDOW : { ...WINDOW, width: 200, height: 120 };
           if (first) windowId = id;
           first = false;
