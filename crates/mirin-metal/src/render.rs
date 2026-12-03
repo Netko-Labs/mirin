@@ -33,11 +33,11 @@ pub(crate) fn hitbox_behavior(props: &ViewProps) -> HitboxBehavior {
     }
 }
 
-/// Render one node (and its subtree) into a GPUI element.
 mod looks;
 
 pub use looks::STATE_LOOKS_MARKER;
 
+/// Render one node (and its subtree) into a GPUI element.
 pub(crate) fn render_node(
     node: &NodeSpec,
     view: &mut RootView,

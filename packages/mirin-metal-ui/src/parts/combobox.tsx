@@ -16,7 +16,7 @@
 
 import { type Bounds, TextInput, type TextInputProps, type TextInputStyle } from "@mirinjs/metal";
 import type { ReactElement } from "react";
-import { createContext, createElement, useContext, useRef } from "react";
+import { createContext, createElement, useContext } from "react";
 import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import { type FocusTarget, useLayer } from "../behaviors/layer.tsx";
 import { type Align, type Side, usePosition } from "../behaviors/position.ts";
@@ -79,6 +79,8 @@ export const comboboxPrimitive = definePrimitive({
     inputValue: options.inputValue ?? options.defaultInputValue ?? "",
     highlighted: null as string | null,
     count: 0,
+    /** Bumped to write `inputValue` back over a refused edit (a disabled field). */
+    revision: 0,
     disabled: options.disabled ?? false,
     name: options.name,
   }),
@@ -106,6 +108,12 @@ export const comboboxPrimitive = definePrimitive({
       registry,
       field: { current: null as FocusTarget | null },
       type: (text: string) => {
+        // A disabled field refuses the edit: the value is written back over it
+        // (Metal's TextInput has no `editable` yet).
+        if (context.state().disabled) {
+          context.set({ revision: context.state().revision + 1 });
+          return;
+        }
         context.change("inputValue", text, { reason: "type" });
         if (!context.state().open) open.setOpen(true, { reason: "type" });
       },
@@ -139,19 +147,15 @@ export const comboboxPrimitive = definePrimitive({
     input: (state, api) => {
       const field = useFieldControl(() => api.field.current?.focus?.({ visible: true }));
       useFormValue(state.name, state.value ?? undefined);
-      const revision = useRef(0);
       return {
         as: TextInput as unknown as (props: Record<string, unknown>) => null,
         props: {
           value: state.inputValue,
-          valueRevision: revision.current,
+          valueRevision: state.revision,
           ref: (handle: unknown) => {
             api.field.current = handle as FocusTarget | null;
           },
-          onChangeText: (text: string) => {
-            if (state.disabled) revision.current += 1;
-            else api.type(text);
-          },
+          onChangeText: (text: string) => api.type(text),
           onKeyPress: (key: "Escape" | "ArrowUp" | "ArrowDown") => {
             if (key === "Escape") api.setOpen(false, { reason: "escape" });
             else api.move(key === "ArrowDown" ? 1 : -1);

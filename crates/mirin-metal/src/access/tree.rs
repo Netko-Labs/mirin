@@ -121,7 +121,8 @@ impl Targets {
                     return None;
                 };
                 let (id, now) = self.adjust.get(&node)?;
-                let step = match asked.partial_cmp(&now.unwrap_or(0.0))? {
+                // A view that says no value has nothing to step from.
+                let step = match asked.partial_cmp(&(*now)?)? {
                     std::cmp::Ordering::Greater => AccessAction::Increment,
                     std::cmp::Ordering::Less => AccessAction::Decrement,
                     std::cmp::Ordering::Equal => return None,

@@ -6,6 +6,7 @@
  *   cd packages/mirin-metal-ui && bun gallery/main.tsx [host] [--dark]
  */
 
+import { join } from "node:path";
 import { render, ScrollView, spawnNativeHost, Text, View } from "@mirinjs/metal";
 import type { ReactElement } from "react";
 import { LayerHost } from "../src/behaviors/layer-host.tsx";
@@ -77,8 +78,7 @@ if (import.meta.main) {
   const args = Bun.argv.slice(2);
   const host =
     args.find((arg) => !arg.startsWith("--")) ??
-    new URL("../../../crates/mirin-metal/target/release/mirin-metal-host", import.meta.url)
-      .pathname;
+    join(import.meta.dir, "../../../crates/mirin-metal/target/release/mirin-metal-host");
   render(
     <Gallery mode={args.includes("--dark") ? "dark" : "light"} />,
     spawnNativeHost(host, { title: "metal-ui gallery" }),

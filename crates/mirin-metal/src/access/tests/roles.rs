@@ -212,3 +212,37 @@ fn a_named_texts_words_change_and_the_name_follows() {
         Some("Delete 3 files?")
     );
 }
+
+#[test]
+fn set_value_on_a_view_that_says_no_value_does_nothing() {
+    let quiet = VOLUME.replace(r#""now":40,"#, "");
+    let mut screen = Screen::new(&quiet);
+    screen.update();
+    let asked = ActionData::NumericValue(90.0);
+    assert_eq!(
+        screen
+            .targets()
+            .request(Action::SetValue, node_id("volume"), Some(&asked)),
+        None,
+        "no value to step from: not a step up from zero"
+    );
+}
+
+#[test]
+fn a_shared_native_id_stays_named_while_another_node_holds_it() {
+    let dialog = DIALOG.replace(r#""labelledBy":"x""#, r#""labelledBy":["x"]"#);
+    let mut screen = Screen::new(&dialog);
+    screen.update();
+    // A second panel takes the same name, then the first leaves.
+    screen.patch(
+        r#"{"op":"insert","parent":"1","node":{"type":"view","props":{"id":"panel2","nativeId":"panel"}}}"#,
+    );
+    screen.update();
+    screen.patch(r#"{"op":"remove","id":"panel"}"#);
+    screen.update();
+    assert_eq!(
+        screen.heard(node_id("tab")).unwrap().controls(),
+        &[node_id("panel2")],
+        "the name passes to the node still holding it"
+    );
+}

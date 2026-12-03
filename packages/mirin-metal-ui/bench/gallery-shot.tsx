@@ -58,9 +58,18 @@ async function shoot(mode: "light" | "dark"): Promise<void> {
   const root: NativeRoot = render(<Gallery mode={mode} />, transport);
   const settled = async (): Promise<void> => {
     for (let round = 0; round < 3; round += 1) {
-      const answer = new Promise<void>((resolve) => settles.push(resolve));
+      let waiter: () => void = () => {};
+      const answer = new Promise<void>((resolve) => {
+        waiter = resolve;
+        settles.push(resolve);
+      });
       transport.simulate({ kind: "settle" });
-      await Promise.race([answer, Bun.sleep(30_000)]);
+      const answered = await Promise.race([
+        answer.then(() => true),
+        Bun.sleep(30_000).then(() => false),
+      ]);
+      // Timed out: drop the waiter, or the next answer would go to it.
+      if (!answered) settles.splice(settles.indexOf(waiter), 1);
       await Bun.sleep(0);
     }
   };

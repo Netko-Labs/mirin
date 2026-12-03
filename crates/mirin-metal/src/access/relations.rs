@@ -101,7 +101,16 @@ impl Relations {
     fn unname(&mut self, id: NodeId) {
         if let Some(name) = self.named.remove(&id) {
             if self.names.get(&name) == Some(&id) {
-                self.names.remove(&name);
+                // Another node with the same `nativeID` keeps the name.
+                match self.named.iter().find(|(_, other)| **other == name) {
+                    Some((other, _)) => {
+                        let other = *other;
+                        self.names.insert(name, other);
+                    }
+                    None => {
+                        self.names.remove(&name);
+                    }
+                }
             }
         }
     }

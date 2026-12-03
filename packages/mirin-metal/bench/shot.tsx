@@ -22,7 +22,7 @@ const option = (name: string): string | undefined => {
 const out = resolve(option("--out") ?? "/tmp/metal-shots");
 const host =
   option("--host") ??
-  new URL("../../../crates/mirin-metal/target/release/mirin-metal-host", import.meta.url).pathname;
+  join(import.meta.dir, "../../../crates/mirin-metal/target/release/mirin-metal-host");
 const inner = args[0] === "--inner";
 if (inner) args.shift();
 const entries = args;

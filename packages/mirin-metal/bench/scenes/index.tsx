@@ -18,6 +18,7 @@
  */
 
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { type ComponentType, useState } from "react";
 import { render, ScrollView, spawnNativeHost, Text, TextInput, View } from "../../src/index.ts";
 import { Calendar } from "./calendar.tsx";
@@ -269,7 +270,8 @@ if (import.meta.main) {
   const args = Bun.argv.slice(2).filter((arg) => arg !== "");
   const names = listScenes();
   const initial = args.find((arg) => names.includes(arg));
-  const target = new URL("../../../../crates/mirin-metal/target/", import.meta.url).pathname;
+  // A path, not a URL's pathname, which would keep a space as %20.
+  const target = `${join(import.meta.dir, "../../../../crates/mirin-metal/target")}/`;
   const binary =
     args.find((arg) => arg.includes("/")) ??
     [`${target}release/mirin-metal-host`, `${target}debug/mirin-metal-host`].find(existsSync) ??

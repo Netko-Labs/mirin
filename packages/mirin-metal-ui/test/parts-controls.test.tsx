@@ -315,6 +315,20 @@ describe("Combobox", () => {
     expect(h.hasText("Bogotá")).toBe(false);
   });
 
+  test("a disabled field writes its text back over typing", async () => {
+    const heard = mock((_text: string) => {});
+    const h = await open(
+      <Combobox.Root disabled defaultInputValue="Lima" onInputValueChange={heard}>
+        <Combobox.Input testID="input" />
+        <Combobox.Content />
+      </Combobox.Root>,
+    );
+    await h.type("input", "Limx");
+    expect(heard).not.toHaveBeenCalled();
+    expect(h.texts()).toContain("Lima");
+    expect(h.hasText("Limx")).toBe(false);
+  });
+
   test("nothing matches: Empty shows; Escape closes", async () => {
     const h = await open(<Example onValueChange={() => {}} />);
     await h.type("input", "x");

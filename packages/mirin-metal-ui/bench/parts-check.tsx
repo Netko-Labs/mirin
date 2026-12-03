@@ -183,9 +183,18 @@ const root: NativeRoot = render(<App />, transport);
 /** Settle until a round brings nothing new. */
 async function settled(): Promise<void> {
   for (let round = 0; round < 3; round += 1) {
-    const answer = new Promise<string>((resolve) => settles.push(resolve));
+    let waiter: (scene: string) => void = () => {};
+    const answer = new Promise<string>((resolve) => {
+      waiter = resolve;
+      settles.push(resolve);
+    });
     transport.simulate({ kind: "settle" });
-    await Promise.race([answer, Bun.sleep(30_000)]);
+    const answered = await Promise.race([
+      answer.then(() => true),
+      Bun.sleep(30_000).then(() => false),
+    ]);
+    // Timed out: drop the waiter, or the next answer would go to it.
+    if (!answered) settles.splice(settles.indexOf(waiter), 1);
     await Bun.sleep(0);
   }
 }
