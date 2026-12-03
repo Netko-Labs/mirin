@@ -8,6 +8,7 @@ mod changes;
 mod fields;
 mod frames;
 mod random;
+mod roles;
 mod screen;
 
 use super::app_name;

@@ -11,10 +11,12 @@ use std::sync::mpsc;
 use mirin_metal::toplevels::{self, ToplevelCommand, ToplevelUpdate, Toplevels};
 use mirin_metal::{
     parse_patch, parse_surface, parse_tree, run, run_deferred, DriverMessage, EventKind,
-    HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface, TitleBar,
-    ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER, FIELD_TEXT_MARKER, FONT_WEIGHTS_MARKER,
-    GLASS_MARKER, IMAGE_ERROR_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER,
-    PATCH_PROTOCOL, PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER,
+    FocusCommand, HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface,
+    TitleBar, ACCESS_ROLES_MARKER, ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER,
+    FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER, FOCUS_EVENTS_MARKER, FONT_WEIGHTS_MARKER,
+    GLASS_MARKER, GROUP_ENDS_MARKER, IMAGE_ERROR_MARKER, OPAQUE_SURFACE_MARKER,
+    OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL, PULSE_MARKER, REBASE_MARKER,
+    RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
 };
 
 /// Privileged APIs a driver can ask for (`MIRIN_METAL_CAPABILITIES`, comma
@@ -253,6 +255,42 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             ScrollCommand::IntoView { id },
         )));
     }
+    // The app moves the keyboard (`ViewHandle.focus()`, `focus/driver.rs`).
+    if line.trim_start().starts_with("{\"focus\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            id: String,
+            visible: Option<bool>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FocusLine {
+            focus: Request,
+        }
+        let parsed: FocusLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let Request { id, visible } = parsed.focus;
+        return Ok(HostLine::Window(DriverMessage::Focus(
+            FocusCommand::Focus { id, visible },
+        )));
+    }
+    // The app gives the keyboard back to the window (`ViewHandle.blur()`).
+    if line.trim_start().starts_with("{\"blur\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            id: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct BlurLine {
+            blur: Request,
+        }
+        let parsed: BlurLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        return Ok(HostLine::Window(DriverMessage::Focus(FocusCommand::Blur {
+            id: parsed.blur.id,
+        })));
+    }
     #[cfg(target_os = "linux")]
     if line.trim_start().starts_with("{\"toplevel\"") {
         #[derive(serde::Deserialize)]
@@ -356,6 +394,10 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
     }
     if let EventKind::Typing { typing } = &event.kind {
         line["typing"] = serde_json::json!(typing);
+    }
+    if let EventKind::Focus { focused, visible } = &event.kind {
+        line["focused"] = serde_json::json!(focused);
+        line["visible"] = serde_json::json!(visible);
     }
     if let EventKind::Drop(drop) = &event.kind {
         line["phase"] = serde_json::json!(drop.phase.name());
@@ -618,6 +660,14 @@ fn main() {
     mirin_metal::trace::log(format_args!(
         "{GLASS_MARKER}: a view's material, glass the compositor draws with its frame"
     ));
+    mirin_metal::trace::log(format_args!(
+        "{FOCUS_COMMANDS_MARKER}: the focus and blur lines; {FOCUS_EVENTS_MARKER}: focus events; \
+         {GROUP_ENDS_MARKER}: Home and End in a focus group"
+    ));
+    mirin_metal::trace::log(format_args!(
+        "{ACCESS_ROLES_MARKER}: roles, states, values, relations and actions for screen readers; \
+         {STATE_LOOKS_MARKER}: pressed and hovered looks the host draws"
+    ));
     write_line(&serde_json::json!({
         "type": "protocol",
         "nodeId": "root",
@@ -676,6 +726,21 @@ fn main() {
         // This host draws a highlight's words in its `textColor`; one from
         // before refuses a tree with it.
         "highlightText": true,
+        // This host takes the `focus` and `blur` lines (`focus/driver.rs`).
+        "focusCommands": true,
+        // This host sends `focus` events to a view or field with
+        // `onFocusChange` (`focus/report.rs`); one from before refuses it.
+        "focusEvents": true,
+        // Home and End move to a focus group's first and last member.
+        "groupEnds": true,
+        // This host takes the roles, states (`checked: "mixed"`, `pressed`,
+        // `invalid`, …), `value`, relations by `nativeId` and
+        // `onAccessAction` of `access/roles.rs` and `access/relations.rs`;
+        // one from before refuses a tree with any of them.
+        "accessRoles": true,
+        // This host draws `pressedBackground`, `hoverBorderColor`,
+        // `pressedBorderColor` and a text's `hoverColor` itself (`render/looks.rs`).
+        "stateLooks": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
@@ -892,6 +957,58 @@ mod line_tests {
         assert_eq!(
             super::parse_line(r#"{"sim":{"kind":"settle"}}"#),
             Ok(DriverMessage::Sim(SimCommand::Settle))
+        );
+    }
+
+    #[test]
+    fn the_driver_moves_the_keyboard_and_hears_where_it_went() {
+        use mirin_metal::{DriverMessage, EventKind, FocusCommand, NativeUiEvent};
+        let focus = |line: &str| match parse_host_line(line) {
+            Ok(HostLine::Window(DriverMessage::Focus(command))) => Some(command),
+            _ => None,
+        };
+        assert_eq!(
+            focus(r#"{"focus":{"id":"12","visible":true}}"#),
+            Some(FocusCommand::Focus {
+                id: "12".into(),
+                visible: Some(true),
+            })
+        );
+        assert_eq!(
+            focus(r#"{"focus":{"id":"12"}}"#),
+            Some(FocusCommand::Focus {
+                id: "12".into(),
+                visible: None,
+            })
+        );
+        assert_eq!(
+            focus(r#"{"blur":{"id":"12"}}"#),
+            Some(FocusCommand::Blur { id: "12".into() })
+        );
+        assert!(parse_host_line(r#"{"focus":{"id":"12","preventScroll":true}}"#).is_err());
+        assert!(parse_host_line(r#"{"blur":{}}"#).is_err());
+        let line = super::event_line(&NativeUiEvent {
+            node_id: "12".into(),
+            kind: EventKind::Focus {
+                focused: true,
+                visible: false,
+            },
+            bounds: None,
+        });
+        assert_eq!(
+            line,
+            serde_json::json!({"type":"focus","nodeId":"12","focused":true,"visible":false})
+        );
+        let line = super::event_line(&NativeUiEvent {
+            node_id: "7".into(),
+            kind: EventKind::AccessAction {
+                action: mirin_metal::AccessAction::Decrement,
+            },
+            bounds: None,
+        });
+        assert_eq!(
+            line,
+            serde_json::json!({"type":"accessaction","nodeId":"7","value":"decrement"})
         );
     }
 

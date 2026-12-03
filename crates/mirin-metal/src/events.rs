@@ -92,6 +92,13 @@ pub enum EventKind {
     /// (`false`); node id is `"root"`. An app whose menus have shortcuts
     /// hands a field the text keys (Select All, Copy) while one has it.
     Typing { typing: bool },
+    /// A field or `focusable` view with `onFocusChange` took the keyboard
+    /// (`focused`) or let it go, or, while it has it, the ring came or went
+    /// (`visible`: the keyboard moved it there last; `focus/report.rs`).
+    Focus { focused: bool, visible: bool },
+    /// A screen reader asked a view with `onAccessAction` to raise
+    /// (`increment`) or lower (`decrement`) its value (`value`).
+    AccessAction { action: AccessAction },
     /// The wheel or touchpad scrolled over a `view` with `onWheel`, in lines.
     Wheel { dx: f32, dy: f32 },
     /// A scroll view with `onScroll` stands somewhere else (`scroll.rs`).
@@ -149,6 +156,22 @@ pub struct KeyDown {
     pub shift: bool,
     pub platform: bool,
     pub repeat: bool,
+}
+
+/// What a screen reader asks of a value: one step up or down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessAction {
+    Increment,
+    Decrement,
+}
+
+impl AccessAction {
+    pub fn name(self) -> &'static str {
+        match self {
+            AccessAction::Increment => "increment",
+            AccessAction::Decrement => "decrement",
+        }
+    }
 }
 
 /// The modifier keys held during a press: Super is `platform`.
@@ -237,6 +260,8 @@ impl EventKind {
             EventKind::WindowKey { .. } => "windowkey",
             EventKind::Visibility { .. } => "visibility",
             EventKind::Typing { .. } => "typing",
+            EventKind::Focus { .. } => "focus",
+            EventKind::AccessAction { .. } => "accessaction",
             EventKind::Wheel { .. } => "wheel",
             EventKind::Scroll(_) => "scroll",
             EventKind::ImageError { .. } => "imageerror",
@@ -260,6 +285,7 @@ impl EventKind {
             | EventKind::WindowKey { .. }
             | EventKind::Visibility { .. }
             | EventKind::Typing { .. }
+            | EventKind::Focus { .. }
             | EventKind::Layout { .. }
             | EventKind::Hover { .. }
             | EventKind::Pointer { .. }
@@ -280,6 +306,7 @@ impl EventKind {
             | EventKind::Key { value }
             | EventKind::ImageError { reason: value }
             | EventKind::Resync { reason: value } => Some(value),
+            EventKind::AccessAction { action } => Some(action.name()),
         }
     }
 }
@@ -321,6 +348,14 @@ impl EventSender {
 
     pub(crate) fn visibility(&self, visible: bool) {
         self.send("root", EventKind::Visibility { visible });
+    }
+
+    pub(crate) fn focus(&self, node_id: &str, focused: bool, visible: bool) {
+        self.send(node_id, EventKind::Focus { focused, visible });
+    }
+
+    pub(crate) fn access_action(&self, node_id: &str, action: AccessAction) {
+        self.send(node_id, EventKind::AccessAction { action });
     }
 
     pub(crate) fn typing(&self, typing: bool) {
