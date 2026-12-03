@@ -28,5 +28,9 @@ pub(super) fn command_for(request: Request) -> SimCommand {
             anchor,
             focus,
         },
+        Request::Adjust(id, action) => SimCommand::AccessAction {
+            id: id.to_owned(),
+            action: action.into(),
+        },
     }
 }

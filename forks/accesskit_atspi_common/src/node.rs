@@ -323,6 +323,11 @@ impl NodeWrapper<'_> {
         if state.is_required() {
             atspi_state.insert(State::Required);
         }
+        // mirin: what was entered is not accepted (AccessKit had the
+        // property and no state for it).
+        if state.data().invalid().is_some() {
+            atspi_state.insert(State::InvalidEntry);
+        }
         if state.is_multiselectable() {
             atspi_state.insert(State::Multiselectable);
         }
@@ -471,6 +476,15 @@ impl NodeWrapper<'_> {
         }
         if self.0.supports_action(Action::Collapse, &filter) {
             actions.push(("collapse", Action::Collapse));
+        }
+        // mirin: a value a screen reader can raise or lower (a slider, a
+        // spin button) takes `increment` and `decrement`, as at-spi2-atk
+        // names GTK's.
+        if self.0.supports_action(Action::Increment, &filter) {
+            actions.push(("increment", Action::Increment));
+        }
+        if self.0.supports_action(Action::Decrement, &filter) {
+            actions.push(("decrement", Action::Decrement));
         }
         actions
     }
@@ -2180,3 +2194,6 @@ pub struct CacheNode {
     pub role: AtspiRole,
     pub states: StateSet,
 }
+
+#[cfg(test)]
+mod mirin_tests;

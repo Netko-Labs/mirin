@@ -107,6 +107,11 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.focusGap === true ? { focusGap: true } : {}),
             ...(record.selectedText === true ? { selectedText: true } : {}),
             ...(record.highlightText === true ? { highlightText: true } : {}),
+            ...(record.focusCommands === true ? { focusCommands: true } : {}),
+            ...(record.focusEvents === true ? { focusEvents: true } : {}),
+            ...(record.groupEnds === true ? { groupEnds: true } : {}),
+            ...(record.accessRoles === true ? { accessRoles: true } : {}),
+            ...(record.stateLooks === true ? { stateLooks: true } : {}),
           }
         : null;
     case "settled":
@@ -130,6 +135,19 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
     case "typing":
       return nodeId === "root" && typeof record.typing === "boolean"
         ? { type: "typing", nodeId: "root", typing: record.typing }
+        : null;
+    case "focus":
+      return typeof record.focused === "boolean" && typeof record.visible === "boolean"
+        ? {
+            type: "focus",
+            nodeId,
+            focused: record.focused,
+            visible: record.focused && record.visible,
+          }
+        : null;
+    case "accessaction":
+      return record.value === "increment" || record.value === "decrement"
+        ? { type: "accessaction", nodeId, action: record.value }
         : null;
     case "hover":
       return typeof record.hovered === "boolean"

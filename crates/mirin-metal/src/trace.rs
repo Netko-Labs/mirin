@@ -1,6 +1,6 @@
 //! `MIRIN_METAL_TRACE=1` timing logs on stderr. Timestamps are wall-clock
 //! milliseconds since the Unix epoch, so a driver can line its own timings up
-//! with the renderer's (see `packages/mirin-metal-ui/bench/native.tsx`).
+//! with the renderer's (see `packages/mirin-metal/bench/native.tsx`).
 
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};

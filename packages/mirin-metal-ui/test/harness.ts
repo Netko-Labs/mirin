@@ -24,7 +24,14 @@ export interface Harness {
   /** Every string rendered anywhere in the tree, in order. */
   texts(): string[];
   hasText(text: string): boolean;
-  press(testID: string): Promise<void>;
+  press(
+    testID: string,
+    modifiers?: Partial<{ shift: boolean; control: boolean; alt: boolean; super: boolean }>,
+  ): Promise<void>;
+  /** A key a text field reports (`onKeyPress`): Escape, ArrowUp, ArrowDown. */
+  key(testID: string, key: "Escape" | "ArrowUp" | "ArrowDown"): Promise<void>;
+  /** Return in a text field (`onSubmitEditing`). */
+  submit(testID: string, value: string): Promise<void>;
   pressText(text: string): Promise<void>;
   type(testID: string, value: string): Promise<void>;
   hover(testID: string, hovered: boolean): Promise<void>;
@@ -36,6 +43,16 @@ export interface Harness {
     phase: "down" | "move" | "up",
     x: number,
     y: number,
+    bounds: { x: number; y: number; width: number; height: number },
+  ): Promise<void>;
+  /** A key no control took: it goes to the last `onWindowKeyDown` view in the tree, as the host sends it. */
+  windowKey(
+    key: string,
+    options?: { text?: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean },
+  ): Promise<void>;
+  /** The host laid the node out at `bounds` (`onLayout`). */
+  layout(
+    testID: string,
     bounds: { x: number; y: number; width: number; height: number },
   ): Promise<void>;
   settle(): Promise<void>;
@@ -131,10 +148,29 @@ export async function mount(element: ReactNode): Promise<Harness> {
     tree,
     texts,
     hasText: (text) => texts().some((value) => value.includes(text)),
-    async press(testID) {
+    async press(testID, modifiers) {
       const id = root.nodeId(testID);
       if (!id) throw new Error(`no node with testID ${testID}`);
-      emit({ type: "press", nodeId: id, bounds: { x: 10, y: 10, width: 80, height: 30 } });
+      emit({
+        type: "press",
+        nodeId: id,
+        bounds: { x: 10, y: 10, width: 80, height: 30 },
+        ...(modifiers
+          ? { modifiers: { shift: false, control: false, alt: false, super: false, ...modifiers } }
+          : {}),
+      });
+      await settle();
+    },
+    async key(testID, key) {
+      const id = root.nodeId(testID);
+      if (!id) throw new Error(`no node with testID ${testID}`);
+      emit({ type: "key", nodeId: id, value: key });
+      await settle();
+    },
+    async submit(testID, value) {
+      const id = root.nodeId(testID);
+      if (!id) throw new Error(`no node with testID ${testID}`);
+      emit({ type: "submit", nodeId: id, value });
       await settle();
     },
     async pressText(text) {
@@ -165,6 +201,32 @@ export async function mount(element: ReactNode): Promise<Harness> {
       const id = root.nodeId(testID);
       if (!id) throw new Error(`no node with testID ${testID}`);
       emit({ type: "contextmenu", nodeId: id, x, y });
+      await settle();
+    },
+    async windowKey(key, options = {}) {
+      let target: string | undefined;
+      walk(tree(), (node) => {
+        if (node.props.onWindowKey && typeof node.props.id === "string") target = node.props.id;
+      });
+      if (!target) throw new Error("no view with onWindowKeyDown");
+      emit({
+        type: "windowkey",
+        nodeId: target,
+        key,
+        ...(options.text !== undefined ? { text: options.text } : {}),
+        ctrl: options.ctrl ?? false,
+        alt: options.alt ?? false,
+        shift: options.shift ?? false,
+        meta: options.meta ?? false,
+        repeat: false,
+      });
+      await settle();
+    },
+    async layout(testID, bounds) {
+      const id = root.nodeId(testID);
+      if (!id) throw new Error(`no node with testID ${testID}`);
+      seenLayout.add(id);
+      emit({ type: "resize", nodeId: id, bounds });
       await settle();
     },
     settle,

@@ -111,7 +111,7 @@ not yet wired into `mirin dev` / `build` / `release`.
 | Piece | Where | What |
 | --- | --- | --- |
 | `@mirinjs/metal` | `packages/mirin-metal` | The React renderer: `<View>`, `<Text>`, `<TextInput>`, `<ScrollView>`, and a transport to the host. |
-| `@mirinjs/metal-ui` | `packages/mirin-metal-ui` | shadcn/ui ported 1:1 onto Metal: same components, props, variants and theme tokens, `className` strings translated from Tailwind. |
+| `@mirinjs/metal-ui` | `packages/mirin-metal-ui` | Behaviors without a look: unstyled parts (menus, dialogs, selects, sliders, lists, forms) styled with style objects or Tailwind classes; lucide icons. |
 | `mirin-metal` crate | `crates/mirin-metal` | The renderer and its `mirin-metal-host` binary: GPUI windows, Wayland layer-shell and lock surfaces, text input, accessibility over AT-SPI. Vendors small, documented forks of GPUI, taffy and AccessKit's Unix adapter (`forks/*/MIRIN.md`). |
 
 Platforms: **Linux** (Wayland first, X11 fallback; a Vulkan driver at runtime)
@@ -132,7 +132,7 @@ wayland-devel vulkan-loader-devel fontconfig-devel freetype-devel libxcb-devel`
 (Ubuntu: the `-dev` equivalents, see the `metal` job in `.github/workflows/ci.yml`).
 
 Metal is the app platform of Dashi, a Linux desktop: its shell (menu bar, dock, launcher, lock screen) and its apps are
-React on `@mirinjs/metal` and `@mirinjs/metal-ui`, each drawn by a
+React on `@mirinjs/metal`, each drawn by a
 `mirin-metal-host` process. See [docs/metal.md](docs/metal.md) for the element
 tree, the process model, platform findings and milestones.
 

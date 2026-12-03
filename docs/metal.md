@@ -132,11 +132,32 @@ patches change it in place, in order (section "Patches").
   (`start|center|end|between`), `background`, `hoverBackground`, `cornerRadius`,
   `borderWidth` (1 or 2), `borderColor`, `scroll` (vertical), `scrollX`, `clip`, `opacity`,
   `onPress`, `onScroll` and `scrollThrottle` (a scroll view's offset, "Scroll views" below),
+  `pressedBackground`, `hoverBorderColor`, `pressedBorderColor` (looks the
+  host draws for a state, below), `onFocusChange` (section "Focus"),
+  `onAccessAction` and `nativeId` (section 4, "Accessibility"),
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
   draws, "Glass (Dashi)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
   every node.
+- Looks for a state (`src/render/looks.rs`), drawn by the host with no round
+  trip through the driver: `hoverBackground` and `hoverBorderColor` while
+  the pointer is over the view, `pressedBackground` and
+  `pressedBorderColor` while the left button is held down on it (GPUI's
+  active style; the pressed border wins over the hovered one), and a text's
+  `hoverColor` while the nearest view around it with an `id` is hovered
+  (GPUI's group hover; the text needs its own `id` too, which a patching
+  driver gives every node). Each needs the view's `id`. A press shows its
+  look whether or not it presses anything, and in a retained subtree too:
+  sumi's active style ignores `prevent_default` (which only stops a press
+  moving the focus, and the host prevents it for every press, `pointer.rs`)
+  and notifies the view it is drawn in on a press and a release, as a hover
+  does, so the subtree is drawn again (`render::looks_tests`, retained and
+  not). A host that draws them says `"stateLooks":true` in its `protocol`
+  line (names `MIRIN_METAL_STATE_LOOKS`); one from before refuses a tree
+  with any of them. `@mirinjs/metal`: `pressedBackgroundColor`,
+  `hoverBorderColor`, `pressedBorderColor` on a view's style and
+  `hoverColor` on a text's (and a view's `textStyle`).
 - `pulse` (`src/pulse.rs`): the view's opacity goes from `to` (1) down to
   `from` (0.4) and back over `periodMs` (2000, at least 400) as a cosine,
   multiplying `opacity`: a tag that breathes. It is worked out from the
@@ -182,7 +203,8 @@ patches change it in place, in order (section "Patches").
   100 to 900), `mono` (system monospace via `fc-match`), `display` (the
   display cut: `Inter Display` when fontconfig has that family,
   `MIRIN_METAL_DISPLAY_FONT` overriding it, the sans family otherwise; `mono`
-  wins), `truncate`, `opacity`. The text system finds the face nearest the
+  wins), `truncate`, `opacity`, `hoverColor` (above, "Looks for a
+  state") and `nativeId` (section 4, "Accessibility"). The text system finds the face nearest the
   weight and draws a variable face at any weight on its axis (sumi's
   `cosmic_text_system.rs`); until 2026-11-17 the protocol took only `normal`
   to `bold`, so Inter Light or Thin was never asked for and a light number
@@ -216,7 +238,8 @@ patches change it in place, in order (section "Patches").
   field's start keeps its text clear; the caret follows inside them),
   `cornerRadius`,
   `borderColor`, `focusBorderColor`, `width`, `height`, `minHeight`, `flex`,
-  `fill`, `autofocus`, `onChange`, `onSubmit`, `onKey`, `selection`
+  `fill`, `autofocus`, `onChange`, `onSubmit`, `onKey`, `onFocusChange`
+  (section "Focus"), `nativeId`, `selection`
   (`{"start","end"}`), `onSelection`, `selectionColor`, `selectionTextColor`, `runs`, `highlights`
   (`[{"start","end","color","textColor"}]`), `lineNumbers` (`{"width","color"}`), `align`
   (`"right"`: a one-line field's text at its right edge, 2 px in for the
@@ -496,7 +519,11 @@ patches change it in place, in order (section "Patches").
   `{"type":"visibility","nodeId":"root","visible"}` when the compositor
   suspends the window or stops (section "Visibility"), and
   `{"type":"typing","nodeId":"root","typing"}` when a text field takes the
-  keyboard (`true`) or the last one lets it go (section "Focus").
+  keyboard (`true`) or the last one lets it go (section "Focus"),
+  `{"type":"focus","nodeId","focused","visible"}` to a field or view with
+  `onFocusChange` (section "Focus"), and
+  `{"type":"accessaction","nodeId","value"}` (`increment` or `decrement`) to
+  a view with `onAccessAction` (section 4, "Accessibility").
 - Opening: a host started with its window (not `MIRIN_METAL_DEFERRED`) opens
   it on the driver's first tree, so the first frame the compositor shows is
   the app. It used to open at once on a dark stand-in (`#111114`) and show
@@ -525,6 +552,13 @@ patches change it in place, in order (section "Patches").
   where it is; a host with `"fieldText": true`), and `{"kind":"move","id"}` / `{"kind":"move","x","y"}`
   moves the pointer there through GPUI's real mouse dispatch, so
   `hoverBackground` and `onHover` respond (`hover` only reports `onHover`).
+  `{"kind":"down","id"}` / `{"kind":"down","x","y"}` presses the left
+  button there and `{"kind":"up"}` lets it go where the pointer is, through
+  GPUI's real mouse dispatch: a `pressedBackground` shows between the two,
+  and an `up` over the view pressed is a click (`press`; a host that says
+  `stateLooks`). `{"kind":"accessaction","id","action"}` is a screen
+  reader's `increment` or `decrement` of a view with `onAccessAction` (a
+  host that says `accessRoles`).
   `{"kind":"window","action":"deactivate"}` makes the window count as not
   the active one, as when another window takes the keyboard, and
   `"activate"` as active again (`Window::simulate_active_status` in sumi):
@@ -826,8 +860,13 @@ node stress bench a card's highlight is ~0.2 KB instead of 1.3 MB (5b).
   a field's `baseHash`, `"selectionHash":true` for a `selection`'s
   `textHash`, `"revisionRebase":true` for typing carried over a new
   `revision`, `"scroll":true` for a scroll view's offset,
-  `"imageError":true` for an image's `onError`, and `"opaqueSurface":true`
-  for a surface's `opaque`). A driver
+  `"imageError":true` for an image's `onError`, `"opaqueSurface":true`
+  for a surface's `opaque`, `"focusCommands":true` for the `focus` and
+  `blur` lines, `"focusEvents":true` for `onFocusChange`,
+  `"groupEnds":true` for Home and End in a focus group,
+  `"accessRoles":true` for the roles, states, values, relations and
+  `onAccessAction` of section 4, "Accessibility", and `"stateLooks":true`
+  for the looks of a pressed or hovered view). A driver
   patches only a host that announced a version it speaks; until then, and
   for a host that never announces (older ones), it sends the whole tree on
   every commit, as before. Switching, it sends the whole tree once more, now
@@ -958,9 +997,12 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
 - `focusGroup` on a view: the focusable views inside it are one Tab stop,
   entered at the one that last had the keyboard, else the one whose
   `access` says `selected` or `checked`, else the first. The arrow keys
-  move between them, stopping at the ends. With `selectsOnFocus` the arrows
-  also press the view they reach (a sidebar, a tab list). Fields never join
-  a group.
+  move between them, stopping at the ends, and Home and End go to the first
+  and the last (inside the shown trap; a key that moves nothing presses
+  nothing). With `selectsOnFocus` they also press the view they reach (a
+  sidebar, a tab list). Fields never join a group. A host whose Home and
+  End do this says `"groupEnds":true` in its `protocol` line (names
+  `MIRIN_METAL_GROUP_ENDS`); in one from before they reach `onWindowKey`.
 - `focusTrap` on a view: while it is in the tree, Tab stays inside it (the
   last trap in document order holds it), and a focused view outside it gives
   the keyboard back to the window. A trap appearing does too, so Enter goes
@@ -995,6 +1037,39 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   the keyboard back to the window (a driver remounts it to take the
   keyboard back from a field). A field's or an `onKeyDown` view's keys are
   its own, taken or not: a terminal keeps Tab.
+- Escape is never the focus model's: in a field it is the field's
+  (`{"type":"key","value":"Escape"}` to `onKey`, `onKeyPress` in
+  `@mirinjs/metal`), and with a focusable view or nothing focused it goes,
+  like any key the model doesn't use, to the last `onWindowKey` view, which
+  inside a shown trap (a dialog) is the trap's own when it has one (the
+  last in document order). The focused view keeps the keyboard; the driver
+  closes the dialog (`focus::tests`).
+- Focus from the driver (`src/focus/driver.rs`): `{"focus":{"id","visible"}}`
+  gives a field or a `focusable` view the keyboard, and `{"blur":{"id"}}`
+  gives it back to the window from `id`, when `id` has it (a blur of
+  anything else does nothing). `visible` says whether the ring shows, as if
+  the keyboard (`true`) or a press (`false`) had moved focus there; left
+  out, it stays as whatever moved focus last. A node that takes no keyboard,
+  or one behind the shown trap, is left alone (logged on stderr). The lines
+  are applied after the trees and the scroll lines sent before them; while
+  no window is shown the newest is kept for the next open. A host that takes
+  them says `"focusCommands":true` in its `protocol` line (names
+  `MIRIN_METAL_FOCUS_COMMANDS`); one from before refuses the lines on
+  stderr. The screen reader's focus is the `focus` simulation, which moves
+  the keyboard without touching the ring.
+- Focus events (`src/focus/report.rs`): a field or a focusable view with
+  `onFocusChange` hears `{"type":"focus","nodeId","focused","visible"}`
+  when it takes the keyboard (`focused`), when it lets it go (`visible`
+  false), and, while it has it, when `visible` changes (a press in a field
+  Tab reached: the ring would go). The one that let it go is told first.
+  `visible` is the same "the keyboard moved focus last" that decides a ring
+  (`:focus-visible`), whether or not the window is active. Worked out as the
+  window renders, after whatever moved the keyboard, and only changes are
+  sent. A host that sends them says `"focusEvents":true` (names
+  `MIRIN_METAL_FOCUS_EVENTS`); one from before refuses a tree with
+  `onFocusChange`. `focus::tests` drives all of this through the host's own
+  view on sumi's test platform, and `bench/focus-check.tsx` in
+  `@mirinjs/metal` (one of the gates) through a real host's simulations.
 - Autofocus: fields new in a tree that ask for the keyboard (`autofocus`)
   don't race. One wins, the same every time: a field inside the shown trap
   before one behind it, then the first in document order, as in HTML
@@ -1019,9 +1094,13 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   `style.focusRingColor`; `onPress` gets `{ bounds, modifiers }` and
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).
-- Not yet: focus moved by the driver (a `focus()` call), Home and End in a
-  group, a grid's two-dimensional arrows, rings on views in a virtualized
-  list that clip them.
+  `focus({ visible? })` and `blur()` on a view's `ref` (`ViewHandle`) and a
+  `<TextInput>`'s (`TextInputHandle`), sent only to a host that said
+  `focusCommands` (elsewhere they do nothing), after the tree that has the
+  node; `onFocusChange({ focused, visible })` on both, said to the host only
+  when it said `focusEvents`.
+- Not yet: a grid's two-dimensional arrows, rings on views in a virtualized
+  list that clip them, typeahead in a group (a menu's first letter).
 
 ### Tab stops
 
@@ -1060,46 +1139,83 @@ Space) through its compositor's `suspend` request. An app that polls stops
 meanwhile (Dashi's Activity Monitor); GPUI keeps drawing as before, which
 costs nothing while the compositor sends no frame callbacks.
 
-## 2b. `@mirinjs/metal-ui`: shadcn/ui on Metal
+## 2b. `@mirinjs/metal-ui`: behaviors without a look
 
-`packages/mirin-metal-ui` ports shadcn/ui `main` 1:1 so apps built on that
-design system move to Metal by changing imports. All upstream components and
-all registry examples are ported with markup, props, variants, and `className`
-strings unchanged (`scripts/port-ui.ts` rewrites only imports).
+`packages/mirin-metal-ui` gives Metal apps behaviors without a look: focus,
+keys, layers, placement, selection, forms and accessibility, as unstyled
+parts on UI SDK's model (vercel-labs/ui: a primitive is options, state, an
+api and named parts). It takes UI SDK's design and none of its code, which
+needs a DOM (its core reads `activeElement`, `MutationObserver`,
+`getComputedStyle`). Public API: `docs/api-design.md` §1b. An agent's guide:
+`packages/create-mirin/skill/reference/metal-ui.md`.
 
-- A JSX runtime (`jsxImportSource: "@mirinjs/metal-ui"`) renders lowercase
-  tags (`div`, `button`, `input`, `select`, `table`, `form`, `svg`, `img`)
-  through Metal views.
-- A Tailwind engine (`src/tw/`) evaluates class strings, variants against
-  element attributes, breakpoints against the window width, and CSS custom
-  properties through the tree.
-- Primitives (`src/primitives/`) stand in for Radix and the third-party
-  libraries shadcn uses; overlays are React portals into a window-wide layer
-  anchored by painted bounds.
-- `<form>` behaves like the DOM: submit and reset buttons (also through
-  `form="id"`), `FormData` on submit, and named controls registering values.
-- An HTML element is two fibers, its `Box` and the host view it makes (a run
-  of text is one, the host text). What flows down like CSS inheritance (text
-  style, the parent's direction) and a child's place among its siblings
-  (`first:`/`last:`) reach a child box as props set on its element; only a
-  child that is not a box (a component, a control, an icon) reads them from
-  context, under providers that are always there, so none is added or
-  dropped above a subtree (which would remount it).
+It replaced a 1:1 port of shadcn/ui (removed 2026-12, never published, no
+copy kept). The port's example browser was the corpus of the engine's gates
+and benches; they now run on `scenes`, `@mirinjs/metal`'s own (section 6,
+"Validate an engine change"), and numbers measured on the browser are
+labeled so in section 5b.
 
-Layout follows CSS where shadcn depends on it: grids are native (track lists,
-placement, `justify-*`), tables are rows sharing one grid template (pinned
-widths, the rest `minmax(0, 1fr)`; no measuring), `has-*` variants match what
-descendants render (`has-[>svg]`, `has-data-[slot=x]`, `has-[[aria-checked=true]]`,
-`:disabled`/`:checked`), inline-level boxes keep their content width in block
-flow, and text measures its min-content width as its widest word (mirin's
-GPUI fork). Images round to their clipping ancestor's radius.
+- **Kernel** (`src/kernel/`, `/kernel`): `definePrimitive({ name, options,
+  state, sync, api }).parts({ … })` (two calls, so TypeScript knows the
+  state and api before it types the parts), `createParts` (`Switch.Root`,
+  `Switch.Thumb`), `createHook` (a part's props for a plain view). A part
+  maps state to Metal props and `data-*` attributes; it may call hooks, draw
+  no view (`element: "none"`), wrap its view (a portal), render another
+  component (`as`: an input part renders `TextInput`), and track pressed,
+  hovered and focused (`control`).
+- **Merging** (`kernel/merge.ts`): the app's handler runs first and may
+  `preventDefault()` the behavior's; `focusable`, `focusGroup`,
+  `selectsOnFocus`, `focusTrap`, `occlude` and `onWindowKeyDown` stay the
+  behavior's; refs compose.
+- **Styling** (`src/styling/`): a part's style is the behavior's, then
+  `className` (through a registered resolver, against the part's `data-*`
+  attributes), then `style`; either may be a function of state. Tokens
+  (`useTheme()`): `color`, `radius`, `space`, `font`, `control`, `mode`, one
+  neutral light/dark default. `/tailwind` (`TailwindStyles`) registers the
+  translator (`src/tailwind/lib/`: variants against attributes,
+  breakpoints, grid, the v4 palette) as the resolver; `hover:bg-*` becomes
+  the host-drawn `hoverBackgroundColor`.
+- **Behaviors** (`src/behaviors/`, `/behaviors`): `LayerHost` (one window
+  layer popups portal into, a stack so Escape closes the topmost),
+  `useLayer` (Escape, outside press, `focusTrap` when modal, the keyboard
+  back to the trigger), `usePosition` (flip, then clamp; drawn invisible
+  until measured), `useRoving` (on `focusGroup`; typeahead through window
+  keys; items by key), `usePresence`, `useAnchor`, selection with ⇧ and ❖,
+  fields and forms, step keys and slider arithmetic and the undo stack
+  (from Dashi).
+- **Parts** (`src/parts/`): Button, Toggle, Switch, Checkbox, RadioGroup,
+  Slider, Tabs, Collapsible, Select, Listbox, Combobox, Menu, ContextMenu,
+  Popover, Tooltip, Dialog, Field, Form, Input, Textarea, Toast.
+- **Icons** (`/icons`, `/icons/create`): lucide under its lucide-react names,
+  16 px in the theme's foreground unless told otherwise.
+- **Gallery** (`gallery/main.tsx`): every part, styled both ways side by side.
 
-Differences from the web: no keyboard navigation or Escape handling yet; no
-transforms or animations; one radius per element; `peer-*`, `even:`/`odd:`,
-and descendant selectors are ignored; charts are bar-only.
-`demo/browser.tsx` browses every example natively and `bun test` mounts each
-one headlessly plus behavior tests per component group. `PORTING.md` is the
-porting guide.
+Rules the parts keep, from how Metal differs from a DOM: events reach Bun a
+round trip late, so items are found by key and an event for one that is
+gone does nothing; sizes come after layout, so a popup is placed once
+measured; window keys go only to the last `onWindowKeyDown` view, so only an
+open layer (or a listbox with `typeahead`) takes them; nothing animates yet,
+so `usePresence` unmounts at once and keeps room for exits.
+
+Limits: popups stay inside the window (no popup surfaces); no open or close
+animation; long lists are not virtualized; no right-to-left mirroring; no
+two-dimensional arrows; a `TextInput` can't be made read-only, so a disabled
+or read-only `Input` writes its value back over an edit.
+
+Tests: `cd packages/mirin-metal-ui && bun test` mounts parts on a fake
+transport (`test/harness.ts`: press with modifiers, pointer, hover, type,
+field keys and submit, window keys, layout). On a real host, in check mode
+in a nested compositor (`dashi-comp --backend winit --no-xwayland -c "bun
+bench/parts-check.tsx <host>"`): a menu by keyboard (Space, Down past a
+disabled item, Home, typeahead, Return, Escape, the keyboard back to the
+trigger), a dialog keeping Tab inside, a select stepped while closed and
+opened on its value, a slider's arrow, a press outside a popover.
+`bench/gallery-shot.tsx <host> <dir>` saves pictures of the gallery, light
+and dark, with its layers open, through the compositor's `capture`.
+
+Not yet in the engine: `TextInput` has no `editable` (E7 of the plan), so a
+read-only field refuses an edit by writing its value back (`valueRevision`)
+rather than never taking it.
 
 ## 3. Process model (decision pending)
 
@@ -1268,7 +1384,7 @@ swash (rasterising), in `forks/sumi/crates/sumi-wgpu`.
   `draws_decorations`): a layer or lock surface has no decorations, and
   was taken for a client-decorated window, which is always transparent.
   Default unchanged: without `opaque` a surface is what it was, pixel for
-  pixel. `bench/surface-text.ts` in `@mirinjs/metal-ui` (one of the
+  pixel. `bench/surface-text.ts` in `@mirinjs/metal` (one of the
   gates) reads what the host drew for a window, a layer surface and an
   opaque one. A host that takes it says `"opaqueSurface":true` in its
   `protocol` line and names `MIRIN_METAL_OPAQUE_SURFACE`; one from before
@@ -1339,8 +1455,7 @@ adds glass ("Glass (Dashi)" below).
   (`window.start_window_move()`), a double click zooms
   (`window.zoom_window()`). A descendant with `onPress`, `onPointer`, or a
   `TextInput` keeps its clicks: those handlers run first and mark the press
-  taken, and the region ignores a taken press. In metal-ui write
-  `<header data-drag-region>`.
+  taken, and the region ignores a taken press.
 - **Fallback.** On a compositor without the protocol (KDE, GNOME) the window
   keeps the standard server-side title bar, `titleBar` reports `"standard"`,
   and `controls` is `null`. The same holds if Dashi does not honor the style
@@ -1593,7 +1708,7 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
     the adapter took Y ms, S signals)` after each update: nodes made again
     from their elements, nodes handed over, the time on the window's
     thread, the kept nodes the layout said moved, and the AT-SPI signals
-    the update queued for the bus (`bench/stress.tsx` and metal-ui's
+    the update queued for the bus (`bench/stress.tsx` and
     `bench/native.tsx` read it).
 - **What it says.** A view with `access` (`accessibilityRole`,
   `accessibilityLabel`, `accessibilityState`, `accessibilityLiveRegion` in
@@ -1610,6 +1725,63 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   collapsed (AT-SPI `EXPANDABLE`, `EXPANDED`, `COLLAPSED`), and when it can
   be pressed it takes `expand` or `collapse`, which press it; a `dialog` is
   modal. Node ids are hashes of the elements' ids, stable across trees.
+- **Roles, states and values** (`access/roles.rs`). Besides the roles above,
+  `radio`, `radiogroup`, `slider`, `progressbar`, `tabpanel`, `separator`
+  (AccessKit's splitter, AT-SPI `SEPARATOR`), `tooltip`, `toolbar`,
+  `menubar`, `menuitemcheckbox`, `menuitemradio`, `spinbutton`, `tree` and
+  `treeitem`; a radio's, a slider's, a progress bar's, a tooltip's and a
+  checkable menu item's label stands for its content, as a button's does.
+  `access` takes `checked` and `pressed` as `true`, `false` or `"mixed"`
+  (AccessKit's toggled: a button with `pressed` is a toggle button, AT-SPI
+  `TOGGLE_BUTTON` and `PRESSED`; mixed is `INDETERMINATE`), `invalid`
+  (`INVALID_ENTRY`, through mirin's fork of the AT-SPI layer), `required`,
+  `readonly`, `multiselectable`, `orientation` (`horizontal` or
+  `vertical`), and `value`: `{"min","max","now","text"}`, React Native's
+  `accessibilityValue`, the AT-SPI `Value` interface (`CurrentValue`,
+  `MinimumValue`, `MaximumValue`) with `text` as the words read; a number
+  that is not finite is left out. A view with `onAccessAction` takes the
+  `increment` and `decrement` actions (named so by mirin's fork of the
+  AT-SPI layer, `forks/accesskit_atspi_common/MIRIN.md`), and AT-SPI's
+  `SetCurrentValue` is one step toward the value asked; each reaches the
+  driver as `{"type":"accessaction","nodeId","value"}`, and the driver moves
+  the value (it owns it). Parsed strictly: an unknown field, a `checked` of
+  any other word, an `orientation` of any other is refused.
+- **Relations** (`access/relations.rs`). `labelledBy`, `describedBy` and
+  `controls` name other nodes by their `nativeId` (a view's, a text's or a
+  field's; React Native's `nativeID`). A view with a `nativeId` and nothing
+  else to say is a node a screen reader never sees by itself (a generic
+  container, as a frame's), so it can be named. They are resolved against
+  the tree as published, as each update ends: a name no node has is left
+  out (AccessKit's consumer unwraps every relation it follows, so one that
+  led nowhere would bring the adapter down), and when a node named comes,
+  goes or says other words, the nodes that name it go in the same update.
+  `labelledBy` is AccessKit's `labelled_by`, and the named nodes' words
+  (a label, a text's words, else the texts under it) are the node's label
+  when it has none; `describedBy`'s words are its description (AT-SPI
+  `Description`; AccessKit's `described_by` reaches no Linux screen reader);
+  `controls` is AT-SPI's `CONTROLLER_FOR`. A node named by others is not
+  reported nameless (`MIRIN_METAL_ACCESS_CHECK`).
+- A host that takes all of these says `"accessRoles":true` in its
+  `protocol` line (names `MIRIN_METAL_ACCESS_ROLES`); one from before
+  refuses a tree with any of them (an unknown role was always taken: a
+  node with no role of its own). `@mirinjs/metal`: the new
+  `accessibilityRole`s, `accessibilityState`'s `checked: "mixed"`,
+  `pressed`, `invalid`, `required`, `readonly`, `multiselectable` and
+  `orientation`, `accessibilityValue`, `accessibilityLabelledBy`,
+  `accessibilityDescribedBy` and `accessibilityControls` (a name or a
+  list), `nativeID` on a view, a text and a field, and
+  `onAccessibilityAction({ action })` on a view (said to the host only when
+  it said `accessRoles`). Checked against AccessKit's own tree in
+  `access/tests/roles.rs`, through the AT-SPI layer's actions and states in
+  its fork's tests, and over the bus by an AT-SPI client (Atspi, as Orca
+  reads it): `bench/a11y/roles.tsx` in `@mirinjs/metal`, under
+  `bench/a11y/run.sh on` (a private session and accessibility bus) in a
+  nested compositor, reads each role, name, description, state, value and
+  range, action and `CONTROLLER_FOR`, then calls `increment`,
+  `SetCurrentValue` and a disclosure's `expand` and checks the app heard
+  each. Until 2026-12-03 the host passed on only a press, a focus and a
+  field's edits from AccessKit (`access/linux.rs`), so a disclosure's
+  `expand` and `collapse` reached AT-SPI and did nothing; they press it now.
 - **A field's text.** Every field publishes its text as AccessKit text runs
   (`access/text.rs`), so AT-SPI gives it `Text` and `EditableText`: an agent,
   Orca or dictation reads its words (`GetText`), the caret
@@ -1659,8 +1831,8 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
 - **Not yet.** Where each character of a field is (character positions:
   a magnifier following the caret, `GetCharacterExtents`), text attributes,
   a label's text as runs, a tree for macOS and Windows (AccessKit has
-  adapters for both), tables and sliders' values, and scrolling a node into
-  view on request.
+  adapters for both), tables, a value's step (`numeric_value_step`), and
+  scrolling a node into view on request.
 
 ### macOS
 
@@ -1698,12 +1870,21 @@ Renders through DirectX. Not yet verified.
 
 ## 5b. Performance
 
-`bun bench/native.tsx` in `packages/mirin-metal-ui` opens the example browser
+`bun bench/native.tsx` in `packages/mirin-metal` opens `scenes`
+(`bench/scenes/`, a dozen dense screens built from `@mirinjs/metal` alone)
 in an off-screen virtual compositor (`startHeadlessDisplay()`, which runs
-`kwin_wayland --virtual`; `--visible` uses the desktop), clicks between
-examples and scrolls the example list through the simulation channel, and
-splits each click into driver, transport, and frame stages from the host's
-`MIRIN_METAL_TRACE=1` log. For CPU profiles, build the host with
+`kwin_wayland --virtual`; `--visible` uses the desktop, or a nested
+`dashi-comp`), clicks between two screens and scrolls the sidebar's list
+through the simulation channel, and splits each click into driver,
+transport, and frame stages from the host's `MIRIN_METAL_TRACE=1` log.
+
+**Where the numbers below come from.** Until 2026-12 these benches lived in
+`packages/mirin-metal-ui` and drove its example browser: the shadcn/ui port's
+every example behind a filtering sidebar (~900 nodes on screen, the
+866-node tree below). The port was removed (section 2b). Every number in
+this section labeled "example browser" was measured on that shadcn example
+browser and stays as history; the same benches now run on `scenes`, whose
+numbers are not comparable to them. For CPU profiles, build the host with
 `--features profiling` and set `MIRIN_METAL_PROFILE=<path>` (folded stacks;
 `MIRIN_METAL_PROFILE_SECS` long, after `MIRIN_METAL_PROFILE_AFTER` seconds,
 to leave the first frames out; `bench/stress.tsx --only=scroll` runs one
@@ -1730,8 +1911,10 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
 - The host woke on a 16 ms poll; it now wakes when a message arrives. Lines
   are parsed once and the tree is shared per frame instead of deep-copied.
 - React ran its development build because Bun leaves `NODE_ENV` unset
-  (2–3× slower renders); `packages/mirin-metal-ui/bunfig.toml` defines
-  production. Apps should do the same until the Metal runner sets it.
+  (2–3× slower renders); `packages/mirin-metal-ui/bunfig.toml` defined
+  production then. Apps should do the same until the Metal runner sets it.
+  (`mirin-metal run` sets it now, section 6, and the benches run React's
+  production build through `bench/lib/production.ts`.)
 - Debug builds optimize dependencies (`[profile.dev.package."*"]`); unoptimized
   GPUI/taffy made the debug host several times slower.
 
@@ -1833,7 +2016,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   a fully reused frame); and mirin-metal gives a GPUI element id only to
   views that interact (5 of every 6 nodes in the bench needed no state).
   Layout equivalence: `bun bench/layout-check.tsx <grid|browser> <host-a>
-  <host-b>` in `packages/mirin-metal-ui` compares every id'd node's bounds
+  <host-b>` (then in `packages/mirin-metal-ui`; now in `packages/mirin-metal`,
+  with `scenes` in place of `browser`) compares every id'd node's bounds
   after each of a series of interactions (selections that grow a row and
   move every row below it, hovers, typing; example swaps, a list scroll, a
   theme switch, a search): identical to the baseline host on both apps. The
@@ -1917,7 +2101,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   comes into view (built once: ~150 nodes, 26 subtrees) and little else.
 
   Checks: `bun bench/layout-check.tsx scroll <host-a> <host-b>` (in
-  `packages/mirin-metal-ui`) drives the grid in a scroll view through
+  `packages/mirin-metal`) drives the grid in a scroll view through
   scrolls (whole and half pixels, to the end and back), a banner growing
   above it, and presses and pointer moves by window coordinates, and
   compares every id'd node's bounds and the node each press and hover
@@ -2091,7 +2275,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   process is the larger half of what an app costs, so it has benches of its
   own, on a stand-in host (a transport that announces the patch protocol and
   counts lines: no process, no compositor, so nothing is timed by a frame
-  callback): `packages/mirin-metal-ui/bench/driver.tsx` (`startup`: fresh
+  callback): `packages/mirin-metal-ui/bench/driver.tsx` (now
+  `packages/mirin-metal/bench/app-driver.tsx`, on `scenes`; `startup`: fresh
   processes, wall and CPU to each part of the start; `interact`: per switch
   of example, character typed, theme toggle and window resize on the example
   browser, with `--profile` the main thread's samples by part, taken with
@@ -2303,7 +2488,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
     `InheritedContext` provider; a run of text was `TextRun`, `Text` and
     the host text. A box now makes the host view and text itself and hands
     a child box both values as props on its element; only a child that is
-    not a box reads them from context (section 2b). The example browser's
+    not a box reads them from context (the port's design, removed since:
+    section 2b). The example browser's
     pages: 3,790 → 1,768 fibers (button page, 1,171 host nodes), 3,918 →
     1,859 (card), 4,317 → 2,182 (table). A box also no longer adds or
     drops a provider above its view when what it hands down starts or
@@ -3072,10 +3258,12 @@ thread remain, idle.
 ### Footprint: what one small app costs
 
 A desktop runs a host and a driver per app (section 0b), so the floor
-multiplies. `bun bench/footprint.tsx [host] [--app=counter|browser] [--runs=3]
+multiplies. `bun bench/footprint.tsx [host] [--app=counter|scenes] [--runs=3]
 [--env=K=V] [--unset=K] [--json] --visible` in `packages/mirin-metal` starts an
-app as it really runs (a driver process, `demo/counter.tsx` or metal-ui's
-`demo/browser.tsx` from its own package directory, that spawns the host) and
+app as it really runs (a driver process, `demo/counter.tsx` or
+`bench/scenes/index.tsx`, that spawns the host; the example browser's numbers
+below were taken with `--app=browser`, metal-ui's shadcn example browser,
+before it was removed) and
 reports, per run and as medians: driver spawn to the host's `first content
 frame painted` and the host's own share, the CPU each process used by then
 (the host's with the children it waited for), and after a quiet spell the
@@ -3188,10 +3376,11 @@ bench's frame, apply and parse unchanged within noise over four rounds
 Dashi, the Linux desktop of section 0b, is Metal's first and main consumer. Its
 shell surfaces (menu bar, dock, launcher, notifications, lock screen) and its
 apps (Activity Monitor, Software, Calculator, Notes, Calendar, a terminal, and
-more) are React on `@mirinjs/metal` and `@mirinjs/metal-ui`, each window drawn by
-a `mirin-metal-host` process its driver spawns (`spawnNativeHost`). Dashi
-depends on the packages by path (`"@mirinjs/metal": "file:../mirin/..."`, see
-section 6 on sharing one React) and builds the host from this crate. Most of
+more) are React on `@mirinjs/metal`, each window drawn by a
+`mirin-metal-host` process its driver spawns (`spawnNativeHost`). Dashi
+imports only `@mirinjs/metal`, not `@mirinjs/metal-ui`. It depends on the
+package by path (`"@mirinjs/metal": "file:../mirin/..."`, see section 6 on
+sharing one React) and builds the host from this crate. Most of
 the engine's changes against Zed (`forks/sumi/MIRIN.md`) came from Dashi's needs:
 layer-shell and session-lock surfaces, the unified title bar on Dashi's
 compositor, idle windows that stop drawing, text input only while a field
@@ -3250,11 +3439,10 @@ rustup or a packager's cargo download another. A vendored crate's own
 toolchain file is never read, since cargo is not started in its directory.
 
 The TypeScript packages are checked with the rest of the repository
-(`bun run fmt-lint`, `bun run typecheck`, `bun run test`). The root `test`
-script runs `@mirinjs/metal-ui`'s tests from their package directory, because
-Bun applies that package's `tsconfig.json` (`jsxImportSource`) and
-`bunfig.toml` only for the directory it runs in; run them by hand with
-`cd packages/mirin-metal-ui && bun test`.
+(`bun run fmt-lint`, `bun run typecheck`, `bun run test`, which runs
+`@mirinjs/metal`'s and `@mirinjs/metal-ui`'s tests with the others); run one
+package's by hand with `cd packages/mirin-metal && bun test` (or
+`packages/mirin-metal-ui`).
 
 Run a demo:
 
@@ -3266,8 +3454,9 @@ cd ../../packages/mirin-metal && bun demo/counter.tsx
 Start an app's driver as a resident app wants it. The driver is the app's
 own Bun process, and three things about it are decided before its first line
 runs, so only what starts it can set them: `NODE_ENV=production` (Bun leaves
-it unset, and React then runs its development build: the example browser's
-first render takes twice the time and CPU, and 10 MB more),
+it unset, and React then runs its development build: the first render of
+metal-ui's shadcn example browser, since removed, took twice the time and
+CPU, and 10 MB more),
 `BUN_JSC_numberOfGCMarkers=1` (JavaScriptCore marks on one thread, not
 eight) and `BUN_GC_TIMER_DISABLE=1` (for half a minute after an app last did
 something Bun collects once a second, each time waking the collector's
@@ -3288,8 +3477,7 @@ and a launcher that spawns apps itself (Dashi's shell) passes
 environment with those three set, and whatever it already says kept.
 `mirin-metal run` replaces its own process with the app's (`execve`), so no
 launcher stays behind; a `bunfig.toml` `define` of `process.env.NODE_ENV`
-in the app's directory (as `packages/mirin-metal-ui` has) is a fourth way
-for that one variable.
+in the app's directory is a fourth way for that one variable.
 
 `mirin-metal run` (not `--dev`, and with no bun flags before the entry)
 also starts the app from a bundle of itself (`lib/bundle-cache.ts`): one
@@ -3307,8 +3495,9 @@ is the bundle's. Each module keeps its own `import.meta.url`, `dir`,
 `__filename` (written in as the transpiler would define them, and checked
 against it); an app that resolves a path at run time (an `import()` of a
 path it makes, `require.resolve`, `import.meta.resolve`, a `Worker`) would
-resolve it from the cache, so it is not bundled (the example browser,
-which imports its examples by name), and that verdict is kept as well.
+resolve it from the cache, so it is not bundled (as metal-ui's example
+browser was not, which imported its examples by name), and that verdict is
+kept as well.
 `Bun.main` (and `process.argv[1]`) name the bundle; the arguments after it
 are the app's, as before. `MIRIN_METAL_BUNDLE=0` always starts from the
 sources. What it buys is in
@@ -3417,17 +3606,17 @@ echo '{"type":"view","props":{"fill":true,"center":true,"background":"#3b82f6"},
 
 ### Validate an engine change
 
-`bench/gates.ts` in `packages/mirin-metal-ui` runs the checks a change to
+`bench/gates.ts` in `packages/mirin-metal` runs the checks a change to
 the engine (the GPUI fork, retained subtrees, layout, text) has to pass, in
 one command:
 
 ```sh
-cd packages/mirin-metal-ui
+cd packages/mirin-metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
 
 - layouts, `<host>` against the reference: `layout-check.tsx` on `grid`,
-  `browser`, `scroll` and `scroll-fractional`;
+  `scenes`, `scroll` and `scroll-fractional`;
 - retained against `MIRIN_METAL_RETAIN=0` with `--scene`, at
   `MIRIN_METAL_SCALE` 1, 1.25 and 1.5: those four and `across`;
 - a host kept warm opens its window again after a hide, twenty times
@@ -3442,17 +3631,56 @@ bun bench/gates.ts <host> --reference=<host before the change>
   in one write; after each the host has to open a window and draw it, and
   to have logged no error from its GPU layer;
 - a scroll view and a long list tell their offset and take one
-  (`@mirinjs/metal`'s `bench/scroll-check.tsx`): the wheel, `scrollTo`,
-  `scrollIntoView`, and rows whose props change between and with the
-  scrolls, each against where the host painted the rows.
+  (`bench/scroll-check.tsx`): the wheel, `scrollTo`, `scrollIntoView`, and
+  rows whose props change between and with the scrolls, each against where
+  the host painted the rows;
+- the keyboard and the pointer's looks (`bench/focus-check.tsx`): `focus()`
+  and `blur()` and the `onFocusChange` they make heard, Home and End in a
+  group, Escape in a field and on a focused view, a screen reader's step,
+  and a card's hovered and pressed looks and its text's hover color, each
+  step's frame by its digest, drawn by a host that keeps subtrees as by one
+  that draws them whole;
+- a window and an opaque layer surface draw their text by subpixels when
+  asked, any other surface in grays (`surface-text.ts`).
 
-22 checks, four at a time (`--jobs`), each in a nested compositor of its
+`scenes` (`bench/scenes/`) is the gates' own corpus, built from
+`@mirinjs/metal` alone: a dozen dense screens (300 to 900 nodes each)
+browsed from a sidebar of 84 entries that filters as you type. Between them
+they have wrapped, cut (`numberOfLines`) and mixed-size text; nested flex
+rows and columns that grow and shrink, with and without `minWidth: 0` (a
+text in a shrinking row stops at its widest word); CSS grid with fixed,
+`fr`, `minmax`, `min-content`, `max-content` and `auto` tracks and spans;
+absolute boxes; a menu, a dialog over a scrim, toasts and a tooltip through
+a portal with `occlude`; nested scroll views, across and down, and long
+lists; borders per side, radii, shadow presets and spelled shadows;
+images (PNG, WebP, an SVG file, cover and contain) and SVG markup; hover
+backgrounds; a theme toggle; and a breakpoint at 1000 px where the shell
+and every screen take another layout. `layout-check.tsx` shows each screen,
+drives it (scrolls, typing, the overlays), scrolls the sidebar under a
+resting pointer, toggles the theme, then narrows the window to 900 px,
+shows seven screens there, types in the search, shows one it found, and
+widens it again. It
+replaced metal-ui's shadcn example browser (removed 2026-12; section 2b).
+Before that went, both were run against a host with sumi's text min-content
+rule reverted (`forks/sumi/crates/sumi/src/elements/text.rs`: min-content
+the whole line, not the widest word). `browser` and `scenes` each failed
+against it where `grid`, `scroll` and `scroll-fractional` passed (20 nodes
+differed on one of the browser's 13 snapshots; 1,476, over 23 of the 44
+snapshots of `scenes`: the first screen, cards, gallery, dashboard,
+kanban, the overlays page and two of the narrow screens). A host decodes an image file off the frame and says nothing when
+done, so `scenes` shows every file once at its own size, in a view that
+hears its layout, and `layout-check.tsx` settles again until each has been
+laid out at its size. After that a host draws those files from what it
+decoded, in the frame that shows them.
+
+24 checks, four at a time (`--jobs`), each in a nested compositor of its
 own (`dashi-comp --backend winit --no-xwayland` on a private
 `DASHI_COMP_SOCKET`; the headless compositors cannot present on every
 machine). It prints a line a check and a summary, shows what a failed check
 said, and exits non-zero on any difference; `--only=<text>` runs the checks
 whose name has the text, `--logs=<dir>` keeps their output. Without
-`--reference` it runs the 15 scene checks, the window's two and the scroll check.
+`--reference` it runs the 15 scene checks, the window's two, the scroll and
+focus checks and the surface's text.
 
 The checks wait for nothing but the host: `layout-check.tsx` gives its
 hosts `MIRIN_METAL_CHECK=1` and after each step sends `settle`, lets React

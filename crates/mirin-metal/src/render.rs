@@ -33,6 +33,10 @@ pub(crate) fn hitbox_behavior(props: &ViewProps) -> HitboxBehavior {
     }
 }
 
+mod looks;
+
+pub use looks::STATE_LOOKS_MARKER;
+
 /// Render one node (and its subtree) into a GPUI element.
 pub(crate) fn render_node(
     node: &NodeSpec,
@@ -46,7 +50,11 @@ pub(crate) fn render_node(
             Some(element) => element,
             None => render_view(props, children, view, window, cx),
         },
-        NodeSpec::Text { props, children } => render_text(props, children),
+        NodeSpec::Text { props, children } => looks::text_hover(
+            render_text(props, children),
+            props,
+            view.text_group.as_ref(),
+        ),
         NodeSpec::Input { props } => render_input(props, view, window, cx),
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
@@ -267,12 +275,25 @@ fn render_view_content(
         element = element.child(pane);
         markers += 1;
     }
+    // The nearest view with an id is its texts' group (`looks.rs`).
+    let hover_group = props
+        .id
+        .as_deref()
+        .and_then(|id| looks::hovers_texts(children).then(|| SharedString::from(id.to_owned())));
+    if let Some(group) = &hover_group {
+        element = element.group(group.clone());
+    }
+    let texts_around = match props.id {
+        Some(_) => std::mem::replace(&mut view.text_group, hover_group),
+        None => view.text_group.clone(),
+    };
     let mut element = element.children(children.iter().map(|child| {
         view.keeps_length = scrolls_along;
         let element = render_node(child, view, window, cx);
         view.keeps_length = false;
         element
     }));
+    view.text_group = texts_around;
     view.group = around;
     if child_ids.iter().any(Option::is_some) {
         let layout = view.layout.clone();
@@ -304,7 +325,7 @@ fn render_view_content(
     let Some(id) = props.id.as_deref().filter(|_| interactive) else {
         if interactive {
             eprintln!(
-                "[mirin-metal] onPress/dragRegion/scroll/hoverBackground require an id; ignoring"
+                "[mirin-metal] onPress/dragRegion/scroll/hover and pressed looks require an id; ignoring"
             );
         }
         return element.into_any_element();
@@ -340,9 +361,7 @@ fn render_view_content(
             reporter,
         ));
     }
-    if let Some(color) = props.hover_background.as_deref().and_then(parse_color) {
-        element = element.hover(move |style| style.bg(rgba(color)));
-    }
+    element = looks::apply(element, props);
     if props.on_hover {
         let events = view.events.clone();
         let hover_id = node_id.clone();
@@ -507,7 +526,7 @@ fn interactive(props: &ViewProps) -> bool {
         || props.on_window_key
         || props.scroll
         || props.scroll_x
-        || props.hover_background.is_some()
+        || looks::has_looks(props)
 }
 
 /// Whether a view draws nothing from its own size: no fill, border, shadow
@@ -614,7 +633,7 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
     }
 }
 
-fn render_text(props: &TextProps, children: &[String]) -> AnyElement {
+fn render_text(props: &TextProps, children: &[String]) -> Div {
     let text = SharedString::from(children.concat());
     let mut element = match props.tab_size {
         // Its own tab stops (a text that mirrors a field's: docs/metal.md, "Tab stops").
@@ -658,7 +677,7 @@ fn render_text(props: &TextProps, children: &[String]) -> AnyElement {
     if let Some(height) = props.line_height {
         element = element.line_height(px(height));
     }
-    element.into_any_element()
+    element
 }
 
 // A one-line text (and a centered box) laid out by GPUI itself, on its test platform.
@@ -680,6 +699,10 @@ mod wrap_tests;
 // Tab stops, laid out by GPUI on its test platform.
 #[cfg(test)]
 mod tab_tests;
+
+// Pressed and hovered looks, drawn by GPUI on its test platform.
+#[cfg(test)]
+mod looks_tests;
 
 // Scroll views laid out and driven by GPUI, on its test platform.
 #[cfg(test)]

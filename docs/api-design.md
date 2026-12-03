@@ -127,6 +127,51 @@ export default defineConfig({
 - `cef.*` is ignored on Metal with a warning.
 - Status: accepted, not yet implemented (milestones R2 and R7).
 
+## 1b. Metal UI: `@mirinjs/metal-ui` (accepted 2026-12-03)
+
+`@mirinjs/metal-ui` is behaviors without a look, on UI SDK's model
+(vercel-labs/ui, Apache-2.0: its design, none of its code, which needs a DOM).
+It replaced the shadcn/ui port. A primitive is options, state, an api, and
+named parts; each part maps state to Metal view props (focus, handlers,
+accessibility) and to `data-*` attributes. Nothing in it paints: apps, kits
+(Dashi's) and agents build looks on it.
+
+```tsx
+import { LayerHost, Menu, ThemeProvider, useTheme } from "@mirinjs/metal-ui";
+import { TailwindStyles } from "@mirinjs/metal-ui/tailwind";
+
+<Menu.Root>
+  <Menu.Trigger style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}><Text>File</Text></Menu.Trigger>
+  <Menu.Content className="p-1 rounded-md bg-popover">
+    <Menu.Item value="open" onSelect={open} className="h-7 px-2 data-[highlighted]:bg-accent"><Text>Open…</Text></Menu.Item>
+  </Menu.Content>
+</Menu.Root>
+```
+
+- **Every part** takes `style` and `className`, each a value or a function of
+  the part's state (`checked`, `open`, `pressed`, `hovered`, `focusVisible`,
+  …); `children` as a node or a function of state; `render` to replace its view
+  and keep the behavior; and any Metal view prop. Order: the behavior's style,
+  then `className`, then `style`. App handlers run before the behavior's and may
+  `preventDefault()` it; the props a behavior needs (`focusable`, `focusGroup`,
+  `focusTrap`, `occlude`, `onWindowKeyDown`) are its own.
+- **Change callbacks** are `on<Value>Change(value, { reason, event? })`,
+  controlled when the app passes the value.
+- **State names** match UI SDK's and Radix's: `data-state`, `data-disabled`,
+  `data-highlighted`, `data-selected`, `data-pressed`, `data-focused`,
+  `data-invalid`, `data-side`, `data-align`, `data-orientation`, `data-slot`.
+- **Tokens**: one schema (`color`, `radius`, `space`, `font`, `control`,
+  `mode`), read by `useTheme()` and by the Tailwind translator; one neutral
+  default pair, no presets.
+- **Tailwind is opt in**: `<TailwindStyles>` registers the translator as the
+  parts' class resolver; without it `className` warns once in development.
+- **Composing**: `@mirinjs/metal-ui/behaviors` (hooks that return props for a
+  plain `View`) and `@mirinjs/metal-ui/kernel` (`definePrimitive(...).parts(...)`,
+  `createParts`, `createHook`).
+- Parts in 0.2: Button, Toggle, Switch, Checkbox, RadioGroup, Slider, Tabs,
+  Collapsible, Select, Listbox, Combobox, Menu, ContextMenu, Popover, Tooltip,
+  Dialog, Field, Form, Input, Textarea, Toast.
+
 ## 2. Imperative escape hatches
 
 Everything declared is reachable as a live, typed handle at runtime:
@@ -309,6 +354,12 @@ the localhost RPC data plane, and a Windows WebView2 backend option.
 | `mirinjs/devtools/session` | any process (no FFI) | the `.mirin/dev/` session protocol: paths, readers, writers, record types |
 | `mirinjs/check` | dev machine (CLI process) | `defineCheck` + the `CheckDriver` contract a `mirin check --scenario` file is written against |
 | `@mirinjs/cli` (`mirin`) | dev machine | `init`, `dev`, `check`, `doctor`, `build`, `release` |
+| `@mirinjs/metal` | Metal driver (Bun) | the React renderer: `View`, `Text`, `TextInput`, `render`, `spawnNativeHost` |
+| `@mirinjs/metal-ui` | Metal driver (Bun) | unstyled parts, `LayerHost`, `ThemeProvider`, `useTheme` (§1b) |
+| `@mirinjs/metal-ui/behaviors` | Metal driver (Bun) | behavior hooks for plain views |
+| `@mirinjs/metal-ui/kernel` | Metal driver (Bun) | `definePrimitive`, `createParts`, `createHook` |
+| `@mirinjs/metal-ui/tailwind` | Metal driver (Bun) | `TailwindStyles`, `tw()` |
+| `@mirinjs/metal-ui/icons` | Metal driver (Bun) | lucide icons |
 
 `mirinjs/check` is types plus one identity function: the scenario runs inside the
 CLI, which owns the inspector connection, but the contract ships with the runtime so
@@ -320,6 +371,8 @@ an app can write a scenario without importing CLI internals. Same split as
 Resolved 2026-06-09 with owner: split manifest+main (over single `defineApp` file); `query`/`mutation`/`event` naming (over flattened `fn`); `app://` scheme; global router + ctx (over per-window routers).
 
 Resolved 2026-11-01 with owner: nested routers, named on the wire by dotted paths (§3, Netko-Labs/mirin#21).
+
+Resolved 2026-12-03 with owner: `@mirinjs/metal-ui` becomes unstyled behaviors on UI SDK's model, with no shadcn port kept (§1b); parts take style objects and Tailwind classes; icons stay in the package; parts ship no default look; the undo stack lives in `/behaviors`.
 
 Still open (low stakes, decide when implementing):
 1. `ctx` shape details (abort signal? headers-like metadata?).

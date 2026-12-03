@@ -20,10 +20,12 @@
 
 use std::collections::HashMap;
 
-use accesskit::{Action, ActionData, Live, Node, NodeId, Role, TextPosition, Toggled};
+use accesskit::{Action, ActionData, Node, NodeId, Role, TextPosition};
 
+use super::roles::{add_adjust, apply_state, role_of, speaks_for_content};
+use crate::events::AccessAction;
 use crate::layout::LayoutMap;
-use crate::tree::{AccessProps, InputProps, ViewProps};
+use crate::tree::{InputProps, ViewProps};
 
 /// The window itself.
 pub(crate) const ROOT: NodeId = NodeId(0);
@@ -48,7 +50,7 @@ pub(crate) struct Facts<'a> {
 }
 
 /// Where a screen reader's action on a node goes.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct Targets {
     /// Node → the element id a click goes to (pressable views and fields).
     press: HashMap<NodeId, String>,
@@ -56,6 +58,9 @@ pub(crate) struct Targets {
     focus: HashMap<NodeId, String>,
     /// Node → the field whose text an action sets.
     edit: HashMap<NodeId, String>,
+    /// Node → the view a screen reader raises or lowers (`onAccessAction`),
+    /// and its value now, which `SetCurrentValue` is compared with.
+    adjust: HashMap<NodeId, (String, Option<f64>)>,
     /// A field's node → its text runs and the char each starts at
     /// (`text.rs`): where a selection asked for in runs is in the field.
     runs: HashMap<NodeId, Vec<(NodeId, usize)>>,
@@ -74,6 +79,8 @@ pub(crate) enum Request<'a> {
     InsertText(&'a str, String),
     /// Select the field's chars from the first to the second (the caret).
     Select(&'a str, usize, usize),
+    /// Raise or lower the view's value one step (`onAccessAction`).
+    Adjust(&'a str, AccessAction),
 }
 
 impl Targets {
@@ -99,6 +106,29 @@ impl Targets {
                 self.press.get(&node).map(|id| Request::Click(id))
             }
             Action::Focus => self.focus.get(&node).map(|id| Request::Focus(id)),
+            Action::Increment | Action::Decrement => {
+                let (id, _) = self.adjust.get(&node)?;
+                let step = if action == Action::Increment {
+                    AccessAction::Increment
+                } else {
+                    AccessAction::Decrement
+                };
+                Some(Request::Adjust(id, step))
+            }
+            // AT-SPI's `SetCurrentValue`: one step toward the value asked.
+            Action::SetValue if matches!(data, Some(ActionData::NumericValue(_))) => {
+                let Some(ActionData::NumericValue(asked)) = data else {
+                    return None;
+                };
+                let (id, now) = self.adjust.get(&node)?;
+                // A view that says no value has nothing to step from.
+                let step = match asked.partial_cmp(&(*now)?)? {
+                    std::cmp::Ordering::Greater => AccessAction::Increment,
+                    std::cmp::Ordering::Less => AccessAction::Decrement,
+                    std::cmp::Ordering::Equal => return None,
+                };
+                Some(Request::Adjust(id, step))
+            }
             Action::SetValue => Some(Request::SetText(self.edit.get(&node)?, text()?)),
             Action::ReplaceSelectedText => {
                 Some(Request::InsertText(self.edit.get(&node)?, text()?))
@@ -146,6 +176,15 @@ impl Targets {
                 }
             }
         }
+        match element.filter(|_| node.supports_action(Action::Increment)) {
+            Some(element) => {
+                self.adjust
+                    .insert(id, (element.to_owned(), node.numeric_value()));
+            }
+            None => {
+                self.adjust.remove(&id);
+            }
+        }
     }
 
     /// `node` left the tree.
@@ -153,6 +192,7 @@ impl Targets {
         self.press.remove(&node);
         self.focus.remove(&node);
         self.edit.remove(&node);
+        self.adjust.remove(&node);
         self.runs.remove(&node);
     }
 }
@@ -165,77 +205,6 @@ pub(crate) fn node_id(key: &str) -> NodeId {
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     NodeId(hash.max(1))
-}
-
-/// A role's name, as the driver says it (React Native's and ARIA's words).
-pub(crate) fn role_of(name: &str) -> Option<Role> {
-    Some(match name {
-        "button" => Role::Button,
-        "link" => Role::Link,
-        "combobox" => Role::ComboBox,
-        "listbox" => Role::ListBox,
-        "option" => Role::ListBoxOption,
-        "list" => Role::List,
-        "listitem" => Role::ListItem,
-        "group" => Role::Group,
-        "status" => Role::Status,
-        "alert" => Role::Alert,
-        "heading" | "header" => Role::Heading,
-        "switch" => Role::Switch,
-        "checkbox" => Role::CheckBox,
-        "image" => Role::Image,
-        "text" => Role::Label,
-        "menu" => Role::Menu,
-        "menuitem" => Role::MenuItem,
-        "tab" => Role::Tab,
-        "tablist" => Role::TabList,
-        "dialog" => Role::Dialog,
-        "search" | "searchbox" => Role::SearchInput,
-        _ => return None,
-    })
-}
-
-/// Roles whose label stands for everything inside them: their text isn't read twice.
-fn speaks_for_content(role: Role) -> bool {
-    matches!(
-        role,
-        Role::Button
-            | Role::Link
-            | Role::ListBoxOption
-            | Role::ListItem
-            | Role::Status
-            | Role::Alert
-            | Role::Heading
-            | Role::Switch
-            | Role::CheckBox
-            | Role::Image
-            | Role::Label
-            | Role::MenuItem
-            | Role::Tab
-    )
-}
-
-fn apply_state(node: &mut Node, access: &AccessProps) {
-    if let Some(label) = access.label.as_deref().filter(|label| !label.is_empty()) {
-        node.set_label(label);
-    }
-    if let Some(selected) = access.selected {
-        node.set_selected(selected);
-    }
-    if let Some(checked) = access.checked {
-        node.set_toggled(Toggled::from(checked));
-    }
-    if let Some(expanded) = access.expanded {
-        node.set_expanded(expanded);
-    }
-    if access.disabled == Some(true) {
-        node.set_disabled();
-    }
-    match access.live.as_deref() {
-        Some("polite") => node.set_live(Live::Polite),
-        Some("assertive") => node.set_live(Live::Assertive),
-        _ => {}
-    }
 }
 
 /// What a view is, if it is a node at all: the role it says, else a button
@@ -278,6 +247,9 @@ pub(crate) fn view_node(props: &ViewProps, role: Role) -> Node {
     // A focusable view with the keyboard is the focus (`focus/`).
     if props.focusable {
         node.add_action(Action::Focus);
+    }
+    if props.on_access_action {
+        add_adjust(&mut node);
     }
     node
 }
@@ -358,7 +330,7 @@ pub(crate) fn window_node(title: &str, children: Vec<NodeId>) -> Node {
 mod tests {
     use std::sync::Mutex;
 
-    use accesskit::TreeUpdate;
+    use accesskit::{Live, TreeUpdate};
 
     use super::super::published::Published;
     use super::*;

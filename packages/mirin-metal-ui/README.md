@@ -1,72 +1,80 @@
 # @mirinjs/metal-ui (alpha)
 
-[shadcn/ui](https://ui.shadcn.com) for mirin metal. Every component and every
-example from shadcn `main` (`apps/v4/registry/new-york-v4`) is ported with its
-markup, props, variants, and `className` strings unchanged; only imports
-differ. They render as native GPU UI through `@mirinjs/metal`, with no DOM.
+Behaviors without a look for [mirin](https://github.com/Netko-Labs/mirin)
+Metal apps: menus, dialogs, selects, sliders, lists, forms and more as
+unstyled parts. They own focus, keys, layers, placement, selection and
+accessibility; you draw them, with style objects, Tailwind classes, or both.
+The model is [UI SDK](https://ui-sdk.dev)'s (a primitive is options, state,
+an api and parts), written for Metal's view tree.
 
 ```tsx
-// tsconfig.json: "jsx": "react-jsx", "jsxImportSource": "@mirinjs/metal-ui"
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, ThemeProvider } from "@mirinjs/metal-ui";
+import { LayerHost, Menu, ThemeProvider, useTheme } from "@mirinjs/metal-ui";
+import { Text } from "@mirinjs/metal";
 
-<ThemeProvider>
-  <Card className="w-[360px]">
-    <CardHeader><CardTitle>Create project</CardTitle></CardHeader>
-    <CardContent className="flex flex-col gap-3">
-      <Input placeholder="Name" />
-      <Button onClick={deploy}>Deploy</Button>
-    </CardContent>
-  </Card>
-</ThemeProvider>
+function FileMenu() {
+  const t = useTheme();
+  return (
+    <Menu.Root>
+      <Menu.Trigger style={({ pressed }) => ({ padding: 8, opacity: pressed ? 0.8 : 1 })}>
+        <Text>File</Text>
+      </Menu.Trigger>
+      <Menu.Content style={{ padding: 4, borderRadius: t.radius.md, backgroundColor: t.color.popover }}>
+        <Menu.Item value="open" onSelect={openFile}
+          style={({ highlighted }) => ({ padding: 6, backgroundColor: highlighted ? t.color.accent : undefined })}>
+          <Text>Open…</Text>
+        </Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
+  );
+}
+
+<ThemeProvider><LayerHost><FileMenu /></LayerHost></ThemeProvider>
 ```
 
 ## Entry points
 
 | Import | Contents |
 | --- | --- |
-| `@mirinjs/metal-ui` | every component, `cn`/`cva`, `ThemeProvider`, themes, `tw()` |
-| `@mirinjs/metal-ui/icons` | all lucide icons under their `lucide-react` names; an icon reads its data when it first renders |
-| `@mirinjs/metal-ui/icons/create` | `createLucideIcon` alone, for an app run from source that wraps the few icons it draws over their vector data (the icons entry is a module of 6,800 exports: 13 ms and 11 MB of a start; nothing in a bundle) |
-| `@mirinjs/metal-ui/primitives` | Radix-compatible namespaces (`Dialog.Root`, …) |
-| `@mirinjs/metal-ui/charts` | the recharts subset the chart component uses |
-| `@mirinjs/metal-ui/jsx-runtime` | the JSX runtime that renders `<div>`, `<button>`, `<input>`, `<svg>`, … |
+| `@mirinjs/metal-ui` | the parts, `LayerHost`, `ThemeProvider`, `useTheme` |
+| `@mirinjs/metal-ui/behaviors` | behavior hooks for plain views (`useLayer`, `usePosition`, `useRoving`, …) |
+| `@mirinjs/metal-ui/kernel` | `definePrimitive`, `createParts`, `createHook` |
+| `@mirinjs/metal-ui/tailwind` | `TailwindStyles` (parts take `className`), `tw()` |
+| `@mirinjs/metal-ui/icons` | lucide icons under their lucide-react names |
 
-## How it works
+Parts: Button, Toggle, Switch, Checkbox, RadioGroup, Slider, Tabs,
+Collapsible, Select, Listbox, Combobox, Menu, ContextMenu, Popover, Tooltip,
+Dialog, Field, Form, Input, Textarea, Toast. Each file in `src/parts/`
+starts with its use.
 
-- **JSX runtime.** Lowercase tags render through metal-ui's runtime, so
-  upstream files keep writing `<div className="…">`.
-- **Tailwind engine.** Class strings translate to Metal styles at render time,
-  once per class string, theme and variant outcome (`src/tw/cache.ts`).
-  Variants (`data-[state=open]:`, `aria-invalid:`, `group-data-*`, `dark:`,
-  `sm:`/`md:`/`lg:`, `first:`/`last:`) evaluate against the element's own
-  attributes, and CSS custom properties (`--sidebar-width`, `size-(--cell-size)`)
-  resolve through the tree.
-- **Primitives** replace Radix, cmdk, vaul, sonner, embla, input-otp,
-  react-resizable-panels, react-day-picker, and Base UI with the same part
-  names and props. Headless libraries (react-hook-form, TanStack Form and
-  Table, formisch, zod, valibot, date-fns) are real dependencies.
-- **Themes.** All 24 shadcn themes are generated from their oklch tokens.
+## Styling
 
-See [PORTING.md](./PORTING.md) for the method and the list of conventions.
+Every part takes `style` and `className`, each a value or a function of its
+state, and `children` as a node or a function of state. The order is the
+behavior's style, then classes, then `style`. With `<TailwindStyles>`
+mounted, variants read the part's attributes:
+`data-[state=checked]:bg-primary`, `data-[highlighted]:bg-accent`.
 
-## What differs from the web
+```tsx
+<Switch.Root className="h-5 w-9 rounded-full bg-input data-[state=checked]:bg-primary">
+  <Switch.Thumb className="size-4 rounded-full bg-background data-[state=checked]:ml-4" />
+</Switch.Root>
+```
 
-- No keyboard navigation yet; Escape does not close overlays.
-- No transforms or animations: tooltip arrows and accordion chevrons stay
-  still, carousels jump between slides, and drawers have no drag-to-dismiss.
-- One radius per element, so `rounded-l-*` rounds all corners.
-- Unsupported selectors are ignored: `peer-*`, `even:`/`odd:`, descendant
-  forms like `[&_tr:last-child]`. `has-*` works for tags, attributes,
-  `:checked`/`:disabled`, and direct children (`>`).
-- Charts: bar charts only. Toasts don't stack or swipe.
+## Limits
 
-## Run the example browser
+Popups stay inside the window. No open or close animation yet. Long lists
+are not virtualized. No right-to-left mirroring. No two-dimensional arrow
+keys. A disabled or read-only `Input` writes its value back over an edit
+(Metal's `TextInput` can't be made read-only yet). On Metal, Tailwind has no
+`peer-*`, `even:`/`odd:` or descendant selectors, `hover:` sets only the
+background, and there are no transitions, transforms or `ring-*`.
+
+## Run and test
 
 ```sh
-cd crates/mirin-metal && cargo build --bin mirin-metal-host
-cd packages/mirin-metal-ui && bun demo/browser.tsx              # every example
-bun demo/browser.tsx calendar-demo                             # open one example
-bun test                                                        # headless checks
-bun bench/shot.tsx --out /tmp/shots card-demo > /dev/null       # off-screen screenshots
-bun bench/native.tsx                                            # off-screen benchmark
+cd crates/mirin-metal && cargo build --release --bin mirin-metal-host
+cd packages/mirin-metal-ui && bun gallery/main.tsx    # every part, styled both ways
+bun test                                              # behaviors and parts on a fake transport
 ```
+
+See `docs/metal.md` §2b for the design and `docs/api-design.md` §1b for the API.

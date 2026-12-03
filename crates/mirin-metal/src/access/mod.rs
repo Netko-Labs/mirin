@@ -29,6 +29,10 @@ mod linux;
 mod names;
 mod place;
 mod published;
+mod relations;
+mod roles;
+
+pub use roles::ACCESS_ROLES_MARKER;
 #[cfg(not(target_os = "linux"))]
 mod silent;
 #[cfg(test)]
