@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { viewHeadJson } from "../src/lib/view-props.ts";
-import { wireJson, wireNumber } from "../src/lib/wire.ts";
+import { exclusiveZoneLine, wireJson, wireNumber } from "../src/lib/wire.ts";
 import type { ViewProps } from "../src/types.ts";
 
 // The host parses a line strictly and drops one it cannot read, whole: these
@@ -58,4 +58,13 @@ test("half of a surrogate pair goes out as the replacement character", () => {
 test("an ordinary line is written as JSON writes it", () => {
   const node = { type: "text", props: { id: "3", size: 14 }, runs: ["null and void", "a\\udb"] };
   expect(wireJson(node)).toBe(JSON.stringify(node));
+});
+
+test("a panel's exclusive zone goes as a whole number, -1 or more, as the host reads it", () => {
+  expect(exclusiveZoneLine(42)).toBe('{"exclusiveZone":42}');
+  // A bar's height at a text size can come out fractional: the host refuses a fraction.
+  expect(exclusiveZoneLine(32.2)).toBe('{"exclusiveZone":32}');
+  expect(exclusiveZoneLine(-1)).toBe('{"exclusiveZone":-1}');
+  expect(exclusiveZoneLine(-5)).toBe('{"exclusiveZone":-1}');
+  expect(exclusiveZoneLine(Number.NaN)).toBe('{"exclusiveZone":0}');
 });

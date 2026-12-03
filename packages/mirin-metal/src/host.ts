@@ -7,6 +7,7 @@
 
 import { markAnnounces } from "./lib/handshake.ts";
 import { parseToplevelEvent, toplevelCommand } from "./lib/toplevels.ts";
+import { exclusiveZoneLine } from "./lib/wire.ts";
 import type {
   Bounds,
   LayoutNode,
@@ -113,6 +114,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.accessRoles === true ? { accessRoles: true } : {}),
             ...(record.stateLooks === true ? { stateLooks: true } : {}),
             ...(record.tabularFigures === true ? { tabularFigures: true } : {}),
+            ...(record.exclusiveZone === true ? { exclusiveZone: true } : {}),
           }
         : null;
     case "settled":
@@ -606,6 +608,10 @@ export function spawnNativeHost(
         height: Math.max(1, Math.round(height)),
       };
       child.stdin.write(`${JSON.stringify({ minSize })}\n`);
+      void child.stdin.flush();
+    },
+    setExclusiveZone(zone) {
+      child.stdin.write(`${exclusiveZoneLine(zone)}\n`);
       void child.stdin.flush();
     },
     open(window) {
