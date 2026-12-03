@@ -58,7 +58,7 @@ engine change also passes the gates, which compare layouts and drawings
 with a host from before it:
 
 ```sh
-cd packages/mirin-metal-ui
+cd packages/mirin-metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
 

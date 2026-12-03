@@ -1,16 +1,16 @@
 /**
- * shadcn/ui theme tokens (the `--background`, `--primary`, … CSS variables)
- * as `#RRGGBB[AA]` colors the Metal renderer accepts. Every registry theme
- * ships (`themes.generated.ts`); `ThemeProvider` picks one and components
- * read it through `useTheme()`.
+ * What the Tailwind translator (`tw/`) and the icons read of a theme: the
+ * colour tokens a class like `bg-primary` names, the radius `rounded-lg`
+ * scales from, light or dark, and the window width breakpoints answer to.
+ * The shadcn theme presets and their provider were removed with the shadcn
+ * port; one default set of tokens is left (`defaultTokens`, the neutral dark
+ * palette the port defaulted to), and `StyleThemeContext` for an app to give
+ * its own.
  */
 
-import { createContext, use, useContext } from "react";
-import { THEMES } from "./themes.generated.ts";
+import { createContext, useContext } from "react";
 
-export type ThemeName = keyof typeof THEMES;
-
-/** The CSS variables a shadcn theme defines, camelCased (`muted-foreground` → `mutedForeground`). */
+/** The colour tokens a class names (`muted-foreground` → `mutedForeground`), as `#RRGGBB[AA]`. */
 export interface ThemeTokens {
   background: string;
   foreground: string;
@@ -45,98 +45,63 @@ export interface ThemeTokens {
   sidebarRing: string;
 }
 
-export interface Theme {
-  name: ThemeName;
-  mode: "light" | "dark";
-  colors: ThemeTokens;
-  /** `--radius`, in px. */
-  radius: number;
-}
-
-/** Build a theme from a registry name and mode. Missing tokens fall back to neutral. */
-export function createTheme(name: ThemeName = "neutral", mode: "light" | "dark" = "dark"): Theme {
-  const base = THEMES.neutral[mode] as unknown as ThemeTokens;
-  const chosen = THEMES[name][mode] as unknown as Partial<ThemeTokens>;
-  return {
-    name,
-    mode,
-    colors: { ...base, ...chosen },
-    radius: THEMES[name].radius,
-  };
-}
-
-export const darkTheme: Theme = createTheme("neutral", "dark");
-export const lightTheme: Theme = createTheme("neutral", "light");
-export const darkTokens: ThemeTokens = darkTheme.colors;
-export const lightTokens: ThemeTokens = lightTheme.colors;
-export const themeNames = Object.keys(THEMES) as ThemeName[];
-
-export interface ThemeApi extends Theme {
-  /** The chosen setting, `next-themes` style: `"light" | "dark" | "system"`. */
-  theme: "light" | "dark" | "system";
-  /** The mode actually in use (`next-themes`' `resolvedTheme`). */
-  resolvedTheme: "light" | "dark";
-  /** Switch mode (`next-themes`-style `setTheme("light" | "dark" | "system")`). */
-  setTheme: (mode: "light" | "dark" | "system") => void;
-  /** Switch the registry palette (`neutral`, `zinc`, `blue`, …). */
-  setThemeName: (name: ThemeName) => void;
-  /** Window width in px, for responsive variants. */
-  viewportWidth: number;
-}
-
-export const ThemeContext = createContext<ThemeApi>({
-  ...darkTheme,
-  theme: "dark",
-  resolvedTheme: "dark",
-  setTheme: () => {},
-  setThemeName: () => {},
-  viewportWidth: 1280,
-});
-
-export function useTheme(): ThemeApi {
-  return useContext(ThemeContext);
-}
+/** The default tokens: shadcn/ui's neutral palette, dark. */
+export const defaultTokens: ThemeTokens = {
+  background: "#0a0a0a",
+  foreground: "#fafafa",
+  card: "#171717",
+  cardForeground: "#fafafa",
+  popover: "#171717",
+  popoverForeground: "#fafafa",
+  primary: "#e5e5e5",
+  primaryForeground: "#171717",
+  secondary: "#262626",
+  secondaryForeground: "#fafafa",
+  muted: "#262626",
+  mutedForeground: "#a1a1a1",
+  accent: "#262626",
+  accentForeground: "#fafafa",
+  destructive: "#ff6467",
+  border: "#ffffff1a",
+  input: "#ffffff26",
+  ring: "#737373",
+  chart1: "#d4d4d4",
+  chart2: "#737373",
+  chart3: "#525252",
+  chart4: "#404040",
+  chart5: "#262626",
+  sidebar: "#171717",
+  sidebarForeground: "#fafafa",
+  sidebarPrimary: "#1447e6",
+  sidebarPrimaryForeground: "#fafafa",
+  sidebarAccent: "#262626",
+  sidebarAccentForeground: "#fafafa",
+  sidebarBorder: "#ffffff1a",
+  sidebarRing: "#737373",
+};
 
 /**
  * What styling reads of the theme. `viewportWidth` is the widest breakpoint
- * the window has reached (`breakpointFloor`), not its width: it answers every
- * breakpoint variant the same, and the value changes only when one is
- * crossed, so a window being resized re-renders no element until then.
+ * the window has reached (`breakpointFloor` in `tw/`), not its width.
  */
 export interface StyleTheme {
   colors: ThemeTokens;
+  /** `--radius`, in px. */
   radius: number;
   mode: "light" | "dark";
   viewportWidth: number;
 }
 
-/** Provided by `ThemeScope` (provider.tsx) beside `ThemeContext`; null under a bare `ThemeContext`. */
-export const StyleThemeContext = createContext<StyleTheme | null>(null);
+export const defaultStyleTheme: StyleTheme = {
+  colors: defaultTokens,
+  radius: 10,
+  mode: "dark",
+  viewportWidth: 1280,
+};
 
-/** The theme as elements style themselves by it (`Box`, icons, inputs). */
+/** The theme icons style themselves by; `defaultStyleTheme` where none is given. */
+export const StyleThemeContext = createContext<StyleTheme>(defaultStyleTheme);
+
 export function useStyleTheme(): StyleTheme {
-  // `use`, not `useContext`: the whole theme is read (and followed) only where no scope is.
-  return useContext(StyleThemeContext) ?? use(ThemeContext);
-}
-
-/** Blend `color` (`#RRGGBB`) with `alpha` in `0..1` into `#RRGGBBAA`. */
-export function withAlpha(color: string, alpha: number): string {
-  const hex = color.replace("#", "").slice(0, 6);
-  const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
-    .toString(16)
-    .padStart(2, "0");
-  return `#${hex}${a}`;
-}
-
-/** Lighten (`amount > 0`) or darken (`amount < 0`) a `#RRGGBB` color. */
-export function shade(color: string, amount: number): string {
-  const hex = color.replace("#", "").slice(0, 6);
-  const channel = (offset: number) => {
-    const value = Number.parseInt(hex.slice(offset, offset + 2), 16);
-    const next = amount >= 0 ? value + (255 - value) * amount : value * (1 + amount);
-    return Math.round(Math.max(0, Math.min(255, next)))
-      .toString(16)
-      .padStart(2, "0");
-  };
-  return `#${channel(0)}${channel(2)}${channel(4)}`;
+  return useContext(StyleThemeContext);
 }
