@@ -94,7 +94,7 @@ interface PartViewProps {
   props: Record<string, unknown>;
 }
 
-function PartView({ slot, fn, partOptions, instance, props }: PartViewProps): ReactElement | null {
+function PartView({ slot, fn, partOptions, instance, props }: PartViewProps): ReactNode {
   const [own, viewProps] = take(props, partOptions);
   const { style, className, children, render, textStyle, ...rest } = viewProps;
   const result = fn(instance.state, instance.api, own as never);
@@ -132,20 +132,22 @@ function PartView({ slot, fn, partOptions, instance, props }: PartViewProps): Re
     resolver,
     tokens,
   );
-  if (resolved.hidden) return null;
-  const merged = mergeProps(behavior, rest) as ViewProps;
-  merged.style = resolved.style;
-  if (resolved.textStyle) merged.textStyle = resolved.textStyle;
+  if (resolved.hidden || result.element === "hidden") return null;
   const content =
     typeof children === "function"
       ? (children as (s: object) => ReactNode)(state)
       : (children as ReactNode);
-  if (typeof render === "function")
-    return (render as (p: ViewProps, s: object) => ReactElement)(
-      { ...merged, children: content },
-      state,
+  if (result.element === "none") return <>{content}</>;
+  const merged = mergeProps(behavior, rest) as ViewProps;
+  merged.style = resolved.style;
+  if (resolved.textStyle) merged.textStyle = resolved.textStyle;
+  const element =
+    typeof render === "function" ? (
+      (render as (p: ViewProps, s: object) => ReactElement)({ ...merged, children: content }, state)
+    ) : (
+      <View {...merged}>{content}</View>
     );
-  return <View {...merged}>{content}</View>;
+  return result.wrap ? result.wrap(element) : element;
 }
 
 type RootProps<O extends object, S, P extends Record<string, unknown>> = O &

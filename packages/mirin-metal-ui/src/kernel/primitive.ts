@@ -21,7 +21,7 @@
  * before it types the part functions.
  */
 
-import { useMemo, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useMemo, useRef, useState } from "react";
 import type { DataAttrs } from "../styling/resolve.ts";
 import type { ChangeDetails } from "./controllable.ts";
 
@@ -37,9 +37,21 @@ export interface PartResult<PartState extends object = object> {
   state?: PartState;
   /** Track pressed, hovered and focused on this part; `disabled` keeps it from being pressed. */
   control?: { disabled?: boolean };
+  /**
+   * `"none"`: the part draws no view of its own, only its children (a
+   * popover's root). `"hidden"`: it renders nothing (a closed popover's content).
+   */
+  element?: "view" | "none" | "hidden";
+  /** Wrap the part's rendered view: a popup's content goes into the window layer this way. */
+  wrap?: (element: ReactElement) => ReactNode;
 }
 
-/** A part: the primitive's state and api, and the part's own options (an item's `value`), to its props. */
+/**
+ * A part: the primitive's state and api, and the part's own options (an
+ * item's `value`), to its props. It runs during render, once each time its
+ * part renders, so it may call hooks as a component does (a popover's
+ * content uses the layer and position hooks).
+ */
 // The options parameter is `never` so a part may take any options type, or none: a function
 // taking `{ value: string }` is assignable to one taking `never`.
 export type PartFn<State, Api> = (state: State, api: Api, options: never) => PartResult;

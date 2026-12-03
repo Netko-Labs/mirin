@@ -38,6 +38,16 @@ export interface Harness {
     y: number,
     bounds: { x: number; y: number; width: number; height: number },
   ): Promise<void>;
+  /** A key no control took: it goes to the last `onWindowKeyDown` view in the tree, as the host sends it. */
+  windowKey(
+    key: string,
+    options?: { text?: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean },
+  ): Promise<void>;
+  /** The host laid the node out at `bounds` (`onLayout`). */
+  layout(
+    testID: string,
+    bounds: { x: number; y: number; width: number; height: number },
+  ): Promise<void>;
   settle(): Promise<void>;
   nodeId(testID: string): string | undefined;
   unmount(): void;
@@ -165,6 +175,32 @@ export async function mount(element: ReactNode): Promise<Harness> {
       const id = root.nodeId(testID);
       if (!id) throw new Error(`no node with testID ${testID}`);
       emit({ type: "contextmenu", nodeId: id, x, y });
+      await settle();
+    },
+    async windowKey(key, options = {}) {
+      let target: string | undefined;
+      walk(tree(), (node) => {
+        if (node.props.onWindowKey && typeof node.props.id === "string") target = node.props.id;
+      });
+      if (!target) throw new Error("no view with onWindowKeyDown");
+      emit({
+        type: "windowkey",
+        nodeId: target,
+        key,
+        ...(options.text !== undefined ? { text: options.text } : {}),
+        ctrl: options.ctrl ?? false,
+        alt: options.alt ?? false,
+        shift: options.shift ?? false,
+        meta: options.meta ?? false,
+        repeat: false,
+      });
+      await settle();
+    },
+    async layout(testID, bounds) {
+      const id = root.nodeId(testID);
+      if (!id) throw new Error(`no node with testID ${testID}`);
+      seenLayout.add(id);
+      emit({ type: "resize", nodeId: id, bounds });
       await settle();
     },
     settle,

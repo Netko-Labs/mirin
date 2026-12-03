@@ -61,6 +61,18 @@ export function composeHandlers(
   };
 }
 
+type RefLike = ((value: unknown) => void) | { current: unknown } | null | undefined;
+
+/** One ref callback that sets both (the behavior keeps a handle, the app gets one too). */
+export function composeRefs(...refs: unknown[]): (value: unknown) => void {
+  return (value) => {
+    for (const ref of refs as RefLike[]) {
+      if (typeof ref === "function") ref(value);
+      else if (ref && typeof ref === "object" && "current" in ref) ref.current = value;
+    }
+  };
+}
+
 /**
  * The props a part renders with. `own` are the behavior's, `app` the ones
  * the app passed (its options already taken out).
@@ -75,6 +87,10 @@ export function mergeProps(
     if (isHandlerKey(key) && typeof value === "function") {
       if (own[key] === null) continue;
       merged[key] = composeHandlers(value as Handler, own[key] as Handler | undefined);
+      continue;
+    }
+    if (key === "ref" && own.ref) {
+      merged.ref = composeRefs(own.ref, value);
       continue;
     }
     if (key === "accessibilityState" && typeof own[key] === "object" && typeof value === "object") {

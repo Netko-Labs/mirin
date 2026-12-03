@@ -11,7 +11,7 @@ export {
   type SetControllable,
   useControllable,
 } from "./controllable.ts";
-export { composeHandlers, mergeProps, type Preventable } from "./merge.ts";
+export { composeHandlers, composeRefs, mergeProps, type Preventable } from "./merge.ts";
 export {
   createHook,
   createParts,
