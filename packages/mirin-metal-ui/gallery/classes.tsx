@@ -39,7 +39,8 @@ const PRIMARY =
 const PANEL = "p-2 gap-0.5 min-w-44 rounded-lg border border-border bg-popover shadow-md";
 const ROW =
   "h-7 px-2 rounded-sm justify-center data-[highlighted]:bg-accent data-[disabled]:opacity-40";
-const FIELD = "w-40 h-8 px-2 rounded-md border border-input";
+const FIELD =
+  "w-40 h-8 px-2 rounded-md border border-input text-sm text-foreground placeholder:text-muted-foreground";
 
 function Words({
   children,
@@ -120,8 +121,8 @@ export function ClassesGallery(): ReactElement {
           </Slider.Track>
         </Slider.Root>
         <Select.Root value={size} onValueChange={setSize} items={SIZES}>
-          <Select.Trigger className={BUTTON}>
-            <Select.Value />
+          <Select.Trigger testID="classes-select" className={BUTTON}>
+            <Select.Value className="text-sm text-foreground" />
             <Words className="text-sm text-muted-foreground">▾</Words>
           </Select.Trigger>
           <Select.Content className={PANEL}>
@@ -166,7 +167,7 @@ export function ClassesGallery(): ReactElement {
 
       <Section title="Layers">
         <Menu.Root>
-          <Menu.Trigger className={BUTTON}>
+          <Menu.Trigger testID="classes-menu" className={BUTTON}>
             <Words>Menu</Words>
           </Menu.Trigger>
           <Menu.Content className={PANEL}>
@@ -194,7 +195,7 @@ export function ClassesGallery(): ReactElement {
           </Tooltip.Content>
         </Tooltip.Root>
         <Dialog.Root>
-          <Dialog.Trigger className={BUTTON}>
+          <Dialog.Trigger testID="classes-dialog" className={BUTTON}>
             <Words>Dialog</Words>
           </Dialog.Trigger>
           <Dialog.Content

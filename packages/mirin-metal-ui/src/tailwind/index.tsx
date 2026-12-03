@@ -72,7 +72,12 @@ export function toClassStyle(tw: TwStyle): ClassStyle {
     const space = tw.spaceY ?? tw.spaceX;
     if (space !== undefined) view.gap = space;
   }
-  return { view, text: { ...tw.text }, hidden: tw.hidden || tw.display === "none" };
+  return {
+    view,
+    text: { ...tw.text },
+    input: { ...tw.input },
+    hidden: tw.hidden || tw.display === "none",
+  };
 }
 
 const DEFAULT_WIDTH = 1280;

@@ -11,14 +11,14 @@
  *   <Input value={name} onValueChange={setName} placeholder="Name" style={…} />
  */
 
-import { TextInput, type TextInputProps } from "@mirinjs/metal";
+import { TextInput, type TextInputProps, type TextInputStyle } from "@mirinjs/metal";
 import type { ReactElement } from "react";
 import { useRef } from "react";
 import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import type { FocusTarget } from "../behaviors/layer.tsx";
 import type { ChangeDetails } from "../kernel/controllable.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
-import type { ClassInput, StyleInput } from "../styling/resolve.ts";
+import type { ClassInput } from "../styling/resolve.ts";
 
 export interface InputOptions {
   value?: string;
@@ -108,7 +108,8 @@ export const textareaDefinition = inputPrimitive("textarea", true);
 /** What an input part takes: its options, Metal's field props, and a part's styling. */
 export type InputProps = InputOptions &
   Omit<TextInputProps, "value" | "onChangeText" | "style" | "multiline"> & {
-    style?: StyleInput<InputState>;
+    /** A text field's style (`color`, `placeholderColor`, …), or a function of its state. */
+    style?: TextInputStyle | ((state: InputState) => TextInputStyle);
     className?: ClassInput<InputState>;
   };
 

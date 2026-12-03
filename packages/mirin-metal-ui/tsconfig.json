@@ -5,5 +5,5 @@
     "lib": ["ESNext", "DOM"],
     "jsx": "react-jsx"
   },
-  "include": ["src", "test", "scripts", "gallery"]
+  "include": ["src", "test", "scripts", "gallery", "bench"]
 }

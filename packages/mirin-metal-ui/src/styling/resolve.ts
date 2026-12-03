@@ -6,7 +6,7 @@
  * a `className` does nothing and warns once in development.
  */
 
-import type { TextStyle, ViewStyle } from "@mirinjs/metal";
+import type { TextInputStyle, TextStyle, ViewStyle } from "@mirinjs/metal";
 import { createContext, useContext } from "react";
 import type { Tokens } from "./theme.ts";
 
@@ -18,6 +18,8 @@ export type DataAttrs = Record<string, DataValue>;
 export interface ClassStyle {
   view: ViewStyle;
   text: TextStyle;
+  /** What only a text field takes (`placeholder:text-*`). */
+  input?: TextInputStyle;
   hidden?: boolean;
 }
 
@@ -68,6 +70,7 @@ export interface ResolveInput<S> {
 export interface Resolved {
   style: ViewStyle;
   textStyle?: TextStyle;
+  input?: TextInputStyle;
   hidden: boolean;
 }
 
@@ -89,7 +92,14 @@ export function resolveStyle<S>(
   const hasText = classes && Object.keys(classes.text).length > 0;
   const textStyle =
     hasText || input.textStyle ? { ...classes?.text, ...input.textStyle } : undefined;
-  return { style, ...(textStyle ? { textStyle } : {}), hidden: classes?.hidden === true };
+  const fieldOnly =
+    classes?.input && Object.keys(classes.input).length > 0 ? classes.input : undefined;
+  return {
+    style,
+    ...(textStyle ? { textStyle } : {}),
+    ...(fieldOnly ? { input: fieldOnly } : {}),
+    hidden: classes?.hidden === true,
+  };
 }
 
 export function useClassResolver(): ClassResolver | null {

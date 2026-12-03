@@ -30,6 +30,8 @@ export interface StepKeysProps {
   radius?: number;
   ringColor?: string;
   testID?: string;
+  /** The covering stop's handle: where the keyboard goes back to after a popup the control opened. */
+  coverRef?: (handle: unknown) => void;
 }
 
 const COVER = { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 } as const;
@@ -43,6 +45,7 @@ export function StepKeys({
   radius = 0,
   ringColor,
   testID = "step-keys",
+  coverRef,
 }: StepKeysProps): ReactElement {
   const stepped = useRef(index);
   const shown = useRef(index);
@@ -68,6 +71,7 @@ export function StepKeys({
           // The values never reorder while the group lives.
           key={at}
           testID={`${testID}:${at}`}
+          {...(at === cover && coverRef ? { ref: coverRef } : {})}
           focusable
           accessibilityRole="option"
           accessibilityLabel={label}

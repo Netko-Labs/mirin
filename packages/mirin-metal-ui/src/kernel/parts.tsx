@@ -150,6 +150,19 @@ function PartView({ slot, fn, partOptions, instance, props }: PartViewProps): Re
   merged.style = resolved.style;
   if (resolved.textStyle) merged.textStyle = resolved.textStyle;
   const As = result.as;
+  if (As) {
+    // A text field has no text style of its own: its words' color, size and
+    // family, and the input-only looks, go into its one style.
+    const words = resolved.textStyle ?? {};
+    merged.style = {
+      ...merged.style,
+      ...(words.color === undefined ? {} : { color: words.color }),
+      ...(words.fontSize === undefined ? {} : { fontSize: words.fontSize }),
+      ...(words.fontFamily === "monospace" ? { fontFamily: "monospace" } : {}),
+      ...resolved.input,
+    } as ViewProps["style"];
+    delete merged.textStyle;
+  }
   const element =
     typeof render === "function" ? (
       (render as (p: ViewProps, s: object) => ReactElement)({ ...merged, children: content }, state)

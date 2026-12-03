@@ -44,21 +44,28 @@ function Toasts(): ReactElement {
   );
 }
 
+function Page(): ReactElement {
+  const t = useTheme();
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: t.color.background }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <StyledGallery />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <ClassesGallery />
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
 export function Gallery({ mode = "light" }: { mode?: "light" | "dark" }): ReactElement {
   return (
     <ThemeProvider mode={mode}>
       <LayerHost>
         <TailwindStyles>
-          <ScrollView style={{ flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <StyledGallery />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <ClassesGallery />
-              </View>
-            </View>
-          </ScrollView>
+          <Page />
           <Toasts />
         </TailwindStyles>
       </LayerHost>

@@ -223,8 +223,8 @@ export function StyledGallery(): ReactElement {
           </Slider.Track>
         </Slider.Root>
         <Select.Root value={size} onValueChange={setSize} items={SIZES}>
-          <Select.Trigger style={button(t)}>
-            <Select.Value />
+          <Select.Trigger testID="styled-select" style={button(t)}>
+            <Select.Value textStyle={{ fontSize: t.font.size.sm, color: t.color.foreground }} />
             <Label tone="muted">▾</Label>
           </Select.Trigger>
           <Select.Content>
@@ -285,7 +285,7 @@ export function StyledGallery(): ReactElement {
 
       <Section title="Layers">
         <Menu.Root>
-          <Menu.Trigger style={button(t)}>
+          <Menu.Trigger testID="styled-menu" style={button(t)}>
             <Label>Menu</Label>
           </Menu.Trigger>
           <Menu.Content>
@@ -360,7 +360,7 @@ export function StyledGallery(): ReactElement {
           </Tooltip.Content>
         </Tooltip.Root>
         <Dialog.Root>
-          <Dialog.Trigger style={button(t)}>
+          <Dialog.Trigger testID="styled-dialog" style={button(t)}>
             <Label>Dialog</Label>
           </Dialog.Trigger>
           <Dialog.Content
@@ -401,6 +401,8 @@ export function StyledGallery(): ReactElement {
                 padding: 8,
                 borderRadius: t.radius.md,
                 borderColor: t.color.input,
+                color: t.color.foreground,
+                placeholderColor: t.color.mutedForeground,
               }}
             />
           </Field.Root>
@@ -417,6 +419,8 @@ export function StyledGallery(): ReactElement {
               padding: 8,
               borderRadius: t.radius.md,
               borderColor: t.color.input,
+              color: t.color.foreground,
+              placeholderColor: t.color.mutedForeground,
             }}
           />
           <Combobox.Content>

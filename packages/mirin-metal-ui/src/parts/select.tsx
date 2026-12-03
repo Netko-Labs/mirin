@@ -14,7 +14,6 @@
  *   </Select.Root>
  */
 
-import { Text } from "@mirinjs/metal";
 import { useContext } from "react";
 import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
 import { StepKeys } from "../behaviors/step-keys.tsx";
@@ -114,7 +113,8 @@ export const selectPrimitive = definePrimitive({
         props: {
           ...base.props,
           ...(state.disabled ? { focusable: false, onPress: null } : {}),
-          ...(items ? { focusable: false } : {}),
+          // With step keys the keyboard is on their stop, not the trigger: it goes back there.
+          ...(items ? { focusable: false, ref: null } : {}),
           ...fieldRelations(field),
           style: { position: "relative" },
         },
@@ -134,6 +134,9 @@ export const selectPrimitive = definePrimitive({
                 api.setOpen(true, { reason: "keyboard" });
               }}
               testID="select-keys"
+              coverRef={(handle) => {
+                api.trigger.current = (handle as typeof api.trigger.current) ?? null;
+              }}
             />
           ) : undefined,
       };
@@ -142,7 +145,8 @@ export const selectPrimitive = definePrimitive({
       const label = api.label();
       return {
         data: { placeholder: label === undefined },
-        content: <Text>{label ?? options.placeholder ?? ""}</Text>,
+        // A bare string, so the part's textStyle (or text-* classes) colors it.
+        content: label ?? options.placeholder ?? "",
         state: { label },
       };
     },

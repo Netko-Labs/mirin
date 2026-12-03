@@ -14,7 +14,7 @@
  *   </Combobox.Root>
  */
 
-import { type Bounds, TextInput, type TextInputProps } from "@mirinjs/metal";
+import { type Bounds, TextInput, type TextInputProps, type TextInputStyle } from "@mirinjs/metal";
 import type { ReactElement } from "react";
 import { createContext, createElement, useContext, useRef } from "react";
 import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
@@ -23,7 +23,7 @@ import { type Align, type Side, usePosition } from "../behaviors/position.ts";
 import { usePresence } from "../behaviors/presence.ts";
 import type { ChangeDetails } from "../kernel/controllable.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
-import type { ClassInput, StyleInput } from "../styling/resolve.ts";
+import type { ClassInput } from "../styling/resolve.ts";
 import { openApi } from "./lib/openable.ts";
 import { createRegistry, useRegistered } from "./lib/registry.ts";
 
@@ -222,7 +222,7 @@ type ComboboxInput = (
     TextInputProps,
     "value" | "onChangeText" | "onKeyPress" | "onSubmitEditing" | "style"
   > & {
-    style?: StyleInput<{ open: boolean; disabled: boolean }>;
+    style?: TextInputStyle | ((state: { open: boolean; disabled: boolean }) => TextInputStyle);
     className?: ClassInput<{ open: boolean; disabled: boolean }>;
   },
 ) => ReactElement | null;
