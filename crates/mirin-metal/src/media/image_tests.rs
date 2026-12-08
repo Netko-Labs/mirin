@@ -234,14 +234,23 @@ fn a_new_key_whose_picture_loads_late_is_drawn_once_it_is_in(cx: &mut TestAppCon
         .split(r#"{"type":"view","props":{"id":"key2"}"#)
         .nth(1)
         .and_then(|rest| rest.rsplit_once("]}]}"))
-        .map(|(body, _)| format!(r#"{{"type":"view","props":{{"id":"key3"}}{}"#, body.replace("2\"", "3\"")))
+        .map(|(body, _)| {
+            format!(
+                r#"{{"type":"view","props":{{"id":"key3"}}{}"#,
+                body.replace("2\"", "3\"")
+            )
+        })
         .expect("the third key's markup");
     let patch = format!(r#"{{"patch":[{{"op":"insert","parent":"row","node":{inserted}}}]}}"#);
     let ops = parse_patch(&patch).expect("the patch parses");
     cx.update(|_, cx| view.update(cx, |view, cx| view.apply_patch(ops, cx)))
         .expect("the patch applies");
     frame(cx);
-    assert_eq!(pictures(cx).len(), 3, "the new key's file is still being read");
+    assert_eq!(
+        pictures(cx).len(),
+        3,
+        "the new key's file is still being read"
+    );
     // Another frame before the file is in (another key changed).
     let patch = r#"{"patch":[{"op":"set","id":"lamp0","node":{"type":"view","props":{"id":"lamp0","width":5,"height":4}}}]}"#;
     let ops = parse_patch(patch).expect("the patch parses");
