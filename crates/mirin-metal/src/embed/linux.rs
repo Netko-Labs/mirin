@@ -182,6 +182,7 @@ impl Embed {
             self.told.set(None);
         }
         if let Some(buffer) = self.releasing.take() {
+            crate::trace::log(format_args!("embed: buffer {buffer} released"));
             self.link.send(&ToProducer::Release { buffer });
         }
         let (frame, gone) = self.link.take();
@@ -205,6 +206,12 @@ impl Embed {
             }
         }
         let buffer = frame.info.buffer;
+        if self.painted.get() != Some(buffer) {
+            crate::trace::log(format_args!(
+                "embed: frame {} (buffer {buffer}) painted",
+                frame.info.sequence
+            ));
+        }
         match self.painted.replace(Some(buffer)) {
             Some(previous) if previous != buffer => {
                 // Released on the next paint, once this frame has gone to

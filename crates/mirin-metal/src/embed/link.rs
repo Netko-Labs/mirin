@@ -221,6 +221,7 @@ fn read(socket: &OwnedFd, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) 
 /// Gives `buffer` back to the producer: the window never read it. The window
 /// releases the buffers it painted itself (`linux.rs`), one paint late.
 fn release(state: &State, buffer: u64) {
+    crate::trace::log(format_args!("embed: buffer {buffer} released (skipped)"));
     if let Some(socket) = &state.socket {
         let _ = rustix::net::send(
             socket.as_fd(),
@@ -262,6 +263,10 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
                     image
                 }
             };
+            crate::trace::log(format_args!(
+                "embed: frame {} (buffer {}) arrived",
+                info.sequence, info.buffer
+            ));
             let replaced = state.newest.replace(Frame { info, image });
             let taken = std::mem::replace(&mut state.newest_taken, false);
             match replaced {

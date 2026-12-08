@@ -1891,6 +1891,13 @@ buffer for the connection's life. The host releases a buffer one paint
 after a newer one was first painted, so a producer with three buffers never
 waits; with two it waits about a frame.
 
+An embed is drawn at its window's rate, so the window's frame limits apply:
+30 a second while it isn't the active window or the session is in
+power-saver (`inactive_frame_interval`, `low_power_frame_interval`).
+`MIRIN_METAL_TRACE=1` traces each frame's arrival, paint, and release
+(`embed: frame N (buffer B) arrived` / `painted`, `embed: buffer B
+released`), to line up with the producer's own timings.
+
 **What a buffer must be.** The producer is another process, and a layout
 that isn't the buffer's makes the driver read and write outside it: on radv
 that is a GPU page fault and a ring reset. So the host refuses, with a
