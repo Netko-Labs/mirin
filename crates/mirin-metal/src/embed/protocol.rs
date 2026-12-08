@@ -1,0 +1,320 @@
+//! The embed protocol, version 1: what a producer (a browser engine's Ozone
+//! platform, a video decoder, a stand-in) and the host say over the embed's
+//! socket. `docs/metal.md`, "Embedded surfaces", is its specification; a
+//! producer in another language implements it from there.
+//!
+//! A `SOCK_SEQPACKET` Unix socket the producer listens on: one message per
+//! packet, little-endian, a `u32` kind first and the fields after it in
+//! order, with no padding. A `frame` carries the buffer's dmabuf as an
+//! `SCM_RIGHTS` file descriptor.
+
+/// The version a `hello` names.
+pub(crate) const VERSION: u32 = 1;
+
+/// The most bytes a message takes, ancillary data aside.
+pub(crate) const MAX_MESSAGE: usize = 64;
+
+/// What a producer sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FromProducer {
+    /// `1`: the producer's protocol version, first.
+    Hello { version: u32 },
+    /// `2`: a finished frame in `buffer`, whose dmabuf comes with it. A
+    /// buffer id names one buffer for the connection's life: the producer
+    /// retires it before the id could mean another.
+    Frame(FrameInfo),
+    /// `3`: `buffer` will not be sent again; the host forgets its import.
+    Retire { buffer: u64 },
+}
+
+/// A frame's buffer: its id, its size in pixels and how its pixels lie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FrameInfo {
+    pub buffer: u64,
+    pub width: u32,
+    pub height: u32,
+    pub fourcc: u32,
+    pub stride: u32,
+    pub offset: u32,
+    pub modifier: u64,
+    /// Counts up by one each frame the producer sends.
+    pub sequence: u64,
+}
+
+/// What the host sends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ToProducer {
+    /// `16`: the embed is shown `width` × `height` device pixels at `scale`
+    /// device pixels per logical pixel; frames should be that size.
+    Configure { width: u32, height: u32, scale: f32 },
+    /// `17`: the host no longer reads `buffer`; the producer may draw into it.
+    Release { buffer: u64 },
+    /// `18`: the pointer, in logical pixels from the embed's top left corner.
+    Pointer(Pointer),
+    /// `19`: a wheel or touchpad scroll at `x`, `y`, by `dx`, `dy` logical
+    /// pixels (positive is right and down, as content moves the other way).
+    Scroll {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+        modifiers: u32,
+    },
+    /// `20`: whether the embed has the keyboard.
+    Focus { focused: bool },
+    /// `21`: frame `sequence` was first painted at `time_ns`
+    /// (`CLOCK_MONOTONIC`), in a window whose display refreshes every
+    /// `interval_ns` (`0` when the host doesn't know). A producer paces
+    /// its frames to it.
+    Presented {
+        sequence: u64,
+        time_ns: u64,
+        interval_ns: u32,
+    },
+}
+
+/// A pointer event.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pointer {
+    pub action: PointerAction,
+    /// `1` left, `2` middle, `3` right; `0` for a move.
+    pub button: u32,
+    pub x: f32,
+    pub y: f32,
+    pub modifiers: u32,
+    /// 1 for a single click, 2 for a double, and so on.
+    pub clicks: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointerAction {
+    Move = 0,
+    Down = 1,
+    Up = 2,
+    Leave = 3,
+}
+
+/// Modifier bits, as `modifiers` carries them.
+pub(crate) mod modifiers {
+    pub(crate) const SHIFT: u32 = 1;
+    pub(crate) const CONTROL: u32 = 2;
+    pub(crate) const ALT: u32 = 4;
+    pub(crate) const SUPER: u32 = 8;
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl Reader<'_> {
+    fn u32(&mut self) -> Option<u32> {
+        let (head, rest) = self.bytes.split_first_chunk::<4>()?;
+        self.bytes = rest;
+        Some(u32::from_le_bytes(*head))
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        let (head, rest) = self.bytes.split_first_chunk::<8>()?;
+        self.bytes = rest;
+        Some(u64::from_le_bytes(*head))
+    }
+
+    fn done(&self) -> bool {
+        self.bytes.is_empty()
+    }
+}
+
+/// Parses one packet from a producer; `None` for a malformed or unknown one.
+pub(crate) fn parse(packet: &[u8]) -> Option<FromProducer> {
+    let mut reader = Reader { bytes: packet };
+    let message = match reader.u32()? {
+        1 => FromProducer::Hello {
+            version: reader.u32()?,
+        },
+        2 => FromProducer::Frame(FrameInfo {
+            buffer: reader.u64()?,
+            width: reader.u32()?,
+            height: reader.u32()?,
+            fourcc: reader.u32()?,
+            stride: reader.u32()?,
+            offset: reader.u32()?,
+            modifier: reader.u64()?,
+            sequence: reader.u64()?,
+        }),
+        3 => FromProducer::Retire {
+            buffer: reader.u64()?,
+        },
+        _ => return None,
+    };
+    reader.done().then_some(message)
+}
+
+/// The packet for `message`.
+pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
+    let mut out = Vec::with_capacity(MAX_MESSAGE);
+    let u32 = |out: &mut Vec<u8>, value: u32| out.extend_from_slice(&value.to_le_bytes());
+    match *message {
+        ToProducer::Configure {
+            width,
+            height,
+            scale,
+        } => {
+            u32(&mut out, 16);
+            u32(&mut out, width);
+            u32(&mut out, height);
+            u32(&mut out, scale.to_bits());
+        }
+        ToProducer::Release { buffer } => {
+            u32(&mut out, 17);
+            out.extend_from_slice(&buffer.to_le_bytes());
+        }
+        ToProducer::Pointer(pointer) => {
+            u32(&mut out, 18);
+            u32(&mut out, pointer.action as u32);
+            u32(&mut out, pointer.button);
+            u32(&mut out, pointer.x.to_bits());
+            u32(&mut out, pointer.y.to_bits());
+            u32(&mut out, pointer.modifiers);
+            u32(&mut out, pointer.clicks);
+        }
+        ToProducer::Scroll {
+            x,
+            y,
+            dx,
+            dy,
+            modifiers,
+        } => {
+            u32(&mut out, 19);
+            for value in [x, y, dx, dy] {
+                u32(&mut out, value.to_bits());
+            }
+            u32(&mut out, modifiers);
+        }
+        ToProducer::Focus { focused } => {
+            u32(&mut out, 20);
+            u32(&mut out, u32::from(focused));
+        }
+        ToProducer::Presented {
+            sequence,
+            time_ns,
+            interval_ns,
+        } => {
+            u32(&mut out, 21);
+            out.extend_from_slice(&sequence.to_le_bytes());
+            out.extend_from_slice(&time_ns.to_le_bytes());
+            u32(&mut out, interval_ns);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame_packet(info: &FrameInfo) -> Vec<u8> {
+        let mut out = 2u32.to_le_bytes().to_vec();
+        out.extend_from_slice(&info.buffer.to_le_bytes());
+        for value in [
+            info.width,
+            info.height,
+            info.fourcc,
+            info.stride,
+            info.offset,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&info.modifier.to_le_bytes());
+        out.extend_from_slice(&info.sequence.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn parses_a_frame() {
+        let info = FrameInfo {
+            buffer: 7,
+            width: 1280,
+            height: 800,
+            fourcc: u32::from_le_bytes(*b"AR24"),
+            stride: 5120,
+            offset: 0,
+            modifier: 0x0200_0000_0000_0001,
+            sequence: 42,
+        };
+        assert_eq!(parse(&frame_packet(&info)), Some(FromProducer::Frame(info)));
+    }
+
+    #[test]
+    fn refuses_short_long_and_unknown_packets() {
+        let info = FrameInfo {
+            buffer: 1,
+            width: 1,
+            height: 1,
+            fourcc: 0,
+            stride: 4,
+            offset: 0,
+            modifier: 0,
+            sequence: 0,
+        };
+        let packet = frame_packet(&info);
+        assert_eq!(parse(&packet[..packet.len() - 1]), None);
+        let mut long = packet.clone();
+        long.push(0);
+        assert_eq!(parse(&long), None);
+        assert_eq!(parse(&99u32.to_le_bytes()), None);
+        assert_eq!(parse(&[]), None);
+    }
+
+    #[test]
+    fn parses_hello_and_retire() {
+        let mut hello = 1u32.to_le_bytes().to_vec();
+        hello.extend_from_slice(&VERSION.to_le_bytes());
+        assert_eq!(parse(&hello), Some(FromProducer::Hello { version: 1 }));
+        let mut retire = 3u32.to_le_bytes().to_vec();
+        retire.extend_from_slice(&9u64.to_le_bytes());
+        assert_eq!(parse(&retire), Some(FromProducer::Retire { buffer: 9 }));
+    }
+
+    #[test]
+    fn encodes_in_order_without_padding() {
+        let packet = encode(&ToProducer::Configure {
+            width: 800,
+            height: 600,
+            scale: 1.5,
+        });
+        assert_eq!(packet.len(), 16);
+        assert_eq!(&packet[..4], &16u32.to_le_bytes());
+        assert_eq!(&packet[12..], &1.5f32.to_bits().to_le_bytes());
+        let pointer = encode(&ToProducer::Pointer(Pointer {
+            action: PointerAction::Down,
+            button: 1,
+            x: 10.0,
+            y: 20.0,
+            modifiers: modifiers::SHIFT,
+            clicks: 2,
+        }));
+        assert_eq!(pointer.len(), 28);
+        assert!(pointer.len() <= MAX_MESSAGE);
+        assert_eq!(encode(&ToProducer::Release { buffer: 3 }).len(), 12);
+        assert_eq!(
+            encode(&ToProducer::Scroll {
+                x: 0.0,
+                y: 0.0,
+                dx: 0.0,
+                dy: 40.0,
+                modifiers: 0
+            })
+            .len(),
+            24
+        );
+        let presented = encode(&ToProducer::Presented {
+            sequence: 5,
+            time_ns: 1_000,
+            interval_ns: 8_333_333,
+        });
+        assert_eq!(presented.len(), 24);
+        assert_eq!(&presented[..4], &21u32.to_le_bytes());
+        assert_eq!(&presented[4..12], &5u64.to_le_bytes());
+        assert_eq!(&presented[20..], &8_333_333u32.to_le_bytes());
+    }
+}

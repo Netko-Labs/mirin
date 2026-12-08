@@ -76,7 +76,8 @@ pub(crate) fn hovers_texts(children: &[NodeSpec]) -> bool {
         NodeSpec::Input { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => false,
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => false,
     })
 }
 

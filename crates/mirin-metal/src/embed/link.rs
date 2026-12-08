@@ -1,0 +1,294 @@
+//! One embed's connection to its producer: a thread that connects to the
+//! producer's socket (again and again while it isn't there), reads its
+//! messages and keeps the newest frame, and a writer the window sends size,
+//! input and releases through.
+
+use std::collections::HashMap;
+use std::io::IoSliceMut;
+use std::mem::MaybeUninit;
+use std::os::fd::{AsFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use rustix::net::{
+    AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendFlags, Shutdown,
+    SocketAddrUnix, SocketFlags, SocketType,
+};
+use sumi::DmaBufImage;
+
+use super::protocol::{self, FrameInfo, FromProducer, ToProducer, MAX_MESSAGE, VERSION};
+
+/// How long to wait before connecting again to a producer that isn't there.
+const RETRY: Duration = Duration::from_millis(250);
+
+/// The newest frame a producer sent.
+#[derive(Clone)]
+pub(crate) struct Frame {
+    pub(crate) info: FrameInfo,
+    pub(crate) image: Arc<DmaBufImage>,
+}
+
+#[derive(Default)]
+struct State {
+    connected: bool,
+    newest: Option<Frame>,
+    /// Whether the window has taken `newest` to paint. A frame replaced
+    /// before that was never read: its buffer goes straight back.
+    newest_taken: bool,
+    /// Every buffer of this connection, by the producer's id.
+    buffers: HashMap<u64, Arc<DmaBufImage>>,
+    /// Atlas ids of buffers gone (retired, or their connection closed), for
+    /// the window to release on its next paint.
+    gone: Vec<u64>,
+    /// The connection's socket, to write to.
+    socket: Option<Arc<OwnedFd>>,
+}
+
+/// Wakes the window when something new has arrived.
+pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
+
+pub(crate) struct Link {
+    pub(crate) path: String,
+    state: Arc<Mutex<State>>,
+}
+
+impl Link {
+    /// Starts connecting to the producer at `path`. `serial` keeps this
+    /// link's buffers apart from other links' in the window's atlas.
+    pub(crate) fn open(path: String, serial: u32, wake: Wake) -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let weak = Arc::downgrade(&state);
+        let thread_path = path.clone();
+        let spawned = std::thread::Builder::new()
+            .name("mirin-embed".into())
+            .spawn(move || run(&thread_path, serial, &weak, &wake));
+        if let Err(error) = spawned {
+            eprintln!("[mirin-metal] embed {path}: no thread to connect with: {error}");
+        }
+        Link { path, state }
+    }
+
+    /// The newest frame, and the atlas ids of buffers gone since last asked.
+    pub(crate) fn take(&self) -> (Option<Frame>, Vec<u64>) {
+        let mut state = lock(&self.state);
+        state.newest_taken |= state.newest.is_some();
+        (state.newest.clone(), std::mem::take(&mut state.gone))
+    }
+
+    pub(crate) fn is_connected(&self) -> bool {
+        lock(&self.state).connected
+    }
+
+    /// Sends `message` to the producer; dropped while it isn't connected.
+    pub(crate) fn send(&self, message: &ToProducer) {
+        let Some(socket) = lock(&self.state).socket.clone() else {
+            return;
+        };
+        // A packet this small goes whole or not at all; a producer too busy
+        // to read loses it, which is better than a window that waits.
+        let _ = rustix::net::send(
+            socket.as_fd(),
+            &protocol::encode(message),
+            SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
+        );
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        // Wakes the thread from its read; it sees the state gone and ends.
+        if let Some(socket) = lock(&self.state).socket.take() {
+            let _ = rustix::net::shutdown(socket.as_fd(), Shutdown::Both);
+        }
+    }
+}
+
+fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
+    state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The atlas id of the producer's `buffer` on link `serial`.
+fn atlas_id(serial: u32, buffer: u64) -> u64 {
+    (u64::from(serial) << 32) | (buffer & 0xffff_ffff)
+}
+
+fn connect(path: &str) -> rustix::io::Result<OwnedFd> {
+    let socket = rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )?;
+    rustix::net::connect(&socket, &SocketAddrUnix::new(path)?)?;
+    Ok(socket)
+}
+
+/// The thread: connects, reads until the connection closes, and again,
+/// until the link is dropped.
+fn run(path: &str, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) {
+    let mut announced = false;
+    loop {
+        let Some(shared) = state.upgrade() else {
+            return;
+        };
+        let socket = match connect(path) {
+            Ok(socket) => Arc::new(socket),
+            Err(error) => {
+                if !announced {
+                    eprintln!("[mirin-metal] embed {path}: waiting for its producer ({error})");
+                    announced = true;
+                }
+                drop(shared);
+                std::thread::sleep(RETRY);
+                continue;
+            }
+        };
+        announced = false;
+        {
+            let mut locked = lock(&shared);
+            locked.connected = true;
+            locked.socket = Some(Arc::clone(&socket));
+        }
+        drop(shared);
+        wake();
+        read(&socket, serial, state, wake);
+        let Some(shared) = state.upgrade() else {
+            return;
+        };
+        let mut locked = lock(&shared);
+        locked.connected = false;
+        locked.socket = None;
+        locked.newest = None;
+        let gone: Vec<u64> = locked
+            .buffers
+            .drain()
+            .map(|(buffer, _)| atlas_id(serial, buffer))
+            .collect();
+        locked.gone.extend(gone);
+        drop(locked);
+        drop(shared);
+        wake();
+        std::thread::sleep(RETRY);
+    }
+}
+
+/// Reads messages until the connection closes or the link is dropped.
+fn read(socket: &OwnedFd, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) {
+    let pending = AtomicBool::new(false);
+    let mut bytes = [0u8; MAX_MESSAGE];
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+    loop {
+        let mut ancillary = RecvAncillaryBuffer::new(&mut space);
+        let received = rustix::net::recvmsg(
+            socket.as_fd(),
+            &mut [IoSliceMut::new(&mut bytes)],
+            &mut ancillary,
+            RecvFlags::CMSG_CLOEXEC,
+        );
+        let count = match received {
+            Ok(message) if message.bytes > 0 => message.bytes,
+            Ok(_) => return,
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return,
+        };
+        let mut fds: Vec<OwnedFd> = Vec::new();
+        for message in ancillary.drain() {
+            if let RecvAncillaryMessage::ScmRights(rights) = message {
+                fds.extend(rights);
+            }
+        }
+        let Some(shared) = state.upgrade() else {
+            return;
+        };
+        let Some(message) = protocol::parse(&bytes[..count]) else {
+            eprintln!("[mirin-metal] embed: a message it doesn't know ({count} bytes)");
+            continue;
+        };
+        let changed = {
+            let mut locked = lock(&shared);
+            receive(&mut locked, message, fds, serial)
+        };
+        if changed && !pending.swap(true, Ordering::AcqRel) {
+            wake();
+            pending.store(false, Ordering::Release);
+        }
+    }
+}
+
+/// Gives `buffer` back to the producer: the window never read it. The window
+/// releases the buffers it painted itself (`linux.rs`), one paint late.
+fn release(state: &State, buffer: u64) {
+    crate::trace::log(format_args!("embed: buffer {buffer} released (skipped)"));
+    if let Some(socket) = &state.socket {
+        let _ = rustix::net::send(
+            socket.as_fd(),
+            &protocol::encode(&ToProducer::Release { buffer }),
+            SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
+        );
+    }
+}
+
+/// Applies one message; whether the window has something new to paint.
+fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: u32) -> bool {
+    match message {
+        FromProducer::Hello { version } => {
+            if version != VERSION {
+                eprintln!("[mirin-metal] embed: producer speaks version {version}, host {VERSION}");
+            }
+            false
+        }
+        FromProducer::Frame(info) => {
+            let image = match state.buffers.get(&info.buffer) {
+                // A buffer seen before: its dmabuf is the one we hold.
+                Some(image) => Arc::clone(image),
+                None => {
+                    let Some(fd) = fds.into_iter().next() else {
+                        eprintln!("[mirin-metal] embed: frame without its dmabuf");
+                        return false;
+                    };
+                    let image = Arc::new(DmaBufImage {
+                        id: atlas_id(serial, info.buffer),
+                        width: info.width,
+                        height: info.height,
+                        fourcc: info.fourcc,
+                        modifier: info.modifier,
+                        offset: info.offset,
+                        stride: info.stride,
+                        fd,
+                    });
+                    state.buffers.insert(info.buffer, Arc::clone(&image));
+                    image
+                }
+            };
+            crate::trace::log(format_args!(
+                "embed: frame {} (buffer {}) arrived",
+                info.sequence, info.buffer
+            ));
+            let replaced = state.newest.replace(Frame { info, image });
+            let taken = std::mem::replace(&mut state.newest_taken, false);
+            match replaced {
+                Some(skipped) if !taken && skipped.info.buffer != info.buffer => {
+                    release(state, skipped.info.buffer);
+                }
+                _ => {}
+            }
+            true
+        }
+        FromProducer::Retire { buffer } => {
+            if state.buffers.remove(&buffer).is_some() {
+                state.gone.push(atlas_id(serial, buffer));
+            }
+            if state
+                .newest
+                .as_ref()
+                .is_some_and(|frame| frame.info.buffer == buffer)
+            {
+                state.newest = None;
+            }
+            true
+        }
+    }
+}

@@ -59,6 +59,7 @@ pub(crate) fn render_node(
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
+        NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }
 
@@ -629,6 +630,7 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. } => None,
+        NodeSpec::Embed { props } => Some(props.id.clone()),
         NodeSpec::Input { props } => Some(props.id.clone()),
     }
 }
@@ -817,7 +819,10 @@ fn text_weights(node: &NodeSpec, found: &mut Vec<FontWeight>) {
                 .filter_map(|run| run.weight)
                 .for_each(note);
         }
-        NodeSpec::Svg { .. } | NodeSpec::Image { .. } | NodeSpec::Dots { .. } => {}
+        NodeSpec::Svg { .. }
+        | NodeSpec::Image { .. }
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => {}
     }
 }
 

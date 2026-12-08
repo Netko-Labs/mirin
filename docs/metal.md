@@ -1846,6 +1846,91 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   adapters for both), tables, a value's step (`numeric_value_step`), and
   scrolling a node into view on request.
 
+### Embedded surfaces (Linux)
+
+An `embed` node shows what another process draws (a browser engine's web
+page, first: Dashi's browser) as GPU buffers the renderer samples without a
+copy. Metal draws everything around and over it in the same frame, so the
+page gets corner radii, clipping, opacity and overlap like any image.
+
+```json
+{"type":"embed","props":{"id":"page","socket":"/run/user/1000/page.sock","fill":true,"cornerRadius":10}}
+```
+
+Props: `id` (the connection is kept by it across frames), `socket` (the
+producer's absolute socket path), `width`, `height`, `fill`, `cornerRadius`,
+`opacity`. A host that takes it names `MIRIN_METAL_EMBED` and says
+`"embed": true` in its `protocol` line. Linux only; elsewhere the box stays
+empty.
+
+**How it's drawn.** `crates/mirin-metal/src/embed/` connects (and connects
+again whenever the producer goes), and `Window::paint_dmabuf` in sumi
+imports each buffer once through wgpu-hal's Vulkan
+`texture_from_dmabuf_fd` and draws it as a polychrome sprite
+(`sumi-wgpu/src/wgpu_atlas/dmabuf.rs`). The device needs
+`VULKAN_EXTERNAL_MEMORY_DMA_BUF`, which the renderer requests when the
+adapter has it.
+
+**Protocol, version 1.** The producer listens on a `SOCK_SEQPACKET` Unix
+socket. One message per packet, little-endian, a `u32` kind first and the
+fields after it in order, no padding.
+
+| Kind | Direction | Fields |
+| --- | --- | --- |
+| `1` hello | producer → host | `u32 version` (1), first |
+| `2` frame | producer → host | `u64 buffer, u32 width, u32 height, u32 fourcc, u32 stride, u32 offset, u64 modifier, u64 sequence`; the dmabuf as one `SCM_RIGHTS` fd the first time a buffer id is sent |
+| `3` retire | producer → host | `u64 buffer`: it won't be sent again, and the host drops its import |
+| `16` configure | host → producer | `u32 width, u32 height` (device pixels), `f32 scale` |
+| `17` release | host → producer | `u64 buffer`: the host no longer reads it |
+| `18` pointer | host → producer | `u32 action` (0 move, 1 down, 2 up, 3 leave), `u32 button` (1 left, 2 middle, 3 right), `f32 x, f32 y` (logical pixels from the top left), `u32 modifiers`, `u32 clicks` |
+| `19` scroll | host → producer | `f32 x, f32 y, f32 dx, f32 dy` (logical pixels, positive right and down), `u32 modifiers` |
+| `20` focus | host → producer | `u32 focused` |
+| `21` presented | host → producer | `u64 sequence, u64 time_ns` (`CLOCK_MONOTONIC`), `u32 interval_ns` (the display's refresh, `0` if unknown): a frame was first painted |
+
+Modifier bits: shift 1, control 2, alt 4, super 8. Each side skips a kind
+it doesn't know, so new kinds stay version 1. A producer paces its frames
+to `presented` (Chromium's BeginFrames follow it, so a 120 Hz display gets
+120 frames a second); a frame replaced before any paint gets none. A buffer id names one
+buffer for the connection's life. The host releases a buffer one paint
+after a newer one was first painted, so a producer with three buffers never
+waits; with two it waits about a frame.
+
+An embed is drawn at its window's rate, so the window's frame limits apply:
+30 a second while it isn't the active window or the session is in
+power-saver (`inactive_frame_interval`, `low_power_frame_interval`).
+`MIRIN_METAL_TRACE=1` traces each frame's arrival, paint, and release
+(`embed: frame N (buffer B) arrived` / `painted`, `embed: buffer B
+released`), to line up with the producer's own timings.
+
+**What a buffer must be.** The producer is another process, and a layout
+that isn't the buffer's makes the driver read and write outside it: on radv
+that is a GPU page fault and a ring reset. So the host refuses, with a
+logged error and no import:
+
+- a format other than `AR24` (ARGB8888) or `AB24` (ABGR8888);
+- `DRM_FORMAT_MOD_INVALID`. `gbm_bo_create` without a modifier list reports
+  it; allocate with `gbm_bo_create_with_modifiers2`;
+- a linear buffer whose stride is under a row or whose dmabuf is smaller
+  than `offset + stride × height`. A tiled buffer's size is the driver's to
+  check on import.
+
+radv imports a linear image only with a row pitch that is a multiple of 256
+bytes (`ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT` otherwise), so
+a producer pads its rows to 64 pixels and still sends the visible width.
+
+**Known gaps.** No sync_file fence yet: the producer must have finished
+drawing when it sends a frame. The texture's first use transitions it from
+`UNDEFINED` instead of acquiring it from `VK_QUEUE_FAMILY_FOREIGN_EXT`
+(Mesa keeps the contents; the spec doesn't promise it). Premultiplied
+alpha is ignored, which is right for opaque pages. An embed inside a
+retained subtree may not repaint on a new frame.
+
+**The Dashi VM can't show it.** Under Venus, gbm allocates through virgl,
+and Venus can't import those buffers. With tight rows `vkCreateImage`
+refuses the layout; with padded rows Venus aborts the process inside
+`vkGetMemoryFdPropertiesKHR` (`vn_relax`), where no caller can catch it.
+Check embeds on real hardware.
+
 ### macOS
 
 Renders through Metal (the Apple API) with no extra system deps. Not yet

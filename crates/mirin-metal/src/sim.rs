@@ -383,7 +383,8 @@ fn describe(node: &NodeSpec, id: &str) -> String {
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => "absent".to_string(),
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => "absent".to_string(),
         NodeSpec::Input { props } => {
             if props.id == id {
                 "input".to_string()
@@ -416,7 +417,8 @@ fn pressable(node: &NodeSpec, id: &str) -> bool {
         | NodeSpec::Input { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => false,
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => false,
     }
 }
 

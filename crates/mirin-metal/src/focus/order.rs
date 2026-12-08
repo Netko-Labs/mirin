@@ -128,7 +128,8 @@ impl Order {
             NodeSpec::Text { .. }
             | NodeSpec::Svg { .. }
             | NodeSpec::Image { .. }
-            | NodeSpec::Dots { .. } => {}
+            | NodeSpec::Dots { .. }
+            | NodeSpec::Embed { .. } => {}
         }
     }
 

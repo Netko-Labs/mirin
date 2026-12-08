@@ -207,6 +207,8 @@ pub(crate) struct RootView {
     pub(crate) group: Option<u64>,
     /// Views whose opacity loops, and the timer for their next step (`pulse.rs`).
     pub(crate) pulses: crate::pulse::Pulses,
+    /// What other processes draw into this window, by node id (`embed.rs`).
+    pub(crate) embeds: crate::embed::Embeds,
 }
 
 /// A view with `onKeyDown`: its focus, and whether it still has to take it.
@@ -239,6 +241,7 @@ impl RootView {
             reveals: Vec::new(),
             drawn_generation: u64::MAX,
             image_errors: crate::media::ImageErrors::default(),
+            embeds: crate::embed::Embeds::default(),
             keeps_length: false,
             text_group: None,
             lists: HashMap::new(),
@@ -494,6 +497,7 @@ impl Render for RootView {
         self.text_group = None;
         self.pulses.begin(cx.background_executor().now());
         let content = render_node(&tree, self, window, cx);
+        self.embeds.keep(&tree);
         self.pulses.schedule(cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
