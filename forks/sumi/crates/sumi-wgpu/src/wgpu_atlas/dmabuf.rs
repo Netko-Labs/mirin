@@ -57,6 +57,50 @@ fn texture_format(fourcc: u32) -> Result<wgpu::TextureFormat> {
     }
 }
 
+/// `DRM_FORMAT_MOD_INVALID`: a buffer whose layout its allocator didn't say
+/// (gbm_bo_create without a modifier list).
+const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
+const MOD_LINEAR: u64 = 0;
+
+/// Refuses a buffer whose layout can't be trusted. The producer is another
+/// process: given a layout that isn't the buffer's, the driver reads and
+/// writes outside it, and the GPU faults (an invalid modifier did, on radv).
+/// A linear buffer is checked whole; for a tiled one the driver checks the
+/// size on import.
+fn check_layout(image: &DmaBufImage) -> Result<()> {
+    if image.modifier == MOD_INVALID {
+        bail!(
+            "dmabuf {} has no modifier (DRM_FORMAT_MOD_INVALID): allocate it with a modifier list",
+            image.id
+        );
+    }
+    if image.modifier != MOD_LINEAR {
+        return Ok(());
+    }
+    let row = u64::from(image.width) * 4;
+    if u64::from(image.stride) < row {
+        bail!(
+            "dmabuf {}: stride {} is under a {}-pixel row",
+            image.id,
+            image.stride,
+            image.width
+        );
+    }
+    let needs = u64::from(image.offset) + u64::from(image.stride) * u64::from(image.height);
+    // The dmabuf's size, by seeking a duplicate to its end (a dmabuf's
+    // offset means nothing to anyone else).
+    let mut file = std::fs::File::from(image.fd.try_clone().context("duplicating the dmabuf")?);
+    let size = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))
+        .context("measuring the dmabuf")?;
+    if size < needs {
+        bail!(
+            "dmabuf {} is {size} bytes, its layout needs {needs}",
+            image.id
+        );
+    }
+    Ok(())
+}
+
 impl WgpuAtlasTextures {
     pub(super) fn import_dmabuf(&mut self, image: &DmaBufImage) -> Result<Option<AtlasTile>> {
         if let Some(imported) = self.dmabufs.get(&image.id) {
@@ -85,6 +129,7 @@ impl WgpuAtlasTextures {
             );
         }
         let format = texture_format(image.fourcc)?;
+        check_layout(image)?;
         let texture = self.create_dmabuf_texture(image, format)?;
         let tile = self.push_external(texture, format, image);
         self.dmabufs.insert(
@@ -170,12 +215,13 @@ impl WgpuAtlasTextures {
         // contents are the producer's, so it counts as cleared (see the gaps
         // in the module docs).
         Ok(unsafe {
-            self.device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
-                hal_texture,
-                &descriptor,
-                wgpu::TextureUses::UNINITIALIZED,
-                true,
-            )
+            self.device
+                .create_texture_from_hal::<wgpu::hal::api::Vulkan>(
+                    hal_texture,
+                    &descriptor,
+                    wgpu::TextureUses::UNINITIALIZED,
+                    true,
+                )
         })
     }
 
@@ -224,5 +270,48 @@ impl WgpuAtlasTextures {
                 size,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A buffer of `bytes` (a file, measured the way a dmabuf is).
+    fn image(bytes: u64, width: u32, height: u32, stride: u32, modifier: u64) -> DmaBufImage {
+        let path = std::env::temp_dir().join(format!(
+            "sumi-dmabuf-{}-{bytes}-{stride}-{modifier}",
+            std::process::id()
+        ));
+        let file = std::fs::File::create(&path).expect("a temporary file");
+        file.set_len(bytes).expect("sized");
+        let _ = std::fs::remove_file(&path);
+        DmaBufImage {
+            id: 1,
+            width,
+            height,
+            fourcc: DmaBufImage::ARGB8888,
+            modifier,
+            offset: 0,
+            stride,
+            fd: file.into(),
+        }
+    }
+
+    #[test]
+    fn refuses_an_unknown_modifier() {
+        assert!(check_layout(&image(3584 * 592, 852, 592, 3584, MOD_INVALID)).is_err());
+    }
+
+    #[test]
+    fn checks_a_linear_buffer_whole() {
+        assert!(check_layout(&image(3584 * 592, 852, 592, 3584, MOD_LINEAR)).is_ok());
+        assert!(check_layout(&image(3584 * 591, 852, 592, 3584, MOD_LINEAR)).is_err());
+        assert!(check_layout(&image(3000 * 592, 852, 592, 3000, MOD_LINEAR)).is_err());
+    }
+
+    #[test]
+    fn leaves_a_tiled_buffer_to_the_driver() {
+        assert!(check_layout(&image(4096, 852, 592, 3584, 0x0200_0000_0000_0001)).is_ok());
     }
 }
