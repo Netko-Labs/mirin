@@ -33,6 +33,9 @@ pub(crate) struct Frame {
 struct State {
     connected: bool,
     newest: Option<Frame>,
+    /// Whether the window has taken `newest` to paint. A frame replaced
+    /// before that was never read: its buffer goes straight back.
+    newest_taken: bool,
     /// Every buffer of this connection, by the producer's id.
     buffers: HashMap<u64, Arc<DmaBufImage>>,
     /// Atlas ids of buffers gone (retired, or their connection closed), for
@@ -69,6 +72,7 @@ impl Link {
     /// The newest frame, and the atlas ids of buffers gone since last asked.
     pub(crate) fn take(&self) -> (Option<Frame>, Vec<u64>) {
         let mut state = lock(&self.state);
+        state.newest_taken |= state.newest.is_some();
         (state.newest.clone(), std::mem::take(&mut state.gone))
     }
 
@@ -214,6 +218,18 @@ fn read(socket: &OwnedFd, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) 
     }
 }
 
+/// Gives `buffer` back to the producer: the window never read it. The window
+/// releases the buffers it painted itself (`linux.rs`), one paint late.
+fn release(state: &State, buffer: u64) {
+    if let Some(socket) = &state.socket {
+        let _ = rustix::net::send(
+            socket.as_fd(),
+            &protocol::encode(&ToProducer::Release { buffer }),
+            SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
+        );
+    }
+}
+
 /// Applies one message; whether the window has something new to paint.
 fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: u32) -> bool {
     match message {
@@ -246,7 +262,14 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
                     image
                 }
             };
-            state.newest = Some(Frame { info, image });
+            let replaced = state.newest.replace(Frame { info, image });
+            let taken = std::mem::replace(&mut state.newest_taken, false);
+            match replaced {
+                Some(skipped) if !taken && skipped.info.buffer != info.buffer => {
+                    release(state, skipped.info.buffer);
+                }
+                _ => {}
+            }
             true
         }
         FromProducer::Retire { buffer } => {
