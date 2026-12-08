@@ -53,7 +53,7 @@ pub(crate) use linux::Embeds;
 /// Elsewhere there is nothing to connect: an embed is an empty box.
 #[cfg(not(target_os = "linux"))]
 #[derive(Default)]
-pub(crate) struct Embeds;
+pub(crate) struct Embeds {}
 
 #[cfg(not(target_os = "linux"))]
 impl Embeds {
