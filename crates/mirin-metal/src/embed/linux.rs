@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use sumi::{
-    canvas, prelude::*, px, AnyElement, Bounds, Context, Corners, Div, Modifiers, MouseButton,
+    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, Modifiers, MouseButton,
     Pixels, Point, Stateful, Window,
 };
 
@@ -163,7 +163,7 @@ impl Embed {
 
     /// Paints the newest frame over `bounds` and tells the producer what
     /// changed: its size, and buffers it may draw into again.
-    fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window) {
+    fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window, cx: &App) {
         self.bounds.set(bounds);
         let scale = window.scale_factor();
         let size = (
@@ -211,6 +211,17 @@ impl Embed {
                 "embed: frame {} (buffer {buffer}) painted",
                 frame.info.sequence
             ));
+            // When, and at what rate, so the producer paces to the display
+            // (Chromium's BeginFrames follow it) instead of guessing 60 Hz.
+            let interval_ns = window
+                .refresh_interval(cx)
+                .and_then(|interval| u32::try_from(interval.as_nanos()).ok())
+                .unwrap_or(0);
+            self.link.send(&ToProducer::Presented {
+                sequence: frame.info.sequence,
+                time_ns: monotonic_ns(),
+                interval_ns,
+            });
         }
         match self.painted.replace(Some(buffer)) {
             Some(previous) if previous != buffer => {
@@ -236,7 +247,7 @@ pub(super) fn render(
     let element = sized.child(
         canvas(
             |_, _, _| (),
-            move |bounds, (), window, _| painter.paint(bounds, radius, window),
+            move |bounds, (), window, cx| painter.paint(bounds, radius, window, cx),
         )
         .size_full(),
     );
@@ -301,4 +312,11 @@ pub(super) fn render(
             }
         })
         .into_any_element()
+}
+
+/// Now on `CLOCK_MONOTONIC`, the clock producers time frames on (Chromium's
+/// `base::TimeTicks` on Linux).
+fn monotonic_ns() -> u64 {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
 }

@@ -39,8 +39,9 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # version wgpu already builds.
 ash = "0.38"
 # The embed's socket to its producer, with the dmabufs it passes (src/embed/);
-# the version sumi's tree already builds.
-rustix = { version = "1", features = ["net"] }
+# the version sumi's tree already builds. `time` for the monotonic clock a
+# `presented` message carries.
+rustix = { version = "1", features = ["net", "time"] }
 # Publish the accessibility tree over AT-SPI (src/access/linux.rs), so Orca
 # reads Metal's UI; on zbus 5, which sumi's tree already builds.
 accesskit_unix = "0.24"

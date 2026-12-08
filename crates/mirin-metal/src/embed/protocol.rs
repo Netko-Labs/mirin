@@ -62,6 +62,15 @@ pub(crate) enum ToProducer {
     },
     /// `20`: whether the embed has the keyboard.
     Focus { focused: bool },
+    /// `21`: frame `sequence` was first painted at `time_ns`
+    /// (`CLOCK_MONOTONIC`), in a window whose display refreshes every
+    /// `interval_ns` (`0` when the host doesn't know). A producer paces
+    /// its frames to it.
+    Presented {
+        sequence: u64,
+        time_ns: u64,
+        interval_ns: u32,
+    },
 }
 
 /// A pointer event.
@@ -185,6 +194,16 @@ pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
             u32(&mut out, 20);
             u32(&mut out, u32::from(focused));
         }
+        ToProducer::Presented {
+            sequence,
+            time_ns,
+            interval_ns,
+        } => {
+            u32(&mut out, 21);
+            out.extend_from_slice(&sequence.to_le_bytes());
+            out.extend_from_slice(&time_ns.to_le_bytes());
+            u32(&mut out, interval_ns);
+        }
     }
     out
 }
@@ -288,5 +307,14 @@ mod tests {
             .len(),
             24
         );
+        let presented = encode(&ToProducer::Presented {
+            sequence: 5,
+            time_ns: 1_000,
+            interval_ns: 8_333_333,
+        });
+        assert_eq!(presented.len(), 24);
+        assert_eq!(&presented[..4], &21u32.to_le_bytes());
+        assert_eq!(&presented[4..12], &5u64.to_le_bytes());
+        assert_eq!(&presented[20..], &8_333_333u32.to_le_bytes());
     }
 }

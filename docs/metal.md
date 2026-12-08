@@ -1885,8 +1885,12 @@ fields after it in order, no padding.
 | `18` pointer | host → producer | `u32 action` (0 move, 1 down, 2 up, 3 leave), `u32 button` (1 left, 2 middle, 3 right), `f32 x, f32 y` (logical pixels from the top left), `u32 modifiers`, `u32 clicks` |
 | `19` scroll | host → producer | `f32 x, f32 y, f32 dx, f32 dy` (logical pixels, positive right and down), `u32 modifiers` |
 | `20` focus | host → producer | `u32 focused` |
+| `21` presented | host → producer | `u64 sequence, u64 time_ns` (`CLOCK_MONOTONIC`), `u32 interval_ns` (the display's refresh, `0` if unknown): a frame was first painted |
 
-Modifier bits: shift 1, control 2, alt 4, super 8. A buffer id names one
+Modifier bits: shift 1, control 2, alt 4, super 8. Each side skips a kind
+it doesn't know, so new kinds stay version 1. A producer paces its frames
+to `presented` (Chromium's BeginFrames follow it, so a 120 Hz display gets
+120 frames a second); a frame replaced before any paint gets none. A buffer id names one
 buffer for the connection's life. The host releases a buffer one paint
 after a newer one was first painted, so a producer with three buffers never
 waits; with two it waits about a frame.
