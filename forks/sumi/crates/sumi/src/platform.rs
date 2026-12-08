@@ -1879,10 +1879,63 @@ pub trait PlatformAtlas {
     ) -> Result<Option<AtlasTile>>;
     fn remove(&self, key: &AtlasKey);
 
+    /// mirin: the tile showing `image`, a buffer another process drew into,
+    /// imported on first use and kept by [`DmaBufImage::id`] until
+    /// [`PlatformAtlas::release_dmabuf`]. `None` where the renderer can't
+    /// import buffers (another backend, or a driver without the extensions).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn import_dmabuf(&self, _image: &DmaBufImage) -> Result<Option<AtlasTile>> {
+        Ok(None)
+    }
+
+    /// mirin: forgets the texture imported for the buffer `id`, once its
+    /// producer has retired the buffer. Unknown ids are ignored.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn release_dmabuf(&self, _id: u64) {}
+
     #[cfg(any(test, feature = "test-support"))]
     fn contains(&self, _key: &AtlasKey) -> bool {
         false
     }
+}
+
+/// mirin: a single-plane GPU buffer (a Linux dmabuf) that another process
+/// drew into, such as a web page from a browser engine, shown by
+/// [`Window::paint_dmabuf`](crate::Window::paint_dmabuf) without a copy.
+///
+/// The producer must have finished drawing before the buffer is painted
+/// (wait on its fence first), and must not draw into it again until the
+/// consumer says it is done with it.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[derive(Debug)]
+pub struct DmaBufImage {
+    /// The producer's name for this buffer. A producer reuses a few buffers
+    /// in turn, and the renderer imports each one once, by this id.
+    pub id: u64,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The DRM fourcc of its pixels. `AR24` (ARGB8888) and `AB24`
+    /// (ABGR8888) are drawn; formats without alpha are refused, since the
+    /// renderer would read their padding as alpha.
+    pub fourcc: u32,
+    /// The DRM format modifier of its layout.
+    pub modifier: u64,
+    /// The plane's offset in bytes.
+    pub offset: u32,
+    /// The plane's row stride in bytes.
+    pub stride: u32,
+    /// The dmabuf. Importing duplicates it, so this one stays the caller's.
+    pub fd: std::os::fd::OwnedFd,
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+impl DmaBufImage {
+    /// DRM_FORMAT_ARGB8888: B, G, R, A bytes in memory.
+    pub const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+    /// DRM_FORMAT_ABGR8888: R, G, B, A bytes in memory.
+    pub const ABGR8888: u32 = u32::from_le_bytes(*b"AB24");
 }
 
 #[doc(hidden)]

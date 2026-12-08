@@ -8,6 +8,7 @@ use serde::Deserialize;
 mod access;
 
 pub use crate::dots::DotsProps;
+pub use crate::embed::EmbedProps;
 pub use crate::grid::GridTrack;
 pub use access::{AccessProps, AccessValue, Orientation, Tristate};
 
@@ -43,6 +44,8 @@ pub enum NodeSpec {
     /// A row or field of dots in two colours, drawn in one paint and no
     /// element per dot (`dots.rs`): progress, a history, a picture in dots.
     Dots { props: DotsProps },
+    /// What another process draws, shown without a copy (`embed.rs`).
+    Embed { props: EmbedProps },
 }
 
 impl NodeSpec {
@@ -64,6 +67,7 @@ impl NodeSpec {
             NodeSpec::Svg { props } => props.id.as_deref(),
             NodeSpec::Image { props } => props.id.as_deref(),
             NodeSpec::Dots { props } => props.id.as_deref(),
+            NodeSpec::Embed { props } => Some(props.id.as_str()),
         }
     }
 }
@@ -722,7 +726,8 @@ pub(crate) fn collect_inputs<'a>(node: &'a NodeSpec, out: &mut Vec<&'a InputProp
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => {}
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => {}
         NodeSpec::Input { props } => out.push(props),
     }
 }

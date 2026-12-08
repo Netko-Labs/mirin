@@ -6404,6 +6404,51 @@ impl Window {
         });
     }
 
+    /// mirin: paints a buffer another process drew into (a dmabuf) over
+    /// `bounds`, stretched to fill them, with `corner_radii`, clipped like any
+    /// sprite. Returns `false` when this renderer can't import buffers, so the
+    /// caller can say so instead of showing nothing.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn paint_dmabuf(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        image: &crate::DmaBufImage,
+    ) -> Result<bool> {
+        self.invalidator.debug_assert_paint();
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO {
+            return Ok(true);
+        }
+        let Some(tile) = self.sprite_atlas.import_dmabuf(image)? else {
+            return Ok(false);
+        };
+        let content_mask = self.snapped_content_mask();
+        let corner_radii = corner_radii
+            .clamp_radii_for_quad_size(bounds.size)
+            .scale(self.scale_factor());
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            pad: 0,
+            grayscale: false.into(),
+            bounds: self.snap_bounds(bounds),
+            content_mask,
+            corner_radii,
+            tile,
+            opacity,
+        });
+        Ok(true)
+    }
+
+    /// mirin: forgets the texture imported for the dmabuf `id`
+    /// ([`Window::paint_dmabuf`]), once its producer has retired the buffer.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn release_dmabuf(&self, id: u64) {
+        self.sprite_atlas.release_dmabuf(id);
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         for frame_index in 0..data.frame_count() {

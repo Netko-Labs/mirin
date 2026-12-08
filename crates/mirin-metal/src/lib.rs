@@ -21,6 +21,7 @@ mod drag;
 mod drive;
 mod edges;
 mod edit;
+mod embed;
 mod events;
 mod field;
 mod focus;
@@ -64,6 +65,7 @@ pub use access::{ACCESSIBLE_MARKER, ACCESS_ROLES_MARKER, APP_NAME_VAR, FIELD_TEX
 pub use check::SETTLE_MARKER;
 pub use dots::{DotsProps, DOTS_MARKER};
 pub use drive::{run, run_deferred, HostMessage, OPEN_MIN_SIZE_MARKER, RESIDENT_MARKER};
+pub use embed::{EmbedProps, EMBED_MARKER};
 pub use events::{AccessAction, EventKind, Modifiers, NativeUiEvent, PointerPhase};
 pub use focus::{
     FocusCommand, FOCUS_COMMANDS_MARKER, FOCUS_EVENTS_MARKER, FOCUS_MARKER, GROUP_ENDS_MARKER,

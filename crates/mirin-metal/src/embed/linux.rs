@@ -1,0 +1,297 @@
+//! The embed on Linux: its connection, its paint, and the input it sends.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use futures::StreamExt as _;
+use sumi::{
+    canvas, prelude::*, px, AnyElement, Bounds, Context, Corners, Div, Modifiers, MouseButton,
+    Pixels, Point, Stateful, Window,
+};
+
+use super::link::Link;
+use super::protocol::{modifiers, Pointer, PointerAction, ToProducer};
+use super::EmbedProps;
+use crate::tree::NodeSpec;
+use crate::window::RootView;
+
+/// The embeds of a window, by id.
+#[derive(Default)]
+pub(crate) struct Embeds {
+    embeds: HashMap<String, Rc<Embed>>,
+    next_serial: u32,
+}
+
+struct Embed {
+    link: Link,
+    /// The size and scale last told to the producer.
+    told: Cell<Option<(u32, u32, u32)>>,
+    /// Where the embed was painted, for the pointer's position in it.
+    bounds: Cell<Bounds<Pixels>>,
+    /// The buffer painted last, and one to release on the next paint.
+    painted: Cell<Option<u64>>,
+    releasing: Cell<Option<u64>>,
+    /// The renderer couldn't import a buffer (said once).
+    refused: Cell<bool>,
+    /// Errors said once each.
+    said: RefCell<Option<String>>,
+}
+
+impl Embeds {
+    fn get_or_open(&mut self, props: &EmbedProps, cx: &mut Context<RootView>) -> Rc<Embed> {
+        if let Some(embed) = self.embeds.get(&props.id) {
+            if embed.link.path == props.socket {
+                return Rc::clone(embed);
+            }
+        }
+        let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
+        cx.spawn(async move |this, cx| {
+            while wake_rx.next().await.is_some() {
+                // The window may be gone: nothing left to paint.
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        self.next_serial = self.next_serial.wrapping_add(1);
+        let link = Link::open(
+            props.socket.clone(),
+            self.next_serial,
+            Box::new(move || {
+                let _ = wake_tx.unbounded_send(());
+            }),
+        );
+        let embed = Rc::new(Embed {
+            link,
+            told: Cell::new(None),
+            bounds: Cell::new(Bounds::default()),
+            painted: Cell::new(None),
+            releasing: Cell::new(None),
+            refused: Cell::new(false),
+            said: RefCell::new(None),
+        });
+        self.embeds.insert(props.id.clone(), Rc::clone(&embed));
+        embed
+    }
+
+    /// Closes the connections of embeds no longer in `tree`. By the tree,
+    /// not by what a frame rendered: a retained subtree (`retain.rs`) isn't
+    /// rendered again, and its embeds are still there.
+    pub(crate) fn keep(&mut self, tree: &NodeSpec) {
+        if self.embeds.is_empty() {
+            return;
+        }
+        let mut ids = Vec::new();
+        collect_ids(tree, &mut ids);
+        self.embeds.retain(|id, _| ids.contains(&id.as_str()));
+    }
+}
+
+fn collect_ids<'a>(node: &'a NodeSpec, out: &mut Vec<&'a str>) {
+    match node {
+        NodeSpec::Embed { props } => out.push(&props.id),
+        NodeSpec::View { children, .. } => {
+            for child in children {
+                collect_ids(child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn modifier_bits(modifiers: &Modifiers) -> u32 {
+    let mut bits = 0;
+    for (on, bit) in [
+        (modifiers.shift, modifiers::SHIFT),
+        (modifiers.control, modifiers::CONTROL),
+        (modifiers.alt, modifiers::ALT),
+        (modifiers.platform, modifiers::SUPER),
+    ] {
+        if on {
+            bits |= bit;
+        }
+    }
+    bits
+}
+
+fn button_number(button: MouseButton) -> Option<u32> {
+    match button {
+        MouseButton::Left => Some(1),
+        MouseButton::Middle => Some(2),
+        MouseButton::Right => Some(3),
+        MouseButton::Navigate(_) => None,
+    }
+}
+
+impl Embed {
+    fn local(&self, position: Point<Pixels>) -> (f32, f32) {
+        let origin = self.bounds.get().origin;
+        (
+            f32::from(position.x - origin.x),
+            f32::from(position.y - origin.y),
+        )
+    }
+
+    fn pointer(
+        &self,
+        action: PointerAction,
+        button: u32,
+        position: Point<Pixels>,
+        mods: u32,
+        clicks: u32,
+    ) {
+        let (x, y) = self.local(position);
+        self.link.send(&ToProducer::Pointer(Pointer {
+            action,
+            button,
+            x,
+            y,
+            modifiers: mods,
+            clicks,
+        }));
+    }
+
+    fn say_once(&self, message: String) {
+        let mut said = self.said.borrow_mut();
+        if said.as_deref() != Some(message.as_str()) {
+            eprintln!("[mirin-metal] embed {}: {message}", self.link.path);
+            *said = Some(message);
+        }
+    }
+
+    /// Paints the newest frame over `bounds` and tells the producer what
+    /// changed: its size, and buffers it may draw into again.
+    fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window) {
+        self.bounds.set(bounds);
+        let scale = window.scale_factor();
+        let size = (
+            (f32::from(bounds.size.width) * scale).round() as u32,
+            (f32::from(bounds.size.height) * scale).round() as u32,
+            scale.to_bits(),
+        );
+        if self.link.is_connected() && self.told.get() != Some(size) {
+            self.link.send(&ToProducer::Configure {
+                width: size.0,
+                height: size.1,
+                scale,
+            });
+            self.told.set(Some(size));
+        } else if !self.link.is_connected() {
+            self.told.set(None);
+        }
+        if let Some(buffer) = self.releasing.take() {
+            self.link.send(&ToProducer::Release { buffer });
+        }
+        let (frame, gone) = self.link.take();
+        for id in gone {
+            window.release_dmabuf(id);
+        }
+        let Some(frame) = frame else {
+            return;
+        };
+        match window.paint_dmabuf(bounds, Corners::all(px(radius)), &frame.image) {
+            Ok(true) => {}
+            Ok(false) => {
+                if !self.refused.replace(true) {
+                    self.say_once("this renderer can't show other processes' buffers".into());
+                }
+                return;
+            }
+            Err(error) => {
+                self.say_once(format!("{error:#}"));
+                return;
+            }
+        }
+        let buffer = frame.info.buffer;
+        match self.painted.replace(Some(buffer)) {
+            Some(previous) if previous != buffer => {
+                // Released on the next paint, once this frame has gone to
+                // the GPU; asked for now, so an idle window still sends it.
+                self.releasing.set(Some(previous));
+                window.request_animation_frame();
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn render(
+    props: &EmbedProps,
+    sized: Stateful<Div>,
+    view: &mut RootView,
+    cx: &mut Context<RootView>,
+) -> AnyElement {
+    let embed = view.embeds.get_or_open(props, cx);
+    let radius = props.corner_radius;
+    let painter = Rc::clone(&embed);
+    let element = sized.child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| painter.paint(bounds, radius, window),
+        )
+        .size_full(),
+    );
+    let (down, up, moving, wheel, hover) = (
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+    );
+    let (focus, blur) = (Rc::clone(&embed), Rc::clone(&embed));
+    element
+        .on_mouse_down_out(move |_, _, _| {
+            blur.link.send(&ToProducer::Focus { focused: false });
+        })
+        .on_any_mouse_down(move |event, _, _| {
+            focus.link.send(&ToProducer::Focus { focused: true });
+            if let Some(button) = button_number(event.button) {
+                down.pointer(
+                    PointerAction::Down,
+                    button,
+                    event.position,
+                    modifier_bits(&event.modifiers),
+                    event.click_count as u32,
+                );
+            }
+        })
+        .capture_any_mouse_up(move |event, _, _| {
+            if let Some(button) = button_number(event.button) {
+                up.pointer(
+                    PointerAction::Up,
+                    button,
+                    event.position,
+                    modifier_bits(&event.modifiers),
+                    event.click_count as u32,
+                );
+            }
+        })
+        .on_mouse_move(move |event, _, _| {
+            moving.pointer(
+                PointerAction::Move,
+                0,
+                event.position,
+                modifier_bits(&event.modifiers),
+                0,
+            );
+        })
+        .on_scroll(move |event, _, _| {
+            let delta = event.delta.pixel_delta(px(40.0));
+            let (x, y) = wheel.local(event.position);
+            wheel.link.send(&ToProducer::Scroll {
+                x,
+                y,
+                dx: -f32::from(delta.x),
+                dy: -f32::from(delta.y),
+                modifiers: modifier_bits(&event.modifiers),
+            });
+        })
+        .on_hover(move |hovered, _, _| {
+            if !hovered {
+                hover.pointer(PointerAction::Leave, 0, Point::default(), 0, 0);
+            }
+        })
+        .into_any_element()
+}

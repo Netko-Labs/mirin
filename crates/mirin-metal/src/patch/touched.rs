@@ -64,7 +64,8 @@ impl Touched {
             NodeSpec::Text { .. }
             | NodeSpec::Svg { .. }
             | NodeSpec::Image { .. }
-            | NodeSpec::Dots { .. } => Self::NONE,
+            | NodeSpec::Dots { .. }
+            | NodeSpec::Embed { .. } => Self::NONE,
         }
     }
 
