@@ -1038,10 +1038,10 @@ export interface LayoutNode {
   height: number;
 }
 
-/** An interaction event coming back from the native UI. */
 /** A window's appearance, as the platform says it (`useWindowAppearance`). */
 export type WindowAppearance = "light" | "dark";
 
+/** An interaction event coming back from the native UI. */
 export type NativeEvent =
   /** `modifiers` is absent from a host older than `MIRIN_METAL_FOCUS`. */
   | { type: "press"; nodeId: string; bounds?: Bounds; modifiers?: Modifiers }
