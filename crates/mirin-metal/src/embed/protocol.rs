@@ -71,6 +71,46 @@ pub(crate) enum ToProducer {
         time_ns: u64,
         interval_ns: u32,
     },
+    /// `22`: a key went down, came up or repeated while the embed has the
+    /// keyboard. `code` is the Linux evdev code (`0` when the host doesn't
+    /// know it), and `key` the W3C `KeyboardEvent.key` value ("a", "A",
+    /// "Enter", "ArrowLeft", "Unidentified"), sent as `KEY_BYTES` of UTF-8
+    /// padded with zeros.
+    Key {
+        action: KeyAction,
+        code: u32,
+        modifiers: u32,
+        key: KeyValue,
+    },
+}
+
+/// What a key did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum KeyAction {
+    Down = 0,
+    Up = 1,
+    /// Held down: the system's key repeat.
+    Repeat = 2,
+}
+
+/// The bytes a `key` message gives its value.
+pub(crate) const KEY_BYTES: usize = 24;
+
+/// A W3C key value cut to whole characters within `KEY_BYTES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct KeyValue([u8; KEY_BYTES]);
+
+impl KeyValue {
+    pub(crate) fn new(value: &str) -> Self {
+        let mut end = value.len().min(KEY_BYTES);
+        while !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut bytes = [0; KEY_BYTES];
+        bytes[..end].copy_from_slice(&value.as_bytes()[..end]);
+        Self(bytes)
+    }
 }
 
 /// A pointer event.
@@ -204,6 +244,18 @@ pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
             out.extend_from_slice(&time_ns.to_le_bytes());
             u32(&mut out, interval_ns);
         }
+        ToProducer::Key {
+            action,
+            code,
+            modifiers,
+            key,
+        } => {
+            u32(&mut out, 22);
+            u32(&mut out, action as u32);
+            u32(&mut out, code);
+            u32(&mut out, modifiers);
+            out.extend_from_slice(&key.0);
+        }
     }
     out
 }
@@ -316,5 +368,25 @@ mod tests {
         assert_eq!(&presented[..4], &21u32.to_le_bytes());
         assert_eq!(&presented[4..12], &5u64.to_le_bytes());
         assert_eq!(&presented[20..], &8_333_333u32.to_le_bytes());
+        let key = encode(&ToProducer::Key {
+            action: KeyAction::Repeat,
+            code: 30,
+            modifiers: modifiers::SHIFT,
+            key: KeyValue::new("A"),
+        });
+        assert_eq!(key.len(), 16 + KEY_BYTES);
+        assert!(key.len() <= MAX_MESSAGE);
+        assert_eq!(&key[..4], &22u32.to_le_bytes());
+        assert_eq!(&key[4..8], &2u32.to_le_bytes());
+        assert_eq!(&key[16..18], b"A\0");
+    }
+
+    #[test]
+    fn key_values_are_cut_at_a_character() {
+        // 23 bytes of ASCII, then a two-byte character that doesn't fit.
+        let value = format!("{}é", "a".repeat(23));
+        let cut = KeyValue::new(&value);
+        assert_eq!(&cut.0[..23], "a".repeat(23).as_bytes());
+        assert_eq!(cut.0[23], 0);
     }
 }

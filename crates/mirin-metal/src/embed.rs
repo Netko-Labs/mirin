@@ -6,7 +6,7 @@
 //!
 //! The producer listens on a Unix socket (`socket`); the embed connects to
 //! it, and again whenever it goes away (`embed/link.rs`). Frames come in with
-//! their buffers. The embed tells the producer its size and scale, the
+//! their buffers. The embed tells the producer its size and scale, the keys,
 //! pointer and the wheel, and when it is done reading a buffer
 //! (`embed/protocol.rs`; the specification is `docs/metal.md`, "Embedded
 //! surfaces"). Linux only: elsewhere the box stays empty.
@@ -21,6 +21,8 @@ use sumi::{div, prelude::*, px, AnyElement, Context};
 
 use crate::window::RootView;
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod keys;
 #[cfg(target_os = "linux")]
 mod link;
 #[cfg(target_os = "linux")]

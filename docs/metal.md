@@ -1886,6 +1886,14 @@ fields after it in order, no padding.
 | `19` scroll | host → producer | `f32 x, f32 y, f32 dx, f32 dy` (logical pixels, positive right and down), `u32 modifiers` |
 | `20` focus | host → producer | `u32 focused` |
 | `21` presented | host → producer | `u64 sequence, u64 time_ns` (`CLOCK_MONOTONIC`), `u32 interval_ns` (the display's refresh, `0` if unknown): a frame was first painted |
+| `22` key | host → producer | `u32 action` (0 down, 1 up, 2 repeat), `u32 code` (Linux evdev code, `0` if unknown), `u32 modifiers`, `u8[24] key`: the W3C `KeyboardEvent.key` value ("a", "A", "Enter", "ArrowLeft", "Unidentified") in UTF-8, cut to whole characters and padded with zeros |
+
+A press on an embed gives it the keyboard (and sends `focus`); its keys
+then go to the producer and stop there. The key value is the character the
+key types, or the key's W3C name; with control held a key types nothing and
+is named by its character ("c"). Modifier keys alone send no `key` (their
+state rides on every message), and `code` is `0` until sumi's key events
+carry the evdev code.
 
 Modifier bits: shift 1, control 2, alt 4, super 8. Each side skips a kind
 it doesn't know, so new kinds stay version 1. A producer paces its frames
