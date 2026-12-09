@@ -1014,6 +1014,7 @@ mod tests {
                     },
                     is_held: false,
                     prefer_character_input,
+                    key_code: None,
                 }),
                 cx,
             )

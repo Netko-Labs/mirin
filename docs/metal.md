@@ -1903,9 +1903,10 @@ fields after it in order, no padding.
 A press on an embed gives it the keyboard (and sends `focus`); its keys
 then go to the producer and stop there. The key value is the character the
 key types, or the key's W3C name; with control held a key types nothing and
-is named by its character ("c"). Modifier keys alone send no `key` (their
-state rides on every message), and `code` is `0` until sumi's key events
-carry the evdev code.
+is named by its character ("c"). `code` is the evdev code sumi's key events
+carry (`KeyDownEvent::key_code`, from Wayland's and X11's keycodes); it is
+`0` for text an input method commits. Modifier keys alone send no `key`
+(their state rides on every message).
 
 Modifier bits: shift 1, control 2, alt 4, super 8. Each side skips a kind
 it doesn't know, so new kinds stay version 1. A producer paces its frames

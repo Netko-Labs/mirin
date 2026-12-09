@@ -2418,6 +2418,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                             keystroke: keystroke.clone(),
                             is_held: false,
                             prefer_character_input: false,
+                            // mirin: wl_keyboard's key is the evdev code.
+                            key_code: Some(key),
                         });
 
                         state.repeat.current_id += 1;
@@ -2433,6 +2435,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                     keystroke,
                                     is_held: true,
                                     prefer_character_input: false,
+                                    // mirin: wl_keyboard's key is the evdev code.
+                                    key_code: Some(key),
                                 });
                                 let this = this.clone();
                                 move |event_timestamp, _metadata, _| {
@@ -2466,6 +2470,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     wl_keyboard::KeyState::Released if !keysym.is_modifier_key() => {
                         let input = PlatformInput::KeyUp(KeyUpEvent {
                             keystroke: keystroke_from_xkb(keymap_state, state.modifiers, keycode),
+                            // mirin: wl_keyboard's key is the evdev code.
+                            key_code: Some(key),
                         });
 
                         if state.repeat.current_keycode == Some(keycode) {
@@ -2522,6 +2528,8 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                             },
                             is_held: false,
                             prefer_character_input: false,
+                            // mirin: text from the input method has no key.
+                            key_code: None,
                         }));
                     } else {
                         window.handle_ime(ImeInput::InsertText(commit_text));

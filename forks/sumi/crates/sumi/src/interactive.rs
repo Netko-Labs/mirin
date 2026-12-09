@@ -32,6 +32,11 @@ pub struct KeyDownEvent {
     /// Whether to prefer character input over keybindings for this keystroke.
     /// In some cases, like AltGr on Windows, modifiers are significant for character input.
     pub prefer_character_input: bool,
+
+    // mirin: the physical key, for embeds that pass keys on (Metal's `embed`).
+    /// The physical key: the Linux evdev code on Linux (Wayland and X11).
+    /// `None` on other platforms and for keystrokes made up in code.
+    pub key_code: Option<u32>,
 }
 
 impl Sealed for KeyDownEvent {}
@@ -47,6 +52,10 @@ impl KeyEvent for KeyDownEvent {}
 pub struct KeyUpEvent {
     /// The keystroke that was released.
     pub keystroke: Keystroke,
+
+    // mirin: the physical key, as `KeyDownEvent::key_code`.
+    /// The physical key, as [`KeyDownEvent::key_code`].
+    pub key_code: Option<u32>,
 }
 
 impl Sealed for KeyUpEvent {}
