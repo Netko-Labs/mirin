@@ -229,12 +229,45 @@ struct ImgState {
     frame_index: usize,
     last_frame_time: Option<Instant>,
     started_loading: Option<(Instant, Task<()>)>,
+    // mirin: the picture last drawn, which stands in while a new source
+    // loads (`request_layout`).
+    shown: Option<Arc<RenderImage>>,
 }
 
 /// The image layout state between frames
 pub struct ImgLayoutState {
     frame_index: usize,
     replacement: Option<AnyElement>,
+    // mirin: the picture drawn while the source loads, when there is one.
+    kept: Option<Arc<RenderImage>>,
+}
+
+/// An image's box takes the picture's size and shape where its style leaves
+/// them open.
+fn fit_to_picture(style: &mut crate::Style, image_size: crate::Size<Pixels>, rem_size: Pixels) {
+    if style.aspect_ratio.is_none() {
+        style.aspect_ratio = Some(image_size.width / image_size.height);
+    }
+
+    if let Length::Auto = style.size.width {
+        style.size.width = match style.size.height {
+            Length::Definite(DefiniteLength::Absolute(abs_length)) => {
+                let height_px = abs_length.to_pixels(rem_size);
+                Length::Definite(px(image_size.width.0 * height_px.0 / image_size.height.0).into())
+            }
+            _ => Length::Definite(image_size.width.into()),
+        };
+    }
+
+    if let Length::Auto = style.size.height {
+        style.size.height = match style.size.width {
+            Length::Definite(DefiniteLength::Absolute(abs_length)) => {
+                let width_px = abs_length.to_pixels(rem_size);
+                Length::Definite(px(image_size.height.0 * width_px.0 / image_size.width.0).into())
+            }
+            _ => Length::Definite(image_size.height.into()),
+        };
+    }
 }
 
 impl Element for Img {
@@ -259,6 +292,7 @@ impl Element for Img {
         let mut layout_state = ImgLayoutState {
             frame_index: 0,
             replacement: None,
+            kept: None,
         };
 
         window.with_optional_element_state(global_id, |state, window| {
@@ -267,6 +301,7 @@ impl Element for Img {
                     frame_index: 0,
                     last_frame_time: None,
                     started_loading: None,
+                    shown: None,
                 })
             });
 
@@ -317,42 +352,16 @@ impl Element for Img {
                                     state.last_frame_time = None;
                                 }
                                 state.started_loading = None;
+                                // mirin: kept to stand in while a new source loads.
+                                state.shown = Some(data.clone());
                                 frame_index = state.frame_index;
                             }
 
-                            let image_size = data.render_size(frame_index);
-
-                            if style.aspect_ratio.is_none() {
-                                style.aspect_ratio = Some(image_size.width / image_size.height);
-                            }
-
-                            if let Length::Auto = style.size.width {
-                                style.size.width = match style.size.height {
-                                    Length::Definite(DefiniteLength::Absolute(abs_length)) => {
-                                        let height_px = abs_length.to_pixels(window.rem_size());
-                                        Length::Definite(
-                                            px(image_size.width.0 * height_px.0
-                                                / image_size.height.0)
-                                            .into(),
-                                        )
-                                    }
-                                    _ => Length::Definite(image_size.width.into()),
-                                };
-                            }
-
-                            if let Length::Auto = style.size.height {
-                                style.size.height = match style.size.width {
-                                    Length::Definite(DefiniteLength::Absolute(abs_length)) => {
-                                        let width_px = abs_length.to_pixels(window.rem_size());
-                                        Length::Definite(
-                                            px(image_size.height.0 * width_px.0
-                                                / image_size.width.0)
-                                            .into(),
-                                        )
-                                    }
-                                    _ => Length::Definite(image_size.height.into()),
-                                };
-                            }
+                            fit_to_picture(
+                                &mut style,
+                                data.render_size(frame_index),
+                                window.rem_size(),
+                            );
 
                             if global_id.is_some()
                                 && data.frame_count() > 1
@@ -370,10 +379,29 @@ impl Element for Img {
                             }
                             if let Some(state) = &mut state {
                                 state.started_loading = None;
+                                state.shown = None; // mirin: a failure shows as one.
                             }
                         }
                         None => {
-                            if let Some(state) = &mut state {
+                            // mirin: a source still loading leaves the picture
+                            // this image last drew in its place, laid out and
+                            // painted as it was, until the new one is ready (as
+                            // a browser's `<img>` keeps its picture while a new
+                            // `src` loads). Upstream drew nothing, then its
+                            // `loading` element after `LOADING_DELAY`, so an
+                            // image whose source changed blinked out for the
+                            // frames its file took to read and decode. Only an
+                            // image with an id has a picture to keep.
+                            let kept = state.as_ref().and_then(|state| state.shown.clone());
+                            if let Some(shown) = kept {
+                                let frame = frame_index.min(shown.frame_count().saturating_sub(1));
+                                fit_to_picture(
+                                    &mut style,
+                                    shown.render_size(frame),
+                                    window.rem_size(),
+                                );
+                                layout_state.kept = Some(shown);
+                            } else if let Some(state) = &mut state {
                                 if let Some((started_loading, _)) = state.started_loading {
                                     if started_loading.elapsed() > LOADING_DELAY
                                         && let Some(loading) = self.style.loading.as_ref()
@@ -452,20 +480,31 @@ impl Element for Img {
             window,
             cx,
             |style, window, cx| {
-                if let Some(Ok(data)) = source.use_data(
+                let loaded = source.use_data(
                     self.image_cache
                         .clone()
                         .or_else(|| window.image_cache_stack.last().cloned()),
                     window,
                     cx,
-                ) {
+                );
+                // mirin: while the source loads, the picture kept in
+                // `request_layout`, if any.
+                let data = match loaded {
+                    Some(Ok(data)) => Some(data),
+                    Some(Err(_)) => None,
+                    None => layout_state.kept.clone(),
+                };
+                if let Some(data) = data {
                     if data.frame_count() == 0 {
                         return;
                     }
+                    // mirin: a frame of the picture drawn (the kept one has
+                    // its own count).
+                    let frame_index = layout_state.frame_index.min(data.frame_count() - 1);
                     let new_bounds = self
                         .style
                         .object_fit
-                        .get_bounds(bounds, data.size(layout_state.frame_index));
+                        .get_bounds(bounds, data.size(frame_index));
                     let corner_radii = style.corner_radii.to_pixels(window.rem_size());
                     window
                         .paint_image(
@@ -473,7 +512,7 @@ impl Element for Img {
                             new_bounds,
                             corner_radii,
                             data,
-                            layout_state.frame_index,
+                            frame_index,
                             self.style.grayscale,
                         )
                         .log_err();
@@ -832,6 +871,96 @@ mod tests {
             )
         });
         assert_eq!(corner_radius, Some(expected_corner_radius));
+    }
+
+    /// mirin: a source still loading (as a file being read and decoded is).
+    fn loading() -> ImageSource {
+        ImageSource::Custom(Arc::new(|_, _| None))
+    }
+
+    /// mirin: a source that failed to load.
+    fn failed() -> ImageSource {
+        ImageSource::Custom(Arc::new(|_, _| {
+            Some(Err(ImageCacheError::Asset("gone".into())))
+        }))
+    }
+
+    /// mirin: draws an image of `source`, with an id or without, and says the
+    /// size of each picture the frame drew.
+    fn drawn(
+        window: &mut crate::VisualTestContext,
+        source: ImageSource,
+        id: bool,
+    ) -> Vec<(i32, i32)> {
+        window.draw(
+            point(px(0.), px(0.)),
+            size(px(100.), px(100.)),
+            move |_, _| {
+                let image = img(source).size(px(40.));
+                if id {
+                    image.id(TEST_IMG_ID).into_any_element()
+                } else {
+                    image.into_any_element()
+                }
+            },
+        );
+        window.update(|window, _| {
+            window
+                .rendered_frame
+                .scene
+                .polychrome_sprites
+                .iter()
+                .map(|sprite| {
+                    (
+                        sprite.tile.bounds.size.width.0,
+                        sprite.tile.bounds.size.height.0,
+                    )
+                })
+                .collect()
+        })
+    }
+
+    #[sumi::test]
+    fn an_image_keeps_its_picture_while_a_new_source_loads(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        let (first, next) = (test_image_with_size(40, 20), test_image_with_size(10, 10));
+        assert_eq!(drawn(window, ImageSource::Render(first), true), [(40, 20)]);
+        // The new source is not ready: the last picture stays, frame after frame.
+        assert_eq!(drawn(window, loading(), true), [(40, 20)]);
+        assert_eq!(drawn(window, loading(), true), [(40, 20)]);
+        // Once it is, it takes the old one's place.
+        assert_eq!(drawn(window, ImageSource::Render(next), true), [(10, 10)]);
+    }
+
+    #[sumi::test]
+    fn an_image_without_an_id_has_no_picture_to_keep(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        assert_eq!(
+            drawn(
+                window,
+                ImageSource::Render(test_image_with_size(40, 20)),
+                false
+            ),
+            [(40, 20)]
+        );
+        assert_eq!(drawn(window, loading(), false), []);
+    }
+
+    #[sumi::test]
+    fn a_source_that_fails_keeps_no_picture(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        assert_eq!(
+            drawn(
+                window,
+                ImageSource::Render(test_image_with_size(40, 20)),
+                true
+            ),
+            [(40, 20)]
+        );
+        // A failure is drawn as one (nothing, or the fallback), never as the
+        // picture before it. (What loads after it then takes upstream's path,
+        // which needs a view this bare window has no part of.)
+        assert_eq!(drawn(window, failed(), true), []);
     }
 
     #[sumi::test]

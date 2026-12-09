@@ -557,11 +557,25 @@ impl Element for Retained {
                 }
                 let mut plan = match &built {
                     Some(_) => Plan::Redraw,
+                    // mirin: a view inside it was notified and nothing built
+                    // it: left out last frame, it was in no frame's dispatch
+                    // tree, so the notice marked that view alone, not this
+                    // subtree (an image that came in while its key drew
+                    // nothing). Its drawing, kept or parked, is from before
+                    // the notice: its elements are built again.
+                    None if notified => {
+                        state.drawn.borrow_mut().parked = None;
+                        Plan::Redraw
+                    }
                     None => plan(&state.drawn.borrow(), bounds, &mask, place, allowed, window),
                 };
                 // It shows again: its parked drawing goes back among last
                 // frame's, where it was drawn, and is copied from there.
-                if built.is_none() && matches!(plan, Plan::Redraw) && state.unpark(window) {
+                if built.is_none()
+                    && !notified
+                    && matches!(plan, Plan::Redraw)
+                    && state.unpark(window)
+                {
                     plan = self::plan(&state.drawn.borrow(), bounds, &mask, place, allowed, window);
                 }
                 // mirin: a drawing made under another opacity is not this
