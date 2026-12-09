@@ -15,8 +15,8 @@ use mirin_metal::{
     TitleBar, ACCESS_ROLES_MARKER, ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER,
     EMBED_MARKER, EXCLUSIVE_ZONE_MARKER, FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER,
     FOCUS_EVENTS_MARKER, FONT_WEIGHTS_MARKER, GLASS_MARKER, GROUP_ENDS_MARKER, IMAGE_ERROR_MARKER,
-    OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL, PULSE_MARKER,
-    REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
+    MOTION_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL,
+    PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
     TABULAR_FIGURES_MARKER,
 };
 
@@ -689,6 +689,9 @@ fn main() {
         "{PULSE_MARKER}: a view's opacity in a loop, still under reduceMotion"
     ));
     mirin_metal::trace::log(format_args!(
+        "{MOTION_MARKER}: a view's offsets and opacity eased to new ones (transitionMs)"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{GLASS_MARKER}: a view's material, glass the compositor draws with its frame"
     ));
     mirin_metal::trace::log(format_args!(
@@ -751,6 +754,9 @@ fn main() {
         // This host loops a view's opacity (`pulse`) a few steps a second and
         // takes the `reduceMotion` line (`pulse.rs`).
         "pulse": true,
+        // This host eases a view's offsets and opacity (`transitionMs`,
+        // `motion.rs`); one from before refuses a tree with it.
+        "motion": true,
         // This host takes a view's `material` (glass, `glass.rs`); one from
         // before refuses a tree with it.
         "glass": true,

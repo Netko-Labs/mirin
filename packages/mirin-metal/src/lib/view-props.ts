@@ -49,6 +49,7 @@ export interface ViewNodeProps {
   maxWidth?: number;
   maxHeight?: number;
   heightTransitionMs?: number;
+  transitionMs?: number;
   widthPercent?: number;
   heightPercent?: number;
   aspectRatio?: number;
@@ -170,6 +171,7 @@ const ORDER = [
   "maxWidth",
   "maxHeight",
   "heightTransitionMs",
+  "transitionMs",
   "absolute",
   "relative",
   "top",
@@ -441,6 +443,9 @@ function styleProps(style: ViewStyle): void {
         break;
       case "heightTransitionMs":
         defined(SLOT.heightTransitionMs, value);
+        break;
+      case "transitionMs":
+        defined(SLOT.transitionMs, value);
         break;
       case "position":
         if (value === "absolute") put(SLOT.absolute, true);

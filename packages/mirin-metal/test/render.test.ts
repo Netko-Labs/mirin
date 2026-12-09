@@ -91,6 +91,19 @@ describe("render", () => {
     root.unmount();
   });
 
+  test("a motion is sent as transitionMs with the offsets and opacity it eases", async () => {
+    const transport = fakeTransport();
+    const style = { position: "absolute", left: -300, opacity: 0, transitionMs: 140 } as const;
+    const root = render(createElement(View, { style }), transport);
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props).toMatchObject({ absolute: true, left: -300, opacity: 0, transitionMs: 140 });
+    expect(
+      parseNativeEvent('{"type":"protocol","nodeId":"root","patches":1,"motion":true}'),
+    ).toEqual({ type: "protocol", nodeId: "root", patches: 1, motion: true });
+    root.unmount();
+  });
+
   test("press events re-render and send an updated tree", async () => {
     const transport = fakeTransport();
     const root = render(createElement(Counter), transport);
