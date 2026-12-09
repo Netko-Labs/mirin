@@ -82,7 +82,39 @@ pub(crate) enum ToProducer {
         modifiers: u32,
         key: KeyValue,
     },
+    /// `23`: buffers of `fourcc` can be shown with these DRM format
+    /// modifiers (one plane each), so the producer allocates with them
+    /// instead of linear ones. Sent when the host connects, before
+    /// `configure`, in as many messages as it takes (`MODIFIERS_PER_MESSAGE`
+    /// each): each adds to the list.
+    Modifiers {
+        fourcc: u32,
+        modifiers: ModifierList,
+    },
 }
+
+/// Up to `MODIFIERS_PER_MESSAGE` modifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ModifierList {
+    modifiers: [u64; MODIFIERS_PER_MESSAGE],
+    count: usize,
+}
+
+impl ModifierList {
+    /// The first `MODIFIERS_PER_MESSAGE` of `modifiers`.
+    pub(crate) fn new(modifiers: &[u64]) -> Self {
+        let count = modifiers.len().min(MODIFIERS_PER_MESSAGE);
+        let mut list = [0; MODIFIERS_PER_MESSAGE];
+        list[..count].copy_from_slice(&modifiers[..count]);
+        Self {
+            modifiers: list,
+            count,
+        }
+    }
+}
+
+/// The most modifiers one `modifiers` message carries.
+pub(crate) const MODIFIERS_PER_MESSAGE: usize = 6;
 
 /// What a key did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +288,14 @@ pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
             u32(&mut out, modifiers);
             out.extend_from_slice(&key.0);
         }
+        ToProducer::Modifiers { fourcc, modifiers } => {
+            u32(&mut out, 23);
+            u32(&mut out, fourcc);
+            u32(&mut out, modifiers.count as u32);
+            for modifier in &modifiers.modifiers[..modifiers.count] {
+                out.extend_from_slice(&modifier.to_le_bytes());
+            }
+        }
     }
     out
 }
@@ -379,6 +419,25 @@ mod tests {
         assert_eq!(&key[..4], &22u32.to_le_bytes());
         assert_eq!(&key[4..8], &2u32.to_le_bytes());
         assert_eq!(&key[16..18], b"A\0");
+    }
+
+    #[test]
+    fn modifiers_fill_a_message_at_most() {
+        let all: Vec<u64> = (1..=9).collect();
+        let packet = encode(&ToProducer::Modifiers {
+            fourcc: 0x3432_5241,
+            modifiers: ModifierList::new(&all),
+        });
+        assert_eq!(packet.len(), 12 + 8 * MODIFIERS_PER_MESSAGE);
+        assert!(packet.len() <= MAX_MESSAGE);
+        assert_eq!(&packet[..4], &23u32.to_le_bytes());
+        assert_eq!(&packet[8..12], &6u32.to_le_bytes());
+        assert_eq!(&packet[12..20], &1u64.to_le_bytes());
+        let one = encode(&ToProducer::Modifiers {
+            fourcc: 0x3432_5241,
+            modifiers: ModifierList::new(&[0]),
+        });
+        assert_eq!(one.len(), 20);
     }
 
     #[test]

@@ -145,6 +145,11 @@ impl PlatformAtlas for WgpuAtlas {
     fn release_dmabuf(&self, id: u64) {
         self.0.lock().backend.release_dmabuf(id);
     }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn dmabuf_modifiers(&self, fourcc: u32) -> Vec<u64> {
+        self.0.lock().backend.dmabuf_modifiers(fourcc)
+    }
 }
 
 impl AtlasBackend for WgpuAtlasTextures {

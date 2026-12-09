@@ -6,14 +6,17 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use sumi::{
-    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, FocusHandle,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, Pixels,
-    Point, Stateful, Window,
+    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, DmaBufImage,
+    FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent,
+    MouseButton, Pixels, Point, Stateful, Window,
 };
 
 use super::keys::{key_value, modifier_keys};
 use super::link::Link;
-use super::protocol::{modifiers, KeyAction, KeyValue, Pointer, PointerAction, ToProducer};
+use super::protocol::{
+    modifiers, KeyAction, KeyValue, ModifierList, Pointer, PointerAction, ToProducer,
+    MODIFIERS_PER_MESSAGE,
+};
 use super::EmbedProps;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
@@ -200,6 +203,24 @@ impl Embed {
         }
     }
 
+    /// Tells the producer the buffer layouts (DRM format modifiers) the
+    /// renderer imports, for each format it draws.
+    fn announce_modifiers(&self, window: &Window) {
+        for fourcc in [DmaBufImage::ARGB8888, DmaBufImage::ABGR8888] {
+            let modifiers = window.dmabuf_modifiers(fourcc);
+            crate::trace::log(format_args!(
+                "embed: {} modifiers for {fourcc:#010x}",
+                modifiers.len()
+            ));
+            for chunk in modifiers.chunks(MODIFIERS_PER_MESSAGE) {
+                self.link.send(&ToProducer::Modifiers {
+                    fourcc,
+                    modifiers: ModifierList::new(chunk),
+                });
+            }
+        }
+    }
+
     /// Paints the newest frame over `bounds` and tells the producer what
     /// changed: its size, and buffers it may draw into again.
     fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window, cx: &App) {
@@ -211,6 +232,11 @@ impl Embed {
             scale.to_bits(),
         );
         if self.link.is_connected() && self.told.get() != Some(size) {
+            if self.told.get().is_none() {
+                // A new connection: the layouts first, so the producer's
+                // first buffers can use them.
+                self.announce_modifiers(window);
+            }
             self.link.send(&ToProducer::Configure {
                 width: size.0,
                 height: size.1,

@@ -6442,6 +6442,14 @@ impl Window {
         Ok(true)
     }
 
+    /// mirin: the DRM format modifiers [`Window::paint_dmabuf`] takes for a
+    /// buffer of `fourcc` (one plane each), for a producer to allocate
+    /// with. Empty where the renderer can't import buffers.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn dmabuf_modifiers(&self, fourcc: u32) -> Vec<u64> {
+        self.sprite_atlas.dmabuf_modifiers(fourcc)
+    }
+
     /// mirin: forgets the texture imported for the dmabuf `id`
     /// ([`Window::paint_dmabuf`]), once its producer has retired the buffer.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]

@@ -57,6 +57,15 @@ fn texture_format(fourcc: u32) -> Result<wgpu::TextureFormat> {
     }
 }
 
+/// The Vulkan format a buffer of `fourcc` is imported as.
+fn vulkan_format(fourcc: u32) -> Option<ash::vk::Format> {
+    match fourcc {
+        DmaBufImage::ARGB8888 => Some(ash::vk::Format::B8G8R8A8_UNORM),
+        DmaBufImage::ABGR8888 => Some(ash::vk::Format::R8G8B8A8_UNORM),
+        _ => None,
+    }
+}
+
 /// `DRM_FORMAT_MOD_INVALID`: a buffer whose layout its allocator didn't say
 /// (gbm_bo_create without a modifier list).
 const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
@@ -143,6 +152,52 @@ impl WgpuAtlasTextures {
             },
         );
         Ok(Some(tile))
+    }
+
+    /// The DRM format modifiers a buffer of `fourcc` can be imported with
+    /// and sampled, one plane each (`DmaBufImage` describes one). Empty when
+    /// the renderer can't import buffers or doesn't draw `fourcc`.
+    pub(super) fn dmabuf_modifiers(&self, fourcc: u32) -> Vec<u64> {
+        if !self
+            .device
+            .features()
+            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
+        {
+            return Vec::new();
+        }
+        let Some(format) = vulkan_format(fourcc) else {
+            return Vec::new();
+        };
+        // SAFETY: the hal device is this wgpu device's, on Vulkan; its
+        // instance and physical device outlive the query, which only reads
+        // properties into the structs given (sized by the first call).
+        unsafe {
+            let Some(hal_device) = self.device.as_hal::<wgpu::hal::api::Vulkan>() else {
+                return Vec::new();
+            };
+            let instance = hal_device.shared_instance().raw_instance();
+            let physical = hal_device.raw_physical_device();
+            let mut list = ash::vk::DrmFormatModifierPropertiesListEXT::default();
+            let mut properties = ash::vk::FormatProperties2::default().push_next(&mut list);
+            instance.get_physical_device_format_properties2(physical, format, &mut properties);
+            let count = list.drm_format_modifier_count as usize;
+            let mut modifiers = vec![ash::vk::DrmFormatModifierPropertiesEXT::default(); count];
+            let mut list = ash::vk::DrmFormatModifierPropertiesListEXT::default()
+                .drm_format_modifier_properties(&mut modifiers);
+            let mut properties = ash::vk::FormatProperties2::default().push_next(&mut list);
+            instance.get_physical_device_format_properties2(physical, format, &mut properties);
+            modifiers
+                .iter()
+                .filter(|modifier| {
+                    modifier.drm_format_modifier_plane_count == 1
+                        && modifier
+                            .drm_format_modifier_tiling_features
+                            .contains(ash::vk::FormatFeatureFlags::SAMPLED_IMAGE)
+                        && modifier.drm_format_modifier != MOD_INVALID
+                })
+                .map(|modifier| modifier.drm_format_modifier)
+                .collect()
+        }
     }
 
     pub(super) fn release_dmabuf(&mut self, id: u64) {
