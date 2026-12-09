@@ -32,7 +32,7 @@ use crate::tree::{NodeSpec, ViewProps};
 /// In the host binary while views may take `transitionMs`.
 pub const MOTION_MARKER: &str = "MIRIN_METAL_MOTION";
 
-/// Changes smaller than this (px, or opacity in thousandths) are no change.
+/// Changes smaller than this (a hundredth of a px, or of full opacity) are no change.
 const EPSILON: f32 = 0.01;
 
 /// The transition a view asked for, in ms: positive, finite, at most `MAX_MS`.

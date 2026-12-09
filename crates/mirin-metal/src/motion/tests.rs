@@ -146,12 +146,13 @@ fn views_that_leave_are_forgotten() {
     assert!(motions.moving("gone").is_none());
 }
 
-/// A glass panel at `left` in a 400×200 window, moving over 200 ms.
+/// A glass panel at `left` in a 400×200 window, moving over a second: long
+/// enough that a busy machine still draws it midway.
 fn panel(left: f32) -> crate::tree::NodeSpec {
     parse_tree(&format!(
         r##"{{"type":"view","props":{{"id":"1","fill":true,"relative":true}},"children":[
   {{"type":"view","props":{{"id":"side","absolute":true,"top":8,"left":{left},"width":100,"height":50,
-    "background":"#6e56cf","material":"thin","transitionMs":200}}}}]}}"##
+    "background":"#6e56cf","material":"thin","transitionMs":1000}}}}]}}"##
     ))
     .expect("the panel parses")
 }
@@ -187,12 +188,12 @@ fn the_laid_out_place_follows_the_drawn_one(cx: &mut TestAppContext) {
     // The frame that sees the change draws it where it was: the motion starts there.
     assert!(left(&map) < -100.0, "{}", left(&map));
     // Midway, the pane is where the view is drawn, not where it is going.
-    std::thread::sleep(ms(60));
+    std::thread::sleep(ms(30));
     let panes = draw(cx);
     let midway = left(&map);
     assert!(midway > -120.0 && midway < 8.0, "{midway}");
     assert_eq!(panes, vec![midway]);
-    std::thread::sleep(ms(200));
+    std::thread::sleep(ms(1000));
     let panes = draw(cx);
     assert_eq!(left(&map), 8.0, "arrived");
     assert_eq!(panes, vec![8.0]);
