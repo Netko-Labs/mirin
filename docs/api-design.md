@@ -127,6 +127,22 @@ export default defineConfig({
 - `cef.*` is ignored on Metal with a warning.
 - Status: accepted, not yet implemented (milestones R2 and R7).
 
+## 1a2. Metal element: `<Embed>` (proposed 2026-12-08, for the owner's sign-off)
+
+`@mirinjs/metal` exports `Embed` and `EmbedProps`: a box showing what
+another process draws (Dashi's browser shows its pages this way). Props:
+`socket` (the producer's absolute socket path) and `style` (`width`,
+`height`, `flex`, `borderRadius`, `opacity`, as `<Image>`'s). Input goes
+from the host straight to the producer, so it takes no event handlers.
+The host side and its protocol are `docs/metal.md`, "Embedded surfaces
+(Linux)"; `protocol.embed` says whether the host draws it.
+
+```tsx
+<Embed socket="/run/user/1000/page.sock" style={{ flex: 1, borderRadius: 10 }} />
+```
+
+- Status: implemented; the owner signs off on it as public API.
+
 ## 1b. Metal UI: `@mirinjs/metal-ui` (accepted 2026-12-03)
 
 `@mirinjs/metal-ui` is behaviors without a look, on UI SDK's model

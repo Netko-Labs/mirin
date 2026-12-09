@@ -17,6 +17,7 @@ import type {
 import { type AccessNodeProps, accessOf } from "./access-props.ts";
 import type {
   DotsInstance,
+  EmbedInstance,
   HostInstance,
   HostNode,
   ImageInstance,
@@ -136,6 +137,19 @@ interface ImageNode {
   };
 }
 
+interface EmbedNode {
+  type: "embed";
+  props: {
+    id: string;
+    socket: string;
+    width?: number;
+    height?: number;
+    fill?: boolean;
+    cornerRadius?: number;
+    opacity?: number;
+  };
+}
+
 interface DotsNode {
   type: "dots";
   props: {
@@ -156,7 +170,7 @@ interface DotsNode {
 }
 
 /** Every node but a view, whose head `view-props.ts` writes as text. */
-type TreeNode = TextNode | InputNode | SvgNode | ImageNode | DotsNode;
+type TreeNode = TextNode | InputNode | SvgNode | ImageNode | DotsNode | EmbedNode;
 
 /** A weight as the host names it; `normal` (400) is left out of the node. */
 const WEIGHT: Record<NonNullable<TextStyle["fontWeight"]>, FontWeightName | "normal"> = {
@@ -236,6 +250,8 @@ function head(
       return serializeImage(node, id, options.imageErrors === true);
     case "dots":
       return serializeDots(node, id);
+    case "embed":
+      return serializeEmbed(node);
   }
 }
 
@@ -299,6 +315,21 @@ function serializeDots(instance: DotsInstance, id: string | undefined): DotsNode
   if (p.cells !== undefined) props.cells = p.cells;
   if (p.opacity !== undefined) props.opacity = p.opacity;
   return { type: "dots", props };
+}
+
+/**
+ * An embed is always named, as a field is: the host keeps its connection by
+ * the id, for as long as the element stays mounted.
+ */
+function serializeEmbed(instance: EmbedInstance): EmbedNode {
+  const { socket, style = {} } = instance.props;
+  const props: EmbedNode["props"] = { id: instance.key, socket };
+  if (style.width !== undefined) props.width = style.width;
+  if (style.height !== undefined) props.height = style.height;
+  if ((style.flex ?? 0) >= 1) props.fill = true;
+  if (style.borderRadius !== undefined) props.cornerRadius = style.borderRadius;
+  if (style.opacity !== undefined) props.opacity = style.opacity;
+  return { type: "embed", props };
 }
 
 function serializeText(instance: TextInstance, id: string | undefined): TextNode {
