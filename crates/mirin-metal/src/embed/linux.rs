@@ -7,10 +7,11 @@ use std::rc::Rc;
 use futures::StreamExt as _;
 use sumi::{
     canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, FocusHandle,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point, Stateful, Window,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, Pixels,
+    Point, Stateful, Window,
 };
 
-use super::keys::key_value;
+use super::keys::{key_value, modifier_keys};
 use super::link::Link;
 use super::protocol::{modifiers, KeyAction, KeyValue, Pointer, PointerAction, ToProducer};
 use super::EmbedProps;
@@ -40,6 +41,8 @@ struct Embed {
     refused: Cell<bool>,
     /// Errors said once each.
     said: RefCell<Option<String>>,
+    /// The modifier keys the producer was told are down.
+    held: Cell<u32>,
 }
 
 impl Embeds {
@@ -76,6 +79,7 @@ impl Embeds {
             releasing: Cell::new(None),
             refused: Cell::new(false),
             said: RefCell::new(None),
+            held: Cell::new(0),
         });
         self.embeds.insert(props.id.clone(), Rc::clone(&embed));
         embed
@@ -168,6 +172,8 @@ impl Embed {
 
     /// Sends a key the embed got while it has the keyboard.
     fn key(&self, action: KeyAction, keystroke: &Keystroke, code: Option<u32>) {
+        // A modifier held before the embed had the keyboard goes down first.
+        self.modifiers(modifier_bits(&keystroke.modifiers));
         let value = key_value(
             &keystroke.key,
             keystroke.key_char.as_deref(),
@@ -179,6 +185,19 @@ impl Embed {
             modifiers: modifier_bits(&keystroke.modifiers),
             key: KeyValue::new(&value),
         });
+    }
+
+    /// Sends the modifier keys that went down or came up since the last
+    /// state the producer was told (`0` lets go of them all).
+    fn modifiers(&self, now: u32) {
+        for (action, name) in modifier_keys(self.held.replace(now), now) {
+            self.link.send(&ToProducer::Key {
+                action,
+                code: 0,
+                modifiers: now,
+                key: KeyValue::new(name),
+            });
+        }
     }
 
     /// Paints the newest frame over `bounds` and tells the producer what
@@ -280,9 +299,12 @@ pub(super) fn render(
     );
     let (focus, blur) = (Rc::clone(&embed), Rc::clone(&embed));
     let (pressed, released) = (Rc::clone(&embed), Rc::clone(&embed));
+    let changed = Rc::clone(&embed);
     element
         .track_focus(&embed.focus)
         .on_mouse_down_out(move |_, _, _| {
+            // The page would otherwise think a key it no longer hears is held.
+            blur.modifiers(0);
             blur.link.send(&ToProducer::Focus { focused: false });
         })
         .on_any_mouse_down(move |event, window, cx| {
@@ -337,6 +359,9 @@ pub(super) fn render(
             };
             pressed.key(action, &event.keystroke, event.key_code);
             cx.stop_propagation();
+        })
+        .on_modifiers_changed(move |event: &ModifiersChangedEvent, _, _| {
+            changed.modifiers(modifier_bits(&event.modifiers));
         })
         .on_key_up(move |event: &KeyUpEvent, _, cx| {
             released.key(KeyAction::Up, &event.keystroke, event.key_code);
