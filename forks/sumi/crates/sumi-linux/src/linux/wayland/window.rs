@@ -2353,6 +2353,15 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().chrome_changed = Some(callback);
     }
 
+    // mirin: Dashi's unified title bar: its lights hidden or shown again.
+    fn set_chrome_controls_visible(&self, visible: bool) {
+        if let WaylandSurfaceState::Xdg(xdg) = &self.borrow().surface_state
+            && let Some(chrome) = &xdg.chrome
+        {
+            chrome.set_controls_visible(visible);
+        }
+    }
+
     // mirin: Dashi's glass.
     fn glass_tone(&self) -> Option<u32> {
         self.borrow().glass.tone()

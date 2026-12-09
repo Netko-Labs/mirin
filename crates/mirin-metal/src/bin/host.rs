@@ -176,6 +176,19 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             parsed.reduce_motion,
         )));
     }
+    // The app hides its window's controls, or shows them again (a sidebar
+    // with the controls in its top row hidden or shown).
+    if line.trim_start().starts_with("{\"windowControls\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct ControlsLine {
+            window_controls: bool,
+        }
+        let parsed: ControlsLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        return Ok(HostLine::Window(DriverMessage::WindowControls(
+            parsed.window_controls,
+        )));
+    }
     if line.trim_start().starts_with("{\"title\"") {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -787,6 +800,9 @@ fn main() {
         // This host draws a text's `tabular` figures (`tnum`, `fonts.rs`);
         // one from before refuses a tree with it.
         "tabularFigures": true,
+        // This host takes the `windowControls` line: a unified window's
+        // controls hidden or shown again (`Window::set_window_controls_visible`).
+        "windowControls": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
@@ -1243,6 +1259,20 @@ mod window_size_tests {
         ));
         assert!(parse_host_line(r#"{"reduceMotion":1}"#).is_err());
         assert!(parse_host_line(r#"{"reduceMotion":true,"fps":2}"#).is_err());
+    }
+
+    #[test]
+    fn the_driver_hides_and_shows_the_window_controls() {
+        assert!(matches!(
+            parse_host_line(r#"{"windowControls":false}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControls(false)))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"windowControls":true}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControls(true)))
+        ));
+        assert!(parse_host_line(r#"{"windowControls":0}"#).is_err());
+        assert!(parse_host_line(r#"{"windowControls":false,"fade":1}"#).is_err());
     }
 
     #[test]
