@@ -1038,6 +1038,9 @@ export interface LayoutNode {
   height: number;
 }
 
+/** A window's appearance, as the platform says it (`useWindowAppearance`). */
+export type WindowAppearance = "light" | "dark";
+
 /** An interaction event coming back from the native UI. */
 export type NativeEvent =
   /** `modifiers` is absent from a host older than `MIRIN_METAL_FOCUS`. */
@@ -1199,6 +1202,13 @@ export type NativeEvent =
    * `protocol` event says `focusGap` sends it.
    */
   | { type: "active"; nodeId: "root"; active: boolean }
+  /**
+   * The window's appearance, light or dark, as the platform says it
+   * (`useWindowAppearance`): the desktop's colour scheme on Linux, the
+   * window's appearance on macOS, the app mode on Windows. Sent as the
+   * window opens and on each change.
+   */
+  | { type: "appearance"; nodeId: "root"; appearance: WindowAppearance }
   /** A newly opened window painted its first frame (once per open). */
   | { type: "frame"; nodeId: "root" }
   /**

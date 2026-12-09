@@ -10,10 +10,12 @@ import ReactReconciler from "react-reconciler";
 import { ConcurrentRoot } from "react-reconciler/constants";
 import {
   ActiveStore,
+  AppearanceStore,
   ChromeStore,
   chromeFromEvent,
   GlassStore,
   ProtocolStore,
+  withAppearance,
   withChrome,
   withGlass,
 } from "./chrome.ts";
@@ -74,6 +76,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   const chrome = new ChromeStore();
   const glass = new GlassStore();
   const active = new ActiveStore();
+  const appearance = new AppearanceStore();
   const said = new ProtocolStore();
   const container: Container = {
     kind: "root",
@@ -218,6 +221,9 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "active":
         active.hear(event);
         break;
+      case "appearance":
+        appearance.hear(event);
+        break;
       case "protocol":
         glass.hear(event);
         said.hear(event);
@@ -259,7 +265,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
     null,
   );
   reconciler.updateContainer(
-    withChrome(chrome, withGlass(glass, active, said, element)),
+    withChrome(chrome, withGlass(glass, active, said, withAppearance(appearance, element))),
     root,
     null,
     null,
