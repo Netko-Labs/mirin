@@ -2,6 +2,7 @@ export {
   NO_GLASS,
   useHostProtocol,
   useWindowActive,
+  useWindowAppearance,
   useWindowChrome,
   useWindowGlass,
   type WindowGlass,
@@ -84,6 +85,7 @@ export type {
   ViewProps,
   ViewStyle,
   WheelInfo,
+  WindowAppearance,
   WindowChrome,
   WindowKeyInfo,
 } from "./types.ts";

@@ -61,6 +61,12 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
       ? { type: "active", nodeId: "root", active: record.active }
       : null;
   }
+  if (record.type === "appearance") {
+    const { appearance } = record;
+    return record.nodeId === "root" && (appearance === "light" || appearance === "dark")
+      ? { type: "appearance", nodeId: "root", appearance }
+      : null;
+  }
   if (record.type === "glass") {
     const { drawing, tone } = record;
     if (record.nodeId !== "root" || typeof drawing !== "boolean") return null;

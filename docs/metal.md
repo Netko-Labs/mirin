@@ -1544,6 +1544,15 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   active one (an `active` event on each change; true until the host says),
   and `useHostProtocol()` the host's `protocol` line, so a view sends a prop
   only to a host that draws it. A host that sends them says `focusGap`.
+- **Light or dark.** `useWindowAppearance()` gives `"light"`, `"dark"`, or
+  null until the host says (an older host never does; the app picks its
+  own default). The host sends an `appearance` event (`appearance:
+  "light" | "dark"`) as the window opens and on each change, from sumi's
+  `Window::appearance` and `observe_window_appearance`: on Linux the
+  desktop's colour scheme through xdg-desktop-portal's Settings
+  (`org.freedesktop.appearance` `color-scheme`; no preference reads as
+  light), on macOS the window's `NSAppearance`, on Windows the system's app
+  mode. Vibrant appearances count as their plain twin.
 - **In a window.** An app's window is opaque, but while a frame of it has
   panes its surface takes alpha (premultiplied, as Wayland composites it;
   `Inherit` counts as premultiplied) and promises no opaque region, so

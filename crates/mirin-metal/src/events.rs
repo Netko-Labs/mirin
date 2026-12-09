@@ -123,6 +123,12 @@ pub enum EventKind {
     /// `"root"`): a selection in a window without focus turns neutral. Sent
     /// on each change; a window opens inactive until the platform says.
     Active { active: bool },
+    /// The window's appearance, light or dark, as the platform says it
+    /// (node id is `"root"`): the desktop's colour scheme on Linux (the
+    /// xdg-desktop-portal setting), the window's `NSAppearance` on macOS,
+    /// the system's app mode on Windows. Sent as the window opens and on
+    /// each change.
+    Appearance { dark: bool },
     /// A newly opened window painted its first frame (node id is `"root"`),
     /// so a driver can time an open; sent once per open.
     Frame,
@@ -270,6 +276,7 @@ impl EventKind {
             EventKind::Chrome(_) => "chrome",
             EventKind::Glass { .. } => "glass",
             EventKind::Active { .. } => "active",
+            EventKind::Appearance { .. } => "appearance",
             EventKind::Frame => "frame",
             EventKind::Settled { .. } => "settled",
             EventKind::CloseRequest => "close-request",
@@ -298,6 +305,7 @@ impl EventKind {
             | EventKind::Chrome(_)
             | EventKind::Glass { .. }
             | EventKind::Active { .. }
+            | EventKind::Appearance { .. }
             | EventKind::Frame
             | EventKind::Settled { .. }
             | EventKind::CloseRequest => None,
@@ -488,6 +496,11 @@ impl EventSender {
         self.send("root", EventKind::Active { active });
     }
 
+    pub(crate) fn appearance(&self, appearance: sumi::WindowAppearance) {
+        let dark = is_dark(appearance);
+        self.send("root", EventKind::Appearance { dark });
+    }
+
     pub(crate) fn frame(&self) {
         self.send("root", EventKind::Frame);
     }
@@ -509,9 +522,26 @@ impl EventSender {
     }
 }
 
+/// Whether a platform appearance is a dark one (the vibrant ones too).
+fn is_dark(appearance: sumi::WindowAppearance) -> bool {
+    matches!(
+        appearance,
+        sumi::WindowAppearance::Dark | sumi::WindowAppearance::VibrantDark
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::text_hash;
+    use super::{is_dark, text_hash};
+
+    #[test]
+    fn the_dark_appearances_are_dark_and_the_light_ones_light() {
+        use sumi::WindowAppearance;
+        assert!(is_dark(WindowAppearance::Dark));
+        assert!(is_dark(WindowAppearance::VibrantDark));
+        assert!(!is_dark(WindowAppearance::Light));
+        assert!(!is_dark(WindowAppearance::VibrantLight));
+    }
 
     #[test]
     fn a_text_hashes_as_a_javascript_driver_hashes_its_string() {

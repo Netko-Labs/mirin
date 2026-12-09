@@ -7,8 +7,9 @@
  * panes now (`drawing`: while it does not, a material view paints its own
  * `backgroundColor`), and the colour behind the first pane (`tone`,
  * `#rrggbb`), so words on the glass can lean to it (`useWindowGlass()`).
- * Whether it is the active window (`useWindowActive()`), and what its host
- * said it takes (`useHostProtocol()`). A tree root provides them.
+ * Whether it is the active window (`useWindowActive()`), whether it is
+ * light or dark (`useWindowAppearance()`), and what its host said it takes
+ * (`useHostProtocol()`). A tree root provides them.
  */
 
 import {
@@ -18,7 +19,7 @@ import {
   useContext,
   useSyncExternalStore,
 } from "react";
-import type { Bounds, NativeEvent, WindowChrome } from "./types.ts";
+import type { Bounds, NativeEvent, WindowAppearance, WindowChrome } from "./types.ts";
 
 /** What a window has before the native side reports, and on compositors without a unified title bar. */
 export const STANDARD_CHROME: WindowChrome = { titleBar: "standard", controls: null };
@@ -238,4 +239,50 @@ export function useWindowActive(): boolean {
 export function useWindowGlass(): WindowGlass {
   const store = useContext(GlassContext);
   return useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.get ?? none);
+}
+
+/**
+ * The window's appearance, light or dark, as the host last said: null until
+ * it says (a host from before never does). A tree root provides it;
+ * `useWindowAppearance()` reads it.
+ */
+export class AppearanceStore {
+  #appearance: WindowAppearance | null = null;
+  readonly #listeners = new Set<() => void>();
+
+  readonly get = (): WindowAppearance | null => this.#appearance;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  /** Hear one of the host's events: an `appearance` report. */
+  hear(event: NativeEvent): void {
+    if (event.type !== "appearance" || event.appearance === this.#appearance) return;
+    this.#appearance = event.appearance;
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+const AppearanceContext = createContext<AppearanceStore | null>(null);
+const unknownAppearance = (): WindowAppearance | null => null;
+
+/** Wrap `children` so `useWindowAppearance()` reads `store`. */
+export function withAppearance(store: AppearanceStore, children: ReactNode): ReactNode {
+  return createElement(AppearanceContext.Provider, { value: store }, children);
+}
+
+/**
+ * Whether the window is light or dark, as the platform says (the desktop's
+ * colour scheme on Linux, through xdg-desktop-portal; the window's
+ * appearance on macOS; the app mode on Windows), following its changes.
+ * Null outside a rendered root and until the host says: an app picks its
+ * own default then.
+ */
+export function useWindowAppearance(): WindowAppearance | null {
+  const store = useContext(AppearanceContext);
+  return useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.get ?? unknownAppearance);
 }

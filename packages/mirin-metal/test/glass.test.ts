@@ -10,13 +10,14 @@ import {
   NO_GLASS,
   useHostProtocol,
   useWindowActive,
+  useWindowAppearance,
   useWindowGlass,
   type WindowGlass,
 } from "../src/chrome.ts";
 import { Text, View } from "../src/components.ts";
 import { parseNativeEvent } from "../src/host.ts";
 import { render } from "../src/render.ts";
-import type { NativeEvent, NativeTransport } from "../src/types.ts";
+import type { NativeEvent, NativeTransport, WindowAppearance } from "../src/types.ts";
 
 interface FakeTransport extends NativeTransport {
   sent: string[];
@@ -154,6 +155,43 @@ describe("the window's activity", () => {
     transport.emit({ type: "active", nodeId: "root", active: true });
     await nextCommit();
     expect(seen.at(-1)).toBe(true);
+    root.unmount();
+  });
+});
+
+describe("the window's appearance", () => {
+  test("an appearance line is parsed, and junk is not", () => {
+    expect(parseNativeEvent('{"type":"appearance","nodeId":"root","appearance":"dark"}')).toEqual({
+      type: "appearance",
+      nodeId: "root",
+      appearance: "dark",
+    });
+    expect(parseNativeEvent('{"type":"appearance","nodeId":"root","appearance":"dim"}')).toBeNull();
+    expect(parseNativeEvent('{"type":"appearance","nodeId":"x","appearance":"light"}')).toBeNull();
+  });
+
+  test("useWindowAppearance is null until the host says, then follows it", async () => {
+    const transport = fakeTransport();
+    const seen: Array<WindowAppearance | null> = [];
+    const Probe = () => {
+      const appearance = useWindowAppearance();
+      seen.push(appearance);
+      return createElement(Text, null, appearance ?? "unsaid");
+    };
+    const root = render(createElement(Probe), transport);
+    await nextCommit();
+    expect(seen.at(-1)).toBeNull();
+    transport.emit({ type: "appearance", nodeId: "root", appearance: "dark" });
+    await nextCommit();
+    expect(seen.at(-1)).toBe("dark");
+    // The same word again renders nothing again.
+    const renders = seen.length;
+    transport.emit({ type: "appearance", nodeId: "root", appearance: "dark" });
+    await nextCommit();
+    expect(seen.length).toBe(renders);
+    transport.emit({ type: "appearance", nodeId: "root", appearance: "light" });
+    await nextCommit();
+    expect(seen.at(-1)).toBe("light");
     root.unmount();
   });
 });

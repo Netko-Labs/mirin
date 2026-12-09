@@ -331,6 +331,7 @@ fn open_window(
     let chrome_events = event_sender.clone();
     let glass_events = event_sender.clone();
     let active_events = event_sender.clone();
+    let appearance_events = event_sender.clone();
     let close_events = event_sender.clone();
     let visibility_events = event_sender.clone();
     let opened = cx.open_window(window_options, |_window, cx| {
@@ -430,6 +431,23 @@ fn open_window(
             }
         })
         .detach();
+    });
+    // Report the window's appearance (light or dark) as it opens and on
+    // each change; the platform calls the observer for other changes too
+    // (Wayland, when the window controls move), so only a new word is said.
+    let _ = window.update(cx, |_view, window, _cx| {
+        let first = window.appearance();
+        appearance_events.appearance(first);
+        let mut said = first;
+        window
+            .observe_window_appearance(move |window, _cx| {
+                let now = window.appearance();
+                if now != said {
+                    said = now;
+                    appearance_events.appearance(now);
+                }
+            })
+            .detach();
     });
     // A driver that answers closes itself: the window stays, and the
     // driver hears of it (it ends the host to close, or asks first).
