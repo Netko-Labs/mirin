@@ -167,7 +167,7 @@ impl Embed {
     }
 
     /// Sends a key the embed got while it has the keyboard.
-    fn key(&self, action: KeyAction, keystroke: &Keystroke) {
+    fn key(&self, action: KeyAction, keystroke: &Keystroke, code: Option<u32>) {
         let value = key_value(
             &keystroke.key,
             keystroke.key_char.as_deref(),
@@ -175,8 +175,7 @@ impl Embed {
         );
         self.link.send(&ToProducer::Key {
             action,
-            // sumi's events don't carry the evdev code yet.
-            code: 0,
+            code: code.unwrap_or(0),
             modifiers: modifier_bits(&keystroke.modifiers),
             key: KeyValue::new(&value),
         });
@@ -336,11 +335,11 @@ pub(super) fn render(
             } else {
                 KeyAction::Down
             };
-            pressed.key(action, &event.keystroke);
+            pressed.key(action, &event.keystroke, event.key_code);
             cx.stop_propagation();
         })
         .on_key_up(move |event: &KeyUpEvent, _, cx| {
-            released.key(KeyAction::Up, &event.keystroke);
+            released.key(KeyAction::Up, &event.keystroke, event.key_code);
             cx.stop_propagation();
         })
         .on_hover(move |hovered, _, _| {

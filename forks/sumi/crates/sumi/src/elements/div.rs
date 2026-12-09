@@ -5552,6 +5552,7 @@ mod tests {
                     keystroke,
                     is_held: false,
                     prefer_character_input: false,
+                    key_code: None,
                 }
                 .to_platform_input(),
                 cx,
@@ -5564,7 +5565,11 @@ mod tests {
         let os = cx.read(|cx| cx.platform_info().os);
         let keystroke = Keystroke::parse_with_os(key, os).unwrap();
         cx.update_window(window, |_, window, cx| {
-            window.dispatch_event(KeyUpEvent { keystroke }.to_platform_input(), cx);
+            window.dispatch_event(KeyUpEvent {
+                    keystroke,
+                    key_code: None,
+                }
+                .to_platform_input(), cx);
         })
         .unwrap();
     }
