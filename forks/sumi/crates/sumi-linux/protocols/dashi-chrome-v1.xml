@@ -25,11 +25,12 @@
     corner radius and its material. Version 3 cuts a pane to what clips it
     on the surface (a list scrolled past it), its shape kept. Version 4 lets
     a unified window hide its traffic lights for a while (a sidebar that
-    hides, with the lights in its top row). Dashi owns this file (Dashi's
+    hides, with the lights in its top row). Version 5 lets a pane go
+    untinted, for an app that lays its own tint over it. Dashi owns this file (Dashi's
     crates/dashi-comp/protocols/, PROTOCOL.md beside it); mirin keeps a copy.
   </description>
 
-  <interface name="dashi_chrome_manager_v1" version="4">
+  <interface name="dashi_chrome_manager_v1" version="5">
     <description summary="creates window chrome controls and glass">
       A global that makes a dashi_chrome_v1 for an xdg_toplevel and, from
       version 2, a dashi_glass_v1 for any wl_surface.
@@ -70,7 +71,7 @@
     </request>
   </interface>
 
-  <interface name="dashi_chrome_v1" version="4">
+  <interface name="dashi_chrome_v1" version="5">
     <description summary="chrome style of one toplevel">
       Sets how the compositor frames one toplevel. Destroying the object puts
       the toplevel back to the standard style.
@@ -142,13 +143,14 @@
     </event>
   </interface>
 
-  <interface name="dashi_glass_v1" version="4">
+  <interface name="dashi_glass_v1" version="5">
     <description summary="the panes of glass of one surface">
       A surface's panes of glass. Each pane is a rectangle in surface-local
       logical coordinates, its corners rounded to a radius, and a material
       level. The compositor draws each pane under the surface: what is behind
       it blurred, its colours lifted, the level's tint (raised where the
-      words on it need it to keep their contrast), a grain, a light rim just
+      words on it need it to keep their contrast; none on a pane the
+      surface untints, version 5), a grain, a light rim just
       inside its edge and a dark keel just outside. The surface paints no fill
       where its glass is; its translucent parts show the glass.
 
@@ -197,7 +199,7 @@
       <entry name="invalid_pane" value="2"
              summary="a negative size, or a radius over 512"/>
       <entry name="no_pane" value="3" since="3"
-             summary="cut_pane with no pane added since the last commit"/>
+             summary="cut_pane or untint_pane with no pane added since the last commit"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -235,6 +237,19 @@
       <arg name="y" type="int"/>
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
+    </request>
+
+    <request name="untint_pane" since="5">
+      <description summary="draw the pane added last without the level's tint">
+        The pane added last keeps its level's blur, its colours lifted, the
+        grain, the rim and the keel, but has no tint and no contrast floor:
+        the surface lays its own tint over it, and keeps its own words'
+        contrast (the way a blur region alone is drawn, with the level's
+        blur). Where glass is drawn solid (Reduce Transparency, too deep
+        under other glass), the pane is the level's solid twin as before. A
+        pane not untinted keeps its tint. With no pane added since the last
+        commit, a no_pane protocol error.
+      </description>
     </request>
 
     <request name="clear">

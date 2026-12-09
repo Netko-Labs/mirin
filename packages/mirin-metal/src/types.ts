@@ -724,6 +724,17 @@ export interface ViewProps extends AccessibilityProps {
    * refuses the tree).
    */
   material?: Material;
+  /**
+   * `false`: the compositor fills the view with its `material` without the
+   * material's tint or its contrast floor (the blur, the colour lift, the
+   * grain and the edges only), and the view's children lay their own tint
+   * and keep their own words' contrast (an app whose person picks its
+   * glass's colour). Only where the compositor can (`useWindowGlass().untinted`;
+   * Dashi's `dashi-chrome-v1` v5): elsewhere the pane keeps its tint. Needs
+   * a host whose `protocol` event says `materialTint` (an older one refuses
+   * the tree). `true`, or left out: tinted.
+   */
+  materialTint?: boolean;
   /** Stable handle for checks and tools (`root.nodeId(testID)`); never rendered. */
   testID?: string;
   children?: ReactNode;
@@ -1146,6 +1157,8 @@ export type NativeEvent =
       /** It eases a view's offsets and opacity (`transitionMs`; an older one refuses a tree with it). */
       motion?: boolean;
       glass?: boolean;
+      /** It takes a view's `materialTint` (an older one refuses a tree with it). */
+      materialTint?: boolean;
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
       selectedText?: boolean;
@@ -1211,7 +1224,18 @@ export type NativeEvent =
    * (`#rrggbb`; null until it says). Sent when either changes; a host whose
    * `protocol` event says `focusGap` sends it.
    */
-  | { type: "glass"; nodeId: "root"; drawing: boolean; tone: string | null }
+  | {
+      type: "glass";
+      nodeId: "root";
+      drawing: boolean;
+      tone: string | null;
+      /**
+       * The compositor leaves the tint out of a `materialTint: false` view's
+       * pane (a host whose `protocol` line says `materialTint` says it; left
+       * out: it tints every pane).
+       */
+      untinted?: boolean;
+    }
   /**
    * The window became the active one or stopped being it (`useWindowActive`):
    * a selection in a window without focus turns neutral. A host whose

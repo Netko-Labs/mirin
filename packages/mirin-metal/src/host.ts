@@ -71,7 +71,13 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
     const { drawing, tone } = record;
     if (record.nodeId !== "root" || typeof drawing !== "boolean") return null;
     const said = typeof tone === "string" && /^#[0-9a-f]{6}$/i.test(tone) ? tone : null;
-    return { type: "glass", nodeId: "root", drawing, tone: said };
+    return {
+      type: "glass",
+      nodeId: "root",
+      drawing,
+      tone: said,
+      ...(record.untinted === true ? { untinted: true } : {}),
+    };
   }
   if (record.type === "frame" || record.type === "close-request") {
     return record.nodeId === "root" ? { type: record.type, nodeId: "root" } : null;
@@ -112,6 +118,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.pulse === true ? { pulse: true } : {}),
             ...(record.motion === true ? { motion: true } : {}),
             ...(record.glass === true ? { glass: true } : {}),
+            ...(record.materialTint === true ? { materialTint: true } : {}),
             ...(record.focusGap === true ? { focusGap: true } : {}),
             ...(record.selectedText === true ? { selectedText: true } : {}),
             ...(record.highlightText === true ? { highlightText: true } : {}),

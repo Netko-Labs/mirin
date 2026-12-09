@@ -95,10 +95,21 @@ export interface WindowGlass {
   drawing: boolean;
   /** The colour behind the first pane, `#rrggbb`, or null until it says. */
   tone: string | null;
+  /**
+   * A `materialTint: false` view's pane is drawn without the compositor's
+   * tint (Dashi's `dashi-chrome-v1` v5, on a host that takes `materialTint`):
+   * the view lays the whole tint itself. False: every pane is tinted.
+   */
+  untinted: boolean;
 }
 
 /** Before the host says, and wherever there is no glass. */
-export const NO_GLASS: WindowGlass = { available: false, drawing: false, tone: null };
+export const NO_GLASS: WindowGlass = {
+  available: false,
+  drawing: false,
+  tone: null,
+  untinted: false,
+};
 
 /** Holds the latest glass for one mounted root; changes notify subscribers. */
 export class GlassStore {
@@ -118,7 +129,12 @@ export class GlassStore {
   hear(event: NativeEvent): void {
     if (event.type === "protocol") this.#set({ ...this.#glass, available: event.glass === true });
     else if (event.type === "glass")
-      this.#set({ ...this.#glass, drawing: event.drawing, tone: event.tone });
+      this.#set({
+        ...this.#glass,
+        drawing: event.drawing,
+        tone: event.tone,
+        untinted: event.untinted === true,
+      });
   }
 
   #set(glass: WindowGlass): void {
@@ -126,7 +142,8 @@ export class GlassStore {
     if (
       now.available === glass.available &&
       now.drawing === glass.drawing &&
-      now.tone === glass.tone
+      now.tone === glass.tone &&
+      now.untinted === glass.untinted
     )
       return;
     this.#glass = glass;

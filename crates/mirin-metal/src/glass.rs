@@ -20,6 +20,14 @@
 //! its `protocol` line (names `MIRIN_METAL_GLASS`); one from before refuses a
 //! tree with it.
 //!
+//! A view with `"materialTint": false` asks for its material without the
+//! compositor's tint or contrast floor (Dashi's `untint_pane`, dashi-chrome-v1
+//! version 5): the blur, the colour lift, the grain and the edges only, and
+//! the app lays its own tint over it (Toasti's sidebar). It is sent only to a
+//! compositor that has it (`Window::glass_untints`, reported in the `glass`
+//! event's `untinted`); an older Dashi tints the pane as before. A host that
+//! takes it says `"materialTint":true` in its `protocol` line.
+//!
 //! A material view is never part of a retained subtree (`retain.rs`
 //! `pure_view`): a kept drawing would keep no pane. A view that virtualizes
 //! its rows (`list.rs`) cannot be glass; put the list inside one.
@@ -88,6 +96,7 @@ fn borders(props: &ViewProps) -> [f32; 4] {
 /// taken back out: the pane is the view's own box, not its content's.
 pub(crate) fn pane(props: &ViewProps, scroll: Option<ScrollHandle>) -> Option<AnyElement> {
     let material = props.material?.glass();
+    let tinted = props.material_tint != Some(false);
     let radius = px(props.corner_radius.max(0.0));
     let element = canvas(
         |_, _, _| {},
@@ -97,7 +106,7 @@ pub(crate) fn pane(props: &ViewProps, scroll: Option<ScrollHandle>) -> Option<An
                 origin: bounds.origin - offset,
                 size: bounds.size,
             };
-            window.paint_glass(bounds, radius, material);
+            window.paint_glass(bounds, radius, material, tinted);
         },
     );
     let [top, right, bottom, left] = borders(props);

@@ -409,13 +409,17 @@ fn open_window(
     // or says another colour is behind it (on Dashi; elsewhere never, and
     // the driver keeps its fills and neutral inks).
     let _ = window.update(cx, |_view, window, _cx| {
-        let mut said: Option<(bool, Option<u32>)> = None;
+        let mut said: Option<(bool, Option<u32>, bool)> = None;
         window
             .observe_glass(move |window, _cx| {
-                let now = (window.is_glass_available(), window.glass_tone());
+                let now = (
+                    window.is_glass_available(),
+                    window.glass_tone(),
+                    window.glass_untints(),
+                );
                 if said != Some(now) {
                     said = Some(now);
-                    glass_events.glass(now.0, now.1);
+                    glass_events.glass(now.0, now.1, now.2);
                 }
             })
             .detach();

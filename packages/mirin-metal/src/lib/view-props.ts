@@ -81,6 +81,7 @@ export interface ViewNodeProps {
   opacity?: number;
   pulse?: { from?: number; to?: number; periodMs?: number; fps?: number };
   material?: Material;
+  materialTint?: boolean;
   onPress?: boolean;
   onHover?: boolean;
   onPointer?: boolean;
@@ -195,6 +196,7 @@ const ORDER = [
   "opacity",
   "pulse",
   "material",
+  "materialTint",
   "focusRingColor",
   "focusRingGapColor",
   "focusable",
@@ -673,6 +675,12 @@ export function viewHeadJson(
       case "material":
         if (props.material !== undefined && MATERIALS.has(props.material)) {
           put(SLOT.material, props.material);
+        }
+        break;
+      case "materialTint":
+        // Only `false` says something (tinted is the default), and only with a material.
+        if (props.materialTint === false && props.material !== undefined) {
+          put(SLOT.materialTint, false);
         }
         break;
       case "dragFiles": {
