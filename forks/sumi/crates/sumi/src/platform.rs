@@ -1368,9 +1368,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Called when `chrome_controls` changes.
     fn on_chrome_changed(&self, _callback: Box<dyn FnMut()>) {}
     // mirin: Dashi's unified title bar.
-    /// Hides the compositor-drawn window controls over a unified window
-    /// (presses there go to the window), or shows them again. Nothing where
-    /// the compositor can't.
+    /// Hides the window controls drawn over a window whose title bar appears
+    /// transparent (Dashi's unified window: presses there go to the window;
+    /// macOS's traffic lights), or shows them again. Nothing where the
+    /// platform can't, and nothing to a window with a standard title bar.
     fn set_chrome_controls_visible(&self, _visible: bool) {}
     /// Whether the platform draws glass for this window now: the panes of a
     /// drawn scene (`Scene::glass`) reach a compositor that fills them. When

@@ -1494,8 +1494,9 @@ adds glass ("Glass (Dashi)" below), version 4 hides the controls (below).
   or later (the manager is bound up to 4), and the compositor fades the
   lights out (about 140 ms) and gives presses there to the window; an older
   Dashi keeps showing them, with no error. On macOS the native title bar's
-  traffic lights are hidden (sumi's `set_native_titlebar_visibility`; not yet
-  checked on a Mac). `controls` keeps reporting their area while they are
+  traffic lights are hidden, only on a window whose title bar appears
+  transparent (`titleBar: "unified"`); a standard title bar stays whole (not
+  yet checked on a Mac). `controls` keeps reporting their area while they are
   hidden, so an app can lay out for their return. A resident host keeps the
   word across `hide()` and `open()`.
 
