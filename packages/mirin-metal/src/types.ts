@@ -47,6 +47,18 @@ export interface ViewStyle {
    * one with the shadow. Needs a host that names `MIRIN_METAL_RESIDENT`.
    */
   heightTransitionMs?: number;
+  /**
+   * When the view's offsets (`top`, `left`, `right`, `bottom`) or `opacity`
+   * change, it moves to them over this many ms (ease-out cubic, at most
+   * 1000), drawn by the host at the display's rate only while it moves: one
+   * tree, not a frame each. It turns from where it is drawn, so a change
+   * midway never jumps; send the duration with the change (in slower than
+   * out). Presses, `onLayout` and a `material`'s glass follow the drawn
+   * place. Appearing doesn't animate, and Reduce Motion jumps to the end.
+   * Needs a host whose `protocol` event says `motion` (an older one refuses
+   * the tree).
+   */
+  transitionMs?: number;
   /** Width / height, e.g. `16 / 9`. */
   aspectRatio?: number;
   flexWrap?: "nowrap" | "wrap";
@@ -1131,6 +1143,8 @@ export type NativeEvent =
       displayFont?: boolean;
       dots?: boolean;
       pulse?: boolean;
+      /** It eases a view's offsets and opacity (`transitionMs`; an older one refuses a tree with it). */
+      motion?: boolean;
       glass?: boolean;
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */

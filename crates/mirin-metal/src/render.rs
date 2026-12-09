@@ -211,6 +211,23 @@ fn styled_view(props: &ViewProps, paints_background: bool) -> Div {
     element
 }
 
+/// A moving view's offsets and opacity, as drawn this frame (`motion.rs`).
+fn place_view(mut element: Div, place: &crate::motion::Place) -> Div {
+    if let Some(top) = place.top {
+        element = element.top(px(top));
+    }
+    if let Some(left) = place.left {
+        element = element.left(px(left));
+    }
+    if let Some(right) = place.right {
+        element = element.right(px(right));
+    }
+    if let Some(bottom) = place.bottom {
+        element = element.bottom(px(bottom));
+    }
+    element.opacity(place.opacity)
+}
+
 pub(crate) fn render_view(
     props: &ViewProps,
     children: &[NodeSpec],
@@ -233,9 +250,22 @@ fn render_view_content(
     cx: &mut Context<RootView>,
 ) -> AnyElement {
     let mut element = styled_view(props, crate::glass::paints_background(props, window));
+    // Where a moving view is drawn this frame: its eased offsets and opacity
+    // take the place of its props' (`motion.rs`).
+    let mut opacity = props.opacity;
+    if let (Some(id), Some(ms)) = (props.id.as_deref(), crate::motion::transition_ms(props)) {
+        let to = crate::motion::Place::of(props);
+        let jump = crate::pulse::reduced();
+        let (place, moving) = view.motions.place(id, to, ms, crate::check::now(), jump);
+        if moving {
+            window.request_animation_frame();
+        }
+        element = place_view(element, &place);
+        opacity = Some(place.opacity);
+    }
     if let Some(pulse) = &props.pulse {
         let reduce = crate::pulse::reduced();
-        element = element.opacity(view.pulses.opacity(pulse, props.opacity, reduce));
+        element = element.opacity(view.pulses.opacity(pulse, opacity, reduce));
     }
     if std::mem::take(&mut view.keeps_length) && keeps_length_in_scroll(props) {
         element = element.flex_shrink_0();

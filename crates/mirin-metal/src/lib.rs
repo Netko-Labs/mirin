@@ -40,6 +40,7 @@ mod layout;
 mod list;
 mod marks;
 mod media;
+mod motion;
 mod patch;
 mod pointer;
 mod press;
@@ -74,6 +75,7 @@ pub use focus::{
 pub use fonts::{DISPLAY_FONT_MARKER, FONT_WEIGHTS_MARKER, TABULAR_FIGURES_MARKER};
 pub use glass::{Material, GLASS_MARKER};
 pub use media::IMAGE_ERROR_MARKER;
+pub use motion::MOTION_MARKER;
 pub use patch::{parse_patch, PatchOp, PATCH_MARKER, PATCH_PROTOCOL};
 pub use pulse::{Pulse, PULSE_MARKER};
 pub use render::STATE_LOOKS_MARKER;

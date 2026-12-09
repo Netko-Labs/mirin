@@ -189,6 +189,8 @@ pub(crate) struct RootView {
     pub(crate) drop_target: Option<String>,
     /// Views with `heightTransitionMs`: the height each is painted at (`height.rs`).
     pub(crate) heights: Heights,
+    /// Views with `transitionMs`: where each is drawn (`motion.rs`).
+    pub(crate) motions: crate::motion::Motions,
     /// Until this window's first paint, which is reported (`frame`).
     first_frame: bool,
     /// The tree shown is the host's placeholder, not one the driver sent.
@@ -249,6 +251,7 @@ impl RootView {
             drag_candidate: None,
             drop_target: None,
             heights: Heights::default(),
+            motions: crate::motion::Motions::default(),
             first_frame: true,
             placeholder,
             content_painted: false,
@@ -265,6 +268,7 @@ impl RootView {
         view.sync_key_targets(cx);
         crate::list::sync(&mut view.lists, &view.tree);
         view.heights.sync(&view.tree);
+        view.motions.sync(&view.tree);
         view
     }
 
@@ -338,6 +342,7 @@ impl RootView {
         }
         if touched.contains(Touched::HEIGHTS) {
             self.heights.sync(&self.tree);
+            self.motions.sync(&self.tree);
         }
         if touched.contains(Touched::SCROLLS) {
             let mut ids = HashSet::new();

@@ -21,7 +21,7 @@ impl Touched {
     pub(crate) const FOCUS: Self = Self(1 << 2);
     /// A scroll view came, went, or changed.
     pub(crate) const SCROLLS: Self = Self(1 << 3);
-    /// A view with a height transition came, went, or changed.
+    /// A view with a height or motion transition came, went, or changed.
     pub(crate) const HEIGHTS: Self = Self(1 << 4);
     /// A virtualized list may have come or gone: children came or went near
     /// a scroll view, or a scroll view changed. (A change inside a list's
@@ -55,7 +55,7 @@ impl Touched {
                 if props.scroll || props.scroll_x {
                     touched |= Self::SCROLLS | Self::LISTS;
                 }
-                if props.height_transition_ms.is_some() {
+                if props.height_transition_ms.is_some() || props.transition_ms.is_some() {
                     touched |= Self::HEIGHTS;
                 }
                 touched

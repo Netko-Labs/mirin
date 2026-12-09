@@ -136,6 +136,7 @@ patches change it in place, in order (section "Patches").
   host draws for a state, below), `onFocusChange` (section "Focus"),
   `onAccessAction` and `nativeId` (section 4, "Accessibility"),
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
+  below), `transitionMs` (offsets and opacity eased to new ones, "Motion"
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
   draws, "Glass (Dashi)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
@@ -520,6 +521,26 @@ patches change it in place, in order (section "Patches").
   shadow it casts is cut: put it on a content-sized view inside the one with
   the shadow. Absent or 0 changes at once. A driver that turns motion off
   (Reduce Motion) leaves it out.
+- Motion: a view with `transitionMs` (and an `id`) whose offsets (`top`,
+  `left`, `right`, `bottom`) or `opacity` change in a new tree moves to
+  them over that many ms (ease-out cubic, capped at 1000), from where it is
+  drawn, instead of jumping (`src/motion.rs`): a sidebar sliding in from
+  the window's edge is one tree, not a frame each. The host asks for the
+  display's frames only while a view moves and for none once it arrives.
+  The eased values are the view's layout offsets, so hit testing, the
+  `onLayout` bounds and a `material` view's pane (painted from that frame's
+  bounds, "Glass (Dashi)") follow the drawn place, not the target; a view
+  moved out of the window draws nothing there and sends no pane. The first
+  frame stands at the view's values (appearing doesn't animate); a change
+  midway turns from the drawn place over the new tree's `transitionMs` (a
+  driver may move in slower than out); an offset that comes or goes jumps.
+  Under Reduce Motion and under a check (`MIRIN_METAL_CHECK=1`) a change
+  jumps to its end. A moving view is never part of a retained subtree
+  (`retain.rs` `pure_view`). With `MIRIN_METAL_TRACE=1` the host traces
+  each motion's start and its arrival with the frames it drew. A host that
+  does this says `"motion":true` in its `protocol` line (names
+  `MIRIN_METAL_MOTION`); one from before refuses a tree with
+  `transitionMs`. `@mirinjs/metal`: `transitionMs` on a view's style.
 - Colors are `#RGB`, `#RRGGBB`, or `#RRGGBBAA`.
 - Events: `{"type":"press","nodeId","shift","ctrl","alt","meta"}` (the
   modifiers held, Super as `meta`; all false for Space or Enter on a focused

@@ -143,6 +143,11 @@ pub struct ViewProps {
     /// over this many ms (ease-out cubic), clipping its content meanwhile;
     /// needs `id`, capped at 1000; absent or 0 changes at once (`height.rs`).
     pub height_transition_ms: Option<f32>,
+    /// When the view's offsets (`top`, `left`, `right`, `bottom`) or
+    /// `opacity` change, it moves to them over this many ms (ease-out cubic)
+    /// from where it is drawn; needs `id`, capped at 1000; appearing doesn't
+    /// animate (`motion.rs`).
+    pub transition_ms: Option<f32>,
     /// Take the node out of flow and place it against its nearest `relative`
     /// ancestor (or the window) using `top`/`left`/`right`/`bottom`.
     pub absolute: bool,
