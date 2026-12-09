@@ -23,11 +23,13 @@
     them (dashi_glass_v1). The blur region of ext-background-effect-v1 says
     where for every compositor; these panes add what it can't: each pane's
     corner radius and its material. Version 3 cuts a pane to what clips it
-    on the surface (a list scrolled past it), its shape kept. Dashi owns this file (Dashi's
+    on the surface (a list scrolled past it), its shape kept. Version 4 lets
+    a unified window hide its traffic lights for a while (a sidebar that
+    hides, with the lights in its top row). Dashi owns this file (Dashi's
     crates/dashi-comp/protocols/, PROTOCOL.md beside it); mirin keeps a copy.
   </description>
 
-  <interface name="dashi_chrome_manager_v1" version="3">
+  <interface name="dashi_chrome_manager_v1" version="4">
     <description summary="creates window chrome controls and glass">
       A global that makes a dashi_chrome_v1 for an xdg_toplevel and, from
       version 2, a dashi_glass_v1 for any wl_surface.
@@ -68,7 +70,7 @@
     </request>
   </interface>
 
-  <interface name="dashi_chrome_v1" version="1">
+  <interface name="dashi_chrome_v1" version="4">
     <description summary="chrome style of one toplevel">
       Sets how the compositor frames one toplevel. Destroying the object puts
       the toplevel back to the standard style.
@@ -105,6 +107,22 @@
       <arg name="style" type="uint" enum="style"/>
     </request>
 
+    <request name="set_controls_visible" since="4">
+      <description summary="show or hide the traffic lights">
+        With 0, a unified window's traffic lights go (a short fade): the
+        compositor draws none and takes no presses there, which go to the
+        surface. With 1 they come back. They show until asked, and come back
+        when the style goes standard or the object is destroyed; a window
+        that goes unified again starts with them shown.
+
+        The controls event keeps reporting the rectangle the lights take
+        while they are hidden, so the app can lay out for when they come
+        back. Asked of a window that is not unified, it changes nothing
+        until it is.
+      </description>
+      <arg name="visible" type="uint"/>
+    </request>
+
     <event name="controls">
       <description summary="the area of the traffic lights">
         The rectangle, in surface-local logical coordinates, that the
@@ -124,7 +142,7 @@
     </event>
   </interface>
 
-  <interface name="dashi_glass_v1" version="3">
+  <interface name="dashi_glass_v1" version="4">
     <description summary="the panes of glass of one surface">
       A surface's panes of glass. Each pane is a rectangle in surface-local
       logical coordinates, its corners rounded to a radius, and a material

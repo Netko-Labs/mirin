@@ -89,3 +89,4 @@ export type {
   WindowChrome,
   WindowKeyInfo,
 } from "./types.ts";
+export { useHideWindowControls } from "./window-controls.ts";

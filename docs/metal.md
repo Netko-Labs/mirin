@@ -1448,7 +1448,7 @@ Metal does this on Dashi's compositor through a Dashi-private protocol,
 `controls(x, y, width, height)`). The XML lives in Dashi
 (`protocols/dashi-chrome-v1.xml`, with its `PROTOCOL.md`) and is copied into
 sumi-linux (`forks/sumi/crates/sumi-linux/protocols/`) and dashi-comp; version 2
-adds glass ("Glass (Dashi)" below).
+adds glass ("Glass (Dashi)" below), version 4 hides the controls (below).
 
 - **Ask for it.** `spawnNativeHost(binary, { titleBar: "unified" })`, or
   `MIRIN_METAL_TITLEBAR=unified`. The value is `standard` (default) or
@@ -1483,6 +1483,21 @@ adds glass ("Glass (Dashi)" below).
 - **First frame.** The hook starts at `standard / null` until the first
   `chrome` event, which arrives at startup; an app that pads by `controls`
   re-lays out once.
+- **Hiding the controls.** An app whose sidebar holds the controls in its top
+  row hides them while the sidebar is hidden: `useHideWindowControls(hidden)`.
+  While any mounted component passes `true` the controls are hidden; they show
+  again once none does. The driver sends the host `{"windowControls": false}`
+  (then `true`), only to a host whose `protocol` line says
+  `"windowControls": true` (an older host refuses the line). The host calls
+  sumi's `Window::set_window_controls_visible`: on Dashi it sends
+  `dashi_chrome_v1.set_controls_visible` when the chrome object is version 4
+  or later (the manager is bound up to 4), and the compositor fades the
+  lights out (about 140 ms) and gives presses there to the window; an older
+  Dashi keeps showing them, with no error. On macOS the native title bar's
+  traffic lights are hidden (sumi's `set_native_titlebar_visibility`; not yet
+  checked on a Mac). `controls` keeps reporting their area while they are
+  hidden, so an app can lay out for their return. A resident host keeps the
+  word across `hide()` and `open()`.
 
 ### Glass (Dashi)
 

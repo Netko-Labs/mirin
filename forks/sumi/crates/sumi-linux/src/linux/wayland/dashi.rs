@@ -4,7 +4,8 @@
 //!
 //! - the unified title bar: a toplevel whose title bar appears transparent
 //!   asks Dashi to draw none and to put its traffic lights over the window,
-//!   and hears where they are ([`TitleBar`]);
+//!   and hears where they are ([`TitleBar`]); since its version 4, it hides
+//!   those lights for a while and shows them again;
 //! - since its version 2, glass: each pane's corner radius and material
 //!   level, which `ext-background-effect-v1`'s region cannot say, and
 //!   whether the compositor draws them ([`GlassPanes`], sent by `glass.rs`);
@@ -40,12 +41,12 @@ mod title_bar {
         dashi_chrome_manager_v1::DashiChromeManagerV1;
 
     /// Version 1 has the title bar; version 2 adds glass; version 3 cuts a
-    /// pane to what shows of it.
+    /// pane to what shows of it; version 4 hides the title bar's lights.
     pub(in crate::linux::wayland) fn bind_chrome_manager(
         globals: &GlobalList,
         qh: &QueueHandle<WaylandClientStatePtr>,
     ) -> Option<ChromeManager> {
-        globals.bind(qh, 1..=3, ()).ok()
+        globals.bind(qh, 1..=4, ()).ok()
     }
 
     /// A surface's panes of glass (`dashi_glass_v1`): their radius and
@@ -141,6 +142,15 @@ mod title_bar {
             Self(chrome)
         }
 
+        /// Hides the traffic lights (presses there are the window's) or
+        /// shows them again; `controls` keeps saying where they go. Only
+        /// with version 4: an older Dashi keeps showing them.
+        pub(in crate::linux::wayland) fn set_controls_visible(&self, visible: bool) {
+            if self.0.version() >= dashi_chrome_v1::REQ_SET_CONTROLS_VISIBLE_SINCE {
+                self.0.set_controls_visible(u32::from(visible));
+            }
+        }
+
         pub(in crate::linux::wayland) fn destroy(&self) {
             self.0.destroy();
         }
@@ -234,6 +244,10 @@ mod title_bar {
             _surface: ObjectId,
         ) -> Self {
             match *manager {}
+        }
+
+        pub(in crate::linux::wayland) fn set_controls_visible(&self, _visible: bool) {
+            match *self {}
         }
 
         pub(in crate::linux::wayland) fn destroy(&self) {

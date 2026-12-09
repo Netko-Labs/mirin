@@ -1159,6 +1159,8 @@ export type NativeEvent =
       exclusiveZone?: boolean;
       /** It draws `<Embed>` (an older one refuses a tree with it). */
       embed?: boolean;
+      /** It takes the `windowControls` line (`useHideWindowControls`; an older one refuses it). */
+      windowControls?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),

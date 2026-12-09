@@ -658,6 +658,9 @@ struct Drive {
     /// Where the driver last moved the keyboard while no window is shown:
     /// the next open moves it so.
     held_focus: Option<FocusCommand>,
+    /// The driver's word on the window's controls (`windowControls`): shown
+    /// unless it hid them, kept for the window the next open makes.
+    controls_visible: bool,
     /// A patch failed and the driver was asked for the whole tree: patches
     /// are dropped until it comes (they would apply to a tree it doesn't
     /// have).
@@ -796,6 +799,7 @@ impl Drive {
             held: None,
             held_scrolls: Vec::new(),
             held_focus: None,
+            controls_visible: true,
             desynced: false,
             pending: VecDeque::new(),
             access,
@@ -891,6 +895,15 @@ impl Drive {
                 }
                 HostMessage::Driver(DriverMessage::Scroll(command)) => turn.scrolls.push(command),
                 HostMessage::Driver(DriverMessage::Focus(command)) => turn.focus.push(command),
+                HostMessage::Driver(DriverMessage::WindowControls(visible)) => {
+                    // The host's, kept across hides: the next window opens so.
+                    self.controls_visible = visible;
+                    if let Some(window) = self.window {
+                        let _ = window.update(cx, |_view, window, _cx| {
+                            window.set_window_controls_visible(visible);
+                        });
+                    }
+                }
                 HostMessage::Driver(DriverMessage::ReduceMotion(reduce)) => {
                     // The host's, kept across hides: a window drawn later stands still too.
                     if crate::pulse::set_reduce_motion(reduce) {
@@ -1187,6 +1200,12 @@ impl Drive {
                 // What was asked of its scroll views before it was there.
                 let scrolls = std::mem::take(&mut self.held_scrolls);
                 let focus = self.held_focus.take();
+                // Controls the driver hid stay hidden in the new window.
+                if !self.controls_visible {
+                    let _ = window.update(cx, |_view, window, _cx| {
+                        window.set_window_controls_visible(false);
+                    });
+                }
                 if !scrolls.is_empty() || focus.is_some() {
                     let _ = window.update(cx, |view, window, cx| {
                         for command in scrolls {

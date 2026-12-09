@@ -122,6 +122,10 @@ export default defineConfig({
   controls cover, to leave empty, or `null` for none), and a `dragRegion`
   boolean on `<View>`: a press moves the window, a double click zooms it, and
   children with their own press handlers or inputs keep their clicks.
+  `useHideWindowControls(hidden)` hides those controls while any mounted
+  component says so (a sidebar that holds them in its top row, hidden):
+  none drawn and presses there are the app's; `controls` still reports their
+  area. Where the compositor or host can't, they stay.
 - `capabilities` lists privileged surfaces and APIs. The session grants them per
   app id; an app using a privileged key it was not granted fails at startup.
 - `cef.*` is ignored on Metal with a warning.

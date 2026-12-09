@@ -110,6 +110,11 @@ pub enum DriverMessage {
     /// Turn Reduce Motion on or off for the host (`{"reduceMotion": true}`):
     /// pulsing views stand still while it is on (`pulse.rs`).
     ReduceMotion(bool),
+    /// Hide the window controls a unified title bar shows over the window,
+    /// or show them again (`{"windowControls": false}`): an app whose
+    /// sidebar, with the controls in its top row, hides. Kept across a
+    /// resident host's hides; a window that is not unified ignores it.
+    WindowControls(bool),
 }
 
 /// Renderer-owned editing state of one `input` node.

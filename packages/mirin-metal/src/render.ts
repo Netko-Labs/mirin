@@ -25,6 +25,7 @@ import { hostConfig } from "./lib/host-config.ts";
 import type { Container, HostInstance } from "./lib/instances.ts";
 import { TreeSync } from "./lib/tree-sync.ts";
 import type { Modifiers, NativeEvent, NativeRoot, NativeTransport } from "./types.ts";
+import { WindowControls, withWindowControls } from "./window-controls.ts";
 
 /** What a host older than `MIRIN_METAL_FOCUS` reports: no keys held. */
 const NO_MODIFIERS: Modifiers = { shift: false, control: false, alt: false, super: false };
@@ -78,6 +79,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   const active = new ActiveStore();
   const appearance = new AppearanceStore();
   const said = new ProtocolStore();
+  const controls = new WindowControls((line) => transport.send(line));
   const container: Container = {
     kind: "root",
     children: [],
@@ -227,6 +229,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "protocol":
         glass.hear(event);
         said.hear(event);
+        controls.hear(event);
         heard();
         sync.hostPatches(event.patches, {
           rebase: event.rebase === true,
@@ -265,7 +268,15 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
     null,
   );
   reconciler.updateContainer(
-    withChrome(chrome, withGlass(glass, active, said, withAppearance(appearance, element))),
+    withChrome(
+      chrome,
+      withGlass(
+        glass,
+        active,
+        said,
+        withAppearance(appearance, withWindowControls(controls, element)),
+      ),
+    ),
     root,
     null,
     null,

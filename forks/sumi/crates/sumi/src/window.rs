@@ -2922,6 +2922,18 @@ impl Window {
         self.platform_window.chrome_controls()
     }
 
+    // mirin: Dashi's unified title bar, and macOS's traffic lights.
+    /// Hides the window controls drawn over a window that asked for a
+    /// transparent title bar, or shows them again: Dashi's (where its
+    /// compositor can; `chrome_controls` keeps reporting their area) or, on
+    /// macOS, the native title bar's. Nothing elsewhere.
+    pub fn set_window_controls_visible(&self, visible: bool) {
+        #[cfg(target_os = "macos")]
+        self.platform_window.set_native_titlebar_visibility(visible);
+        #[cfg(not(target_os = "macos"))]
+        self.platform_window.set_chrome_controls_visible(visible);
+    }
+
     // mirin: see `chrome_controls`.
     /// Registers a callback to be invoked when `chrome_controls` changes.
     pub fn observe_window_chrome(
