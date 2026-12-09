@@ -164,6 +164,11 @@ pub(crate) fn reduced() -> bool {
     said || crate::check::enabled()
 }
 
+/// Held by a test that turns Reduce Motion on, and by one that needs it off:
+/// it is the host's, and tests run side by side.
+#[cfg(test)]
+pub(crate) static REDUCE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The driver turned Reduce Motion on or off (`{"reduceMotion":…}`).
 /// Whether pulses now draw otherwise: the window renders again then.
 pub(crate) fn set_reduce_motion(reduce: bool) -> bool {

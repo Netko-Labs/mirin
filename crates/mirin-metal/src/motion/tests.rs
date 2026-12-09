@@ -159,6 +159,10 @@ fn panel(left: f32) -> crate::tree::NodeSpec {
 
 #[sumi::test]
 fn the_laid_out_place_follows_the_drawn_one(cx: &mut TestAppContext) {
+    // Reduce Motion (another test turns it on) would jump it to its end.
+    let _reduce = crate::pulse::REDUCE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (tx, _rx) = mpsc::channel();
     let layout = LayoutMap::default();
     let events = EventSender::new(tx, layout.clone());
@@ -188,12 +192,13 @@ fn the_laid_out_place_follows_the_drawn_one(cx: &mut TestAppContext) {
     // The frame that sees the change draws it where it was: the motion starts there.
     assert!(left(&map) < -100.0, "{}", left(&map));
     // Midway, the pane is where the view is drawn, not where it is going.
-    std::thread::sleep(ms(30));
+    // A fifth of the way in time, past half of the way: inside the window.
+    std::thread::sleep(ms(200));
     let panes = draw(cx);
     let midway = left(&map);
     assert!(midway > -120.0 && midway < 8.0, "{midway}");
     assert_eq!(panes, vec![midway]);
-    std::thread::sleep(ms(1000));
+    std::thread::sleep(ms(850));
     let panes = draw(cx);
     assert_eq!(left(&map), 8.0, "arrived");
     assert_eq!(panes, vec![8.0]);
