@@ -19,6 +19,7 @@ use sumi::{
 };
 
 use crate::access::Accessibility;
+use crate::appearance::{AppearanceWord, FIRST_WORD_WAIT, FIRST_WORD_WAITS};
 use crate::events::{EventSender, NativeUiEvent};
 use crate::focus::{FocusCommand, FOCUS_MARKER};
 use crate::media::MetalAssets;
@@ -432,23 +433,41 @@ fn open_window(
         })
         .detach();
     });
-    // Report the window's appearance (light or dark) as it opens and on
-    // each change; the platform calls the observer for other changes too
-    // (Wayland, when the window controls move), so only a new word is said.
-    let _ = window.update(cx, |_view, window, _cx| {
-        let first = window.appearance();
-        appearance_events.appearance(first);
-        let mut said = first;
-        window
-            .observe_window_appearance(move |window, _cx| {
-                let now = window.appearance();
-                if now != said {
-                    said = now;
-                    appearance_events.appearance(now);
-                }
+    // Report the window's appearance (light or dark): as it opens, or on
+    // Linux once the portal has said (`appearance.rs`), then each change.
+    let appearance_word = window
+        .update(cx, |_view, window, _cx| {
+            let (word, now) = AppearanceWord::new(window.appearance(), FIRST_WORD_WAITS);
+            if let Some(now) = now {
+                appearance_events.appearance(now);
+            }
+            Rc::new(RefCell::new(word))
+        })
+        .ok();
+    if let Some(word) = appearance_word {
+        let heard = word.clone();
+        let told = appearance_events.clone();
+        let _ = window.update(cx, |_view, window, _cx| {
+            window
+                .observe_window_appearance(move |window, _cx| {
+                    if let Some(now) = heard.borrow_mut().changed(window.appearance()) {
+                        told.appearance(now);
+                    }
+                })
+                .detach();
+        });
+        if FIRST_WORD_WAITS {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(FIRST_WORD_WAIT).await;
+                let _ = window.update(cx, |_view, window, _cx| {
+                    if let Some(now) = word.borrow_mut().waited(window.appearance()) {
+                        appearance_events.appearance(now);
+                    }
+                });
             })
             .detach();
-    });
+        }
+    }
     // A driver that answers closes itself: the window stays, and the
     // driver hears of it (it ends the host to close, or asks first).
     if options.ask_to_close && !is_layer {

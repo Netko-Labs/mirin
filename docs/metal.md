@@ -1552,7 +1552,10 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   desktop's colour scheme through xdg-desktop-portal's Settings
   (`org.freedesktop.appearance` `color-scheme`; no preference reads as
   light), on macOS the window's `NSAppearance`, on Windows the system's app
-  mode. Vibrant appearances count as their plain twin.
+  mode. Vibrant appearances count as their plain twin. On Linux the window
+  opens before the portal answers and says light meanwhile, so the first
+  word waits for that guess to change, or 300 ms (`appearance.rs`): a dark
+  desktop is never told light first.
 - **In a window.** An app's window is opaque, but while a frame of it has
   panes its surface takes alpha (premultiplied, as Wayland composites it;
   `Inherit` counts as premultiplied) and promises no opaque region, so
