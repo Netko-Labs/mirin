@@ -2,6 +2,8 @@
 //! carries, so a producer (a browser engine) needs no table of sumi's own
 //! key names.
 
+use super::protocol::{modifiers, KeyAction};
+
 /// The key value of a keystroke: the character it types when it types one,
 /// a named key's W3C name otherwise, and "Unidentified" for the rest.
 /// `key` is sumi's name for the key ("a", "enter", "left", "f5"), and
@@ -25,6 +27,27 @@ pub(crate) fn key_value(key: &str, key_char: Option<&str>, shift: bool) -> Strin
         };
     }
     "Unidentified".to_owned()
+}
+
+/// The modifier keys that went down or came up between two states of the
+/// modifier bits (`protocol::modifiers`), as key values, downs first: sumi
+/// reports a modifier key alone only as a change of modifiers.
+pub(crate) fn modifier_keys(held: u32, now: u32) -> Vec<(KeyAction, &'static str)> {
+    const KEYS: [(u32, &str); 4] = [
+        (modifiers::SHIFT, "Shift"),
+        (modifiers::CONTROL, "Control"),
+        (modifiers::ALT, "Alt"),
+        (modifiers::SUPER, "Meta"),
+    ];
+    let downs = KEYS
+        .iter()
+        .filter(|(bit, _)| now & bit != 0 && held & bit == 0)
+        .map(|&(_, name)| (KeyAction::Down, name));
+    let ups = KEYS
+        .iter()
+        .filter(|(bit, _)| held & bit != 0 && now & bit == 0)
+        .map(|&(_, name)| (KeyAction::Up, name));
+    downs.chain(ups).collect()
 }
 
 fn is_one_printable(text: &str) -> bool {
@@ -71,7 +94,25 @@ fn function_key(key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::key_value;
+    use super::{key_value, modifier_keys};
+    use crate::embed::protocol::{modifiers, KeyAction};
+
+    #[test]
+    fn modifier_changes_are_key_downs_and_ups() {
+        assert_eq!(
+            modifier_keys(0, modifiers::SHIFT),
+            vec![(KeyAction::Down, "Shift")]
+        );
+        assert_eq!(
+            modifier_keys(modifiers::SHIFT | modifiers::CONTROL, modifiers::SUPER),
+            vec![
+                (KeyAction::Down, "Meta"),
+                (KeyAction::Up, "Shift"),
+                (KeyAction::Up, "Control"),
+            ]
+        );
+        assert!(modifier_keys(modifiers::ALT, modifiers::ALT).is_empty());
+    }
 
     #[test]
     fn typed_characters_are_their_own_value() {
