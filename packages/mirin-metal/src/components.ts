@@ -17,6 +17,7 @@ import { createContext, type ReactElement, useContext } from "react";
 import { jsx } from "react/jsx-runtime";
 import type {
   DotsProps,
+  EmbedProps,
   ImageProps,
   SvgProps,
   TextInputDefaultProps,
@@ -31,6 +32,7 @@ export const INPUT_TYPE = "mirin-input";
 export const SVG_TYPE = "mirin-svg";
 export const IMAGE_TYPE = "mirin-image";
 export const DOTS_TYPE = "mirin-dots";
+export const EMBED_TYPE = "mirin-embed";
 
 /**
  * React's `jsx` for a host type of this renderer. Type-only cast: React's
@@ -86,4 +88,9 @@ export function Image(props: ImageProps): ReactElement {
 /** A row or field of dots, drawn by the host in one paint (see `DotsProps`). */
 export function Dots(props: DotsProps): ReactElement {
   return host(DOTS_TYPE, props);
+}
+
+/** What another process draws, such as a web page (see `EmbedProps`). */
+export function Embed(props: EmbedProps): ReactElement {
+  return host(EMBED_TYPE, props);
 }

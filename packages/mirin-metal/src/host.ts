@@ -115,6 +115,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.stateLooks === true ? { stateLooks: true } : {}),
             ...(record.tabularFigures === true ? { tabularFigures: true } : {}),
             ...(record.exclusiveZone === true ? { exclusiveZone: true } : {}),
+            ...(record.embed === true ? { embed: true } : {}),
           }
         : null;
     case "settled":

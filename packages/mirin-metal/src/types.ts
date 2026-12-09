@@ -1004,6 +1004,31 @@ export interface ImageProps {
   };
 }
 
+/**
+ * What another process draws, shown in the box without a copy: a browser
+ * engine's page, a video. The producer listens on `socket` (a
+ * `SOCK_SEQPACKET` Unix socket) and sends its frames as GPU buffers
+ * (dmabufs); the host tells it the box's size and scale, and sends it the
+ * pointer, the wheel and the keys straight from the host (a press on the
+ * embed gives it the keyboard), not through the app. The protocol is in
+ * `docs/metal.md`, "Embedded surfaces (Linux)". The connection lasts while
+ * the element stays mounted, and connects again when the producer comes
+ * back. Linux only: elsewhere the box stays empty. Needs a host whose
+ * `protocol` event says `embed` (an older one refuses the tree).
+ */
+export interface EmbedProps {
+  /** The producer's socket: an absolute path. */
+  socket: string;
+  style?: {
+    width?: number;
+    height?: number;
+    borderRadius?: number;
+    opacity?: number;
+    /** `1` or more fills the parent's free space. */
+    flex?: number;
+  };
+}
+
 /** Painted bounds of one node, in window pixels (from a `layout` query). */
 export interface LayoutNode {
   id: string;
@@ -1129,6 +1154,8 @@ export type NativeEvent =
       tabularFigures?: boolean;
       /** It takes `setExclusiveZone` (an older one refuses the line and keeps the zone it opened with). */
       exclusiveZone?: boolean;
+      /** It draws `<Embed>` (an older one refuses a tree with it). */
+      embed?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),

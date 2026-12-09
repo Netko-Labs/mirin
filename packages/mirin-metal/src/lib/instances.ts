@@ -2,6 +2,7 @@
 
 import type {
   DotsProps,
+  EmbedProps,
   FocusOptions,
   ImageProps,
   SvgProps,
@@ -82,6 +83,11 @@ export interface DotsInstance extends InstanceBase {
   props: DotsProps;
 }
 
+export interface EmbedInstance extends InstanceBase {
+  kind: "embed";
+  props: EmbedProps;
+}
+
 export interface ImageInstance extends InstanceBase {
   kind: "image";
   props: ImageProps;
@@ -93,7 +99,8 @@ export type HostInstance =
   | InputInstance
   | SvgInstance
   | ImageInstance
-  | DotsInstance;
+  | DotsInstance
+  | EmbedInstance;
 export type HostNode = HostInstance | RawTextInstance;
 /** What a node is attached to: another instance, or a root's container (a portal's target is an instance). */
 export type HostParent = HostInstance | Container;

@@ -10,6 +10,7 @@ import type ReactReconciler from "react-reconciler";
 import { DefaultEventPriority, NoEventPriority } from "react-reconciler/constants";
 import {
   DOTS_TYPE,
+  EMBED_TYPE,
   IMAGE_TYPE,
   INPUT_TYPE,
   SVG_TYPE,
@@ -35,6 +36,7 @@ function warnHiddenContent(): void {
 
 import type {
   DotsProps,
+  EmbedProps,
   ImageProps,
   SvgProps,
   TextInputProps,
@@ -65,8 +67,16 @@ type HostType =
   | typeof INPUT_TYPE
   | typeof SVG_TYPE
   | typeof IMAGE_TYPE
-  | typeof DOTS_TYPE;
-type HostProps = ViewProps | TextProps | TextInputProps | SvgProps | ImageProps | DotsProps;
+  | typeof DOTS_TYPE
+  | typeof EMBED_TYPE;
+type HostProps =
+  | ViewProps
+  | TextProps
+  | TextInputProps
+  | SvgProps
+  | ImageProps
+  | DotsProps
+  | EmbedProps;
 /** Sentinel: React requires a non-null host context even when unused. */
 type HostContext = Record<string, never>;
 const HOST_CONTEXT: HostContext = {};
@@ -130,6 +140,7 @@ export const hostConfig: HostConfig = {
     if (type === SVG_TYPE) return { kind: "svg", props: props as SvgProps, ...base };
     if (type === IMAGE_TYPE) return { kind: "image", props: props as ImageProps, ...base };
     if (type === DOTS_TYPE) return { kind: "dots", props: props as DotsProps, ...base };
+    if (type === EMBED_TYPE) return { kind: "embed", props: props as EmbedProps, ...base };
     if (type === TEXT_TYPE_NAME) {
       // Its own text takes a string's id, as the node React no longer makes for it did.
       if (ownText(props as TextProps) !== null) nextTextId += 1;

@@ -243,6 +243,12 @@ patches change it in place, in order (section "Patches").
   `MIRIN_METAL_DOTS`); one from before refuses a tree with it.
   `@mirinjs/metal`: `<Dots count pitch radius lit color unlitColor head
   headColor headRing cells opacity />`.
+- `embed`: what another process draws, such as a web page: `id`
+  (required; the connection is kept by it), `socket`, `width`, `height`,
+  `fill`, `cornerRadius`, `opacity`. Linux only; see "Embedded surfaces
+  (Linux)". `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
+  borderRadius, opacity }} />`, named by its instance, so the connection
+  lasts while it stays mounted.
 - `input`: `id` (required), `value`, `placeholder`, `multiline`, `secure`
   (bullets instead of text), `mono`, `size`,
   `color`, `placeholderColor`, `background`, `padding`, `paddingLeft` and
@@ -1861,7 +1867,13 @@ Props: `id` (the connection is kept by it across frames), `socket` (the
 producer's absolute socket path), `width`, `height`, `fill`, `cornerRadius`,
 `opacity`. A host that takes it names `MIRIN_METAL_EMBED` and says
 `"embed": true` in its `protocol` line. Linux only; elsewhere the box stays
-empty.
+empty. In React:
+
+```tsx
+import { Embed } from "@mirinjs/metal";
+
+<Embed socket="/run/user/1000/page.sock" style={{ flex: 1, borderRadius: 10 }} />
+```
 
 **How it's drawn.** `crates/mirin-metal/src/embed/` connects (and connects
 again whenever the producer goes), and `Window::paint_dmabuf` in sumi

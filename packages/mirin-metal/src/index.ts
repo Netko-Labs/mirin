@@ -8,6 +8,7 @@ export {
 } from "./chrome.ts";
 export {
   Dots,
+  Embed,
   Image,
   ScrollView,
   Svg,
@@ -37,6 +38,7 @@ export type {
   DotsProps,
   DragFiles,
   DropInfo,
+  EmbedProps,
   FocusChangeInfo,
   FocusOptions,
   FontWeight,
