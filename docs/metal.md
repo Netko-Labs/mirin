@@ -1899,6 +1899,7 @@ fields after it in order, no padding.
 | `20` focus | host → producer | `u32 focused` |
 | `21` presented | host → producer | `u64 sequence, u64 time_ns` (`CLOCK_MONOTONIC`), `u32 interval_ns` (the display's refresh, `0` if unknown): a frame was first painted |
 | `22` key | host → producer | `u32 action` (0 down, 1 up, 2 repeat), `u32 code` (Linux evdev code, `0` if unknown), `u32 modifiers`, `u8[24] key`: the W3C `KeyboardEvent.key` value ("a", "A", "Enter", "ArrowLeft", "Unidentified") in UTF-8, cut to whole characters and padded with zeros |
+| `23` modifiers | host → producer | `u32 fourcc, u32 count` (at most 6), `u64 modifiers[count]`: buffers of `fourcc` can be shown with these DRM format modifiers, one plane each. Sent when the host connects, before `configure`, in as many messages as it takes; each adds to the list |
 
 A press on an embed gives it the keyboard (and sends `focus`); its keys
 then go to the producer and stop there. The key value is the character the
@@ -1924,6 +1925,14 @@ power-saver (`inactive_frame_interval`, `low_power_frame_interval`).
 `MIRIN_METAL_TRACE=1` traces each frame's arrival, paint, and release
 (`embed: frame N (buffer B) arrived` / `painted`, `embed: buffer B
 released`), to line up with the producer's own timings.
+
+**Layouts.** The host announces the modifiers its renderer imports and
+samples for each format it draws (`Window::dmabuf_modifiers` in sumi, from
+Vulkan's `VkDrmFormatModifierPropertiesListEXT`, keeping one-plane ones),
+so a producer can allocate tiled buffers, which the GPU draws into and
+reads faster than linear ones. On the Radeon 890M that is 4 for each
+format. A producer that ignores `modifiers` keeps working with linear
+buffers.
 
 **What a buffer must be.** The producer is another process, and a layout
 that isn't the buffer's makes the driver read and write outside it: on radv

@@ -1893,6 +1893,14 @@ pub trait PlatformAtlas {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn release_dmabuf(&self, _id: u64) {}
 
+    /// mirin: the DRM format modifiers a buffer of `fourcc` can be imported
+    /// with, one plane each, so a producer allocates buffers the renderer
+    /// takes. Empty where the renderer can't import buffers.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn dmabuf_modifiers(&self, _fourcc: u32) -> Vec<u64> {
+        Vec::new()
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     fn contains(&self, _key: &AtlasKey) -> bool {
         false

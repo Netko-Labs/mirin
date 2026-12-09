@@ -49,6 +49,10 @@ font-kit = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 wgpu = { workspace = true, features = ["std", "metal", "gles", "vulkan", "wgsl"] }
+# mirin: the DRM format modifiers Vulkan imports (src/wgpu_atlas/dmabuf.rs);
+# the version wgpu-hal already builds.
+ash = "0.38"
+
 
 [target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
 wgpu = { workspace = true, default-features = true }
