@@ -6,12 +6,13 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use sumi::{
-    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, Modifiers, MouseButton,
-    Pixels, Point, Stateful, Window,
+    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, FocusHandle,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point, Stateful, Window,
 };
 
+use super::keys::key_value;
 use super::link::Link;
-use super::protocol::{modifiers, Pointer, PointerAction, ToProducer};
+use super::protocol::{modifiers, KeyAction, KeyValue, Pointer, PointerAction, ToProducer};
 use super::EmbedProps;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
@@ -25,6 +26,9 @@ pub(crate) struct Embeds {
 
 struct Embed {
     link: Link,
+    /// The keyboard: a press on the embed takes it, and keys go to the
+    /// producer while it has it.
+    focus: FocusHandle,
     /// The size and scale last told to the producer.
     told: Cell<Option<(u32, u32, u32)>>,
     /// Where the embed was painted, for the pointer's position in it.
@@ -65,6 +69,7 @@ impl Embeds {
         );
         let embed = Rc::new(Embed {
             link,
+            focus: cx.focus_handle(),
             told: Cell::new(None),
             bounds: Cell::new(Bounds::default()),
             painted: Cell::new(None),
@@ -159,6 +164,22 @@ impl Embed {
             eprintln!("[mirin-metal] embed {}: {message}", self.link.path);
             *said = Some(message);
         }
+    }
+
+    /// Sends a key the embed got while it has the keyboard.
+    fn key(&self, action: KeyAction, keystroke: &Keystroke) {
+        let value = key_value(
+            &keystroke.key,
+            keystroke.key_char.as_deref(),
+            keystroke.modifiers.shift,
+        );
+        self.link.send(&ToProducer::Key {
+            action,
+            // sumi's events don't carry the evdev code yet.
+            code: 0,
+            modifiers: modifier_bits(&keystroke.modifiers),
+            key: KeyValue::new(&value),
+        });
     }
 
     /// Paints the newest frame over `bounds` and tells the producer what
@@ -259,11 +280,14 @@ pub(super) fn render(
         Rc::clone(&embed),
     );
     let (focus, blur) = (Rc::clone(&embed), Rc::clone(&embed));
+    let (pressed, released) = (Rc::clone(&embed), Rc::clone(&embed));
     element
+        .track_focus(&embed.focus)
         .on_mouse_down_out(move |_, _, _| {
             blur.link.send(&ToProducer::Focus { focused: false });
         })
-        .on_any_mouse_down(move |event, _, _| {
+        .on_any_mouse_down(move |event, window, cx| {
+            window.focus(&focus.focus, cx);
             focus.link.send(&ToProducer::Focus { focused: true });
             if let Some(button) = button_number(event.button) {
                 down.pointer(
@@ -305,6 +329,19 @@ pub(super) fn render(
                 dy: -f32::from(delta.y),
                 modifiers: modifier_bits(&event.modifiers),
             });
+        })
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let action = if event.is_held {
+                KeyAction::Repeat
+            } else {
+                KeyAction::Down
+            };
+            pressed.key(action, &event.keystroke);
+            cx.stop_propagation();
+        })
+        .on_key_up(move |event: &KeyUpEvent, _, cx| {
+            released.key(KeyAction::Up, &event.keystroke);
+            cx.stop_propagation();
         })
         .on_hover(move |hovered, _, _| {
             if !hovered {

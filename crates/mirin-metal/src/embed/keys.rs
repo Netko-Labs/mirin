@@ -1,0 +1,109 @@
+//! A sumi keystroke as the W3C `KeyboardEvent.key` value a `key` message
+//! carries, so a producer (a browser engine) needs no table of sumi's own
+//! key names.
+
+/// The key value of a keystroke: the character it types when it types one,
+/// a named key's W3C name otherwise, and "Unidentified" for the rest.
+/// `key` is sumi's name for the key ("a", "enter", "left", "f5"), and
+/// `key_char` what it types (`None` with control, for example).
+pub(crate) fn key_value(key: &str, key_char: Option<&str>, shift: bool) -> String {
+    if let Some(typed) = key_char.filter(|text| is_one_printable(text)) {
+        return typed.to_owned();
+    }
+    if let Some(named) = named(key) {
+        return named.to_owned();
+    }
+    if let Some(function) = function_key(key) {
+        return function;
+    }
+    // Control and the like type nothing; the key's character still names it.
+    if is_one_printable(key) {
+        return if shift {
+            key.to_uppercase()
+        } else {
+            key.to_owned()
+        };
+    }
+    "Unidentified".to_owned()
+}
+
+fn is_one_printable(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control())
+}
+
+fn named(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "enter" => "Enter",
+        "tab" => "Tab",
+        "space" => " ",
+        "backspace" => "Backspace",
+        "delete" => "Delete",
+        "escape" => "Escape",
+        "insert" => "Insert",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        "back" => "BrowserBack",
+        "forward" => "BrowserForward",
+        "cut" => "Cut",
+        "copy" => "Copy",
+        "paste" => "Paste",
+        "new" => "New",
+        "open" => "Open",
+        "save" => "Save",
+        "menu" => "ContextMenu",
+        "print" => "PrintScreen",
+        _ => return None,
+    })
+}
+
+/// "f1" to "f24" as "F1" to "F24".
+fn function_key(key: &str) -> Option<String> {
+    let number: u32 = key.strip_prefix('f')?.parse().ok()?;
+    (1..=24).contains(&number).then(|| format!("F{number}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_value;
+
+    #[test]
+    fn typed_characters_are_their_own_value() {
+        assert_eq!(key_value("a", Some("a"), false), "a");
+        assert_eq!(key_value("a", Some("A"), true), "A");
+        assert_eq!(key_value("2", Some("@"), true), "@");
+        assert_eq!(key_value("e", Some("é"), false), "é");
+    }
+
+    #[test]
+    fn named_keys_take_their_w3c_names() {
+        assert_eq!(key_value("enter", None, false), "Enter");
+        assert_eq!(key_value("left", None, false), "ArrowLeft");
+        assert_eq!(key_value("pagedown", None, false), "PageDown");
+        assert_eq!(key_value("space", Some(" "), false), " ");
+        assert_eq!(key_value("f5", None, false), "F5");
+        assert_eq!(key_value("f25", None, false), "Unidentified");
+    }
+
+    #[test]
+    fn control_keeps_the_key_character() {
+        // Control-c types nothing, and is still "c" (or "C" with shift).
+        assert_eq!(key_value("c", None, false), "c");
+        assert_eq!(key_value("c", None, true), "C");
+    }
+
+    #[test]
+    fn control_characters_fall_back_and_unknown_names_are_unidentified() {
+        assert_eq!(key_value("x", Some("\u{3}"), false), "x");
+        assert_eq!(
+            key_value("xf86audioraisevolume", None, false),
+            "Unidentified"
+        );
+    }
+}
