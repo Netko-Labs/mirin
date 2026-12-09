@@ -2951,6 +2951,13 @@ impl Window {
         self.platform_window.glass_tone()
     }
 
+    // mirin: Dashi's glass.
+    /// Whether the platform leaves the tint out of a pane painted untinted
+    /// ([`Self::paint_glass`]); where it can't, such a pane is tinted.
+    pub fn glass_untints(&self) -> bool {
+        self.platform_window.glass_untints()
+    }
+
     // mirin: see `glass_tone`.
     /// Registers a callback to be invoked when `is_glass_available` or
     /// `glass_tone` changes.
@@ -5166,12 +5173,15 @@ impl Window {
     /// behind the window, in the frame being painted (`glass.rs`). Paint
     /// nothing opaque under it. Panes go with the frame whether or not the
     /// platform draws them; check [`Self::is_glass_available`] to decide on a
-    /// fill instead. This method should only be called during the paint phase.
+    /// fill instead. Not `tinted`: the material without its tint, for an
+    /// element that paints its own ([`Self::glass_untints`]). This method
+    /// should only be called during the paint phase.
     pub fn paint_glass(
         &mut self,
         bounds: Bounds<Pixels>,
         corner_radius: Pixels,
         material: crate::GlassMaterial,
+        tinted: bool,
     ) {
         self.invalidator.debug_assert_paint();
         let shown = bounds.intersect(&self.content_mask().bounds);
@@ -5183,6 +5193,7 @@ impl Window {
             shape: bounds,
             corner_radius,
             material,
+            tinted,
         });
     }
 

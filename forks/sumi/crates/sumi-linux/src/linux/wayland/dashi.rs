@@ -9,7 +9,8 @@
 //! - since its version 2, glass: each pane's corner radius and material
 //!   level, which `ext-background-effect-v1`'s region cannot say, and
 //!   whether the compositor draws them ([`GlassPanes`], sent by `glass.rs`);
-//!   since version 3, a pane cut to what shows of it, its shape kept.
+//!   since version 3, a pane cut to what shows of it, its shape kept; since
+//!   version 5, a pane without its level's tint (the app tints it).
 //!
 //! Without the feature nothing is bound, as on a compositor that lacks the
 //! global: the window keeps the standard title bar (xdg-decoration),
@@ -41,12 +42,13 @@ mod title_bar {
         dashi_chrome_manager_v1::DashiChromeManagerV1;
 
     /// Version 1 has the title bar; version 2 adds glass; version 3 cuts a
-    /// pane to what shows of it; version 4 hides the title bar's lights.
+    /// pane to what shows of it; version 4 hides the title bar's lights;
+    /// version 5 leaves a pane's tint out.
     pub(in crate::linux::wayland) fn bind_chrome_manager(
         globals: &GlobalList,
         qh: &QueueHandle<WaylandClientStatePtr>,
     ) -> Option<ChromeManager> {
-        globals.bind(qh, 1..=4, ()).ok()
+        globals.bind(qh, 1..=5, ()).ok()
     }
 
     /// A surface's panes of glass (`dashi_glass_v1`): their radius and
@@ -84,6 +86,10 @@ mod title_bar {
                 {
                     self.0
                         .cut_pane(cut.origin.x, cut.origin.y, cut.size.width, cut.size.height);
+                }
+                // Only with version 5: an older Dashi tints it.
+                if !pane.tinted && self.0.version() >= dashi_glass_v1::REQ_UNTINT_PANE_SINCE {
+                    self.0.untint_pane();
                 }
             }
         }

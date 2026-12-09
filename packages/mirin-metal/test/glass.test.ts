@@ -102,17 +102,62 @@ describe("the window's glass", () => {
 
     transport.emit({ type: "protocol", nodeId: "root", patches: 1, glass: true });
     await nextCommit();
-    expect(seen.at(-1)).toEqual({ available: true, drawing: false, tone: null });
+    expect(seen.at(-1)).toEqual({ available: true, drawing: false, tone: null, untinted: false });
 
     transport.emit({ type: "glass", nodeId: "root", drawing: true, tone: "#334455" });
     await nextCommit();
-    expect(seen.at(-1)).toEqual({ available: true, drawing: true, tone: "#334455" });
+    expect(seen.at(-1)).toEqual({
+      available: true,
+      drawing: true,
+      tone: "#334455",
+      untinted: false,
+    });
 
     // The same report again renders nothing again.
     const renders = seen.length;
     transport.emit({ type: "glass", nodeId: "root", drawing: true, tone: "#334455" });
     await nextCommit();
     expect(seen.length).toBe(renders);
+    root.unmount();
+  });
+
+  test("untinted is heard from the glass line, and a view sends materialTint only as false with a material", async () => {
+    expect(
+      parseNativeEvent(
+        '{"type":"glass","nodeId":"root","drawing":true,"tone":"#7a8c9e","untinted":true}',
+      ),
+    ).toEqual({ type: "glass", nodeId: "root", drawing: true, tone: "#7a8c9e", untinted: true });
+    expect(
+      parseNativeEvent('{"type":"glass","nodeId":"root","drawing":true,"tone":null,"untinted":1}'),
+    ).toEqual({ type: "glass", nodeId: "root", drawing: true, tone: null });
+    expect(
+      parseNativeEvent('{"type":"protocol","nodeId":"root","patches":1,"materialTint":true}'),
+    ).toEqual({ type: "protocol", nodeId: "root", patches: 1, materialTint: true });
+
+    const transport = fakeTransport();
+    const seen: WindowGlass[] = [];
+    const Probe = () => {
+      const glass = useWindowGlass();
+      seen.push(glass);
+      return createElement(
+        View,
+        null,
+        createElement(View, { material: "regular", materialTint: false }),
+        createElement(View, { material: "thin", materialTint: true }),
+        createElement(View, { materialTint: false }),
+      );
+    };
+    const root = render(createElement(Probe), transport);
+    await nextCommit();
+    const sent = transport.sent.at(-1) ?? "";
+    expect(sent.match(/"materialTint":false/g)?.length).toBe(1);
+    expect(sent).not.toContain('"materialTint":true');
+    transport.emit({ type: "glass", nodeId: "root", drawing: true, tone: null, untinted: true });
+    await nextCommit();
+    expect(seen.at(-1)?.untinted).toBe(true);
+    transport.emit({ type: "glass", nodeId: "root", drawing: true, tone: null });
+    await nextCommit();
+    expect(seen.at(-1)?.untinted).toBe(false);
     root.unmount();
   });
 

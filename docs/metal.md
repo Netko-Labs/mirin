@@ -1557,7 +1557,24 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   holds a byte-for-byte copy. At most 16 panes a commit (the host keeps the
   backmost 16) and a radius of at most 512. Panes go back to front: a later
   one is drawn over an earlier one. Version 3 adds `cut_pane` (above). Its
-  `tone` reaches the app (below).
+  `tone` reaches the app (below). Version 5 adds `untint_pane` (below); the
+  manager is bound up to 5.
+- **Untinted, for an app that tints itself.** A view with `materialTint:
+  false` asks for its material without the compositor's tint or contrast
+  floor: the level's blur, colour lift, grain, rim and keel only. Its
+  children lay the whole tint (Toasti's sidebar: white or graphite frost,
+  or a colour, at the person's opacity) and keep their own words' contrast.
+  The pane carries `GlassPane.tinted` (false, `Window::paint_glass`'s last
+  argument), and the Wayland window sends `untint_pane` after its
+  `add_pane` only when the glass object is version 5 or later; an older
+  Dashi tints the pane as before, with no error. The host says it takes the
+  prop (`"materialTint":true` in its `protocol` line; an older one refuses a
+  tree with it), and the `glass` event says whether the compositor leaves
+  the tint out (`untinted`, `Window::glass_untints`: the manager is version
+  5), which `useWindowGlass().untinted` gives the app: with it the app's
+  tint is the whole tint; without, its tint lies over Dashi's. Where glass
+  is solid (Reduce Transparency) the pane is the level's solid twin either
+  way. Only `false` is sent, and only on a view with a `material`.
 - **When there is none.** Panes are sent while the compositor offers
   `dashi_chrome_manager_v1` version 2 and `ext_background_effect_manager_v1`
   with its `blur` capability. The view leaves its `background` out
@@ -1572,7 +1589,7 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   window that asked for sumi's whole-window blur
   (`WindowBackgroundAppearance::Blurred`) keeps it, and its panes are not sent.
 - **What the app hears.** `useWindowGlass()` gives `{ available, drawing,
-  tone }`: whether the host takes `material` (its `protocol` line says
+  tone, untinted }` (`untinted`: above): whether the host takes `material` (its `protocol` line says
   `glass`), whether the compositor draws the panes now (`dashi_glass_v1`'s
   `drawing`), and the colour behind the first pane (`tone`, `#rrggbb`,
   blurred and lifted, before the tint), so words on the glass can lean to

@@ -9,7 +9,9 @@
 //! it) is sent whole and cut to what shows (`cut_pane`, version 3), so the
 //! compositor cuts it straight there instead of rounding the part that shows
 //! as a pane of its own (which read as a squashed card); an older Dashi gets
-//! the part that shows, as before.
+//! the part that shows, as before. A pane painted untinted (an app that tints
+//! its own glass) is sent with `untint_pane` (version 5); an older Dashi
+//! tints it, as before.
 //!
 //! Panes are sent only where both protocols are and the compositor says it
 //! blurs; otherwise nothing is bound or sent. The app leaves its fills out
@@ -35,7 +37,8 @@ const MOST_RADIUS: i32 = 512;
 
 /// A pane as `dashi_glass_v1.add_pane` sends it: whole surface-local
 /// logical pixels, its radius held to half its shorter side; and what of it
-/// shows (`cut_pane`), when that is less than all of it.
+/// shows (`cut_pane`), when that is less than all of it; and whether it
+/// wears its level's tint (`untint_pane` when not).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct WirePane {
     pub(super) x: i32,
@@ -46,6 +49,7 @@ pub(super) struct WirePane {
     /// The protocol's `level` enum's value.
     pub(super) level: u32,
     pub(super) cut: Option<Bounds<i32>>,
+    pub(super) tinted: bool,
 }
 
 impl WirePane {
@@ -105,6 +109,7 @@ pub(super) fn wire_panes(panes: &[GlassPane], surface: Size<Pixels>, cuts: bool)
                 radius: radius.min(width / 2).min(height / 2).min(MOST_RADIUS) as u32,
                 level: level_number(pane.material),
                 cut: (shows != shape).then_some(shows),
+                tinted: pane.tinted,
             })
         })
         .take(MOST_PANES)
@@ -151,6 +156,26 @@ fn dashi_cuts(manager: &super::dashi::ChromeManager) -> bool {
 
 #[cfg(not(feature = "dashi"))]
 fn dashi_cuts(manager: &super::dashi::ChromeManager) -> bool {
+    match *manager {}
+}
+
+/// Whether the compositor draws a pane without its level's tint
+/// (`untint_pane`, dashi-chrome-v1 version 5).
+pub(super) fn untints(globals: &Globals) -> bool {
+    globals
+        .chrome_manager
+        .as_ref()
+        .is_some_and(|manager| dashi_untints(manager))
+}
+
+#[cfg(feature = "dashi")]
+fn dashi_untints(manager: &super::dashi::ChromeManager) -> bool {
+    use wayland_client::Proxy;
+    manager.version() >= 5
+}
+
+#[cfg(not(feature = "dashi"))]
+fn dashi_untints(manager: &super::dashi::ChromeManager) -> bool {
     match *manager {}
 }
 
@@ -309,6 +334,7 @@ mod tests {
             shape: bounds,
             corner_radius: px(radius),
             material: GlassMaterial::Regular,
+            tinted: true,
         }
     }
 
@@ -321,6 +347,7 @@ mod tests {
             radius,
             level,
             cut: None,
+            tinted: true,
         }
     }
 
@@ -370,6 +397,7 @@ mod tests {
             shape: Bounds::new(point(px(10.0), px(200.0)), size(px(356.0), px(160.0))),
             corner_radius: px(18.0),
             material: GlassMaterial::Paper,
+            tinted: true,
         };
         let panes = wire_panes(&[card], SURFACE, true);
         assert_eq!(
@@ -401,6 +429,25 @@ mod tests {
         // An older Dashi: the part that shows, as a pane of its own.
         let old = wire_panes(&[card], SURFACE, false);
         assert_eq!(old, vec![wire(10, 200, 356, 60, 18, 3)]);
+    }
+
+    #[test]
+    fn an_untinted_pane_is_sent_untinted() {
+        let mine = GlassPane {
+            tinted: false,
+            ..pane(0.0, 0.0, 240.0, 300.0, 12.0)
+        };
+        let panes = wire_panes(&[mine, pane(240.0, 0.0, 160.0, 300.0, 12.0)], SURFACE, true);
+        assert_eq!(
+            panes,
+            vec![
+                WirePane {
+                    tinted: false,
+                    ..wire(0, 0, 240, 300, 12, 1)
+                },
+                wire(240, 0, 160, 300, 12, 1),
+            ]
+        );
     }
 
     #[test]

@@ -467,9 +467,15 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
     if let EventKind::Appearance { dark } = &event.kind {
         line["appearance"] = serde_json::json!(if *dark { "dark" } else { "light" });
     }
-    if let EventKind::Glass { drawing, tone } = &event.kind {
+    if let EventKind::Glass {
+        drawing,
+        tone,
+        untinted,
+    } = &event.kind
+    {
         line["drawing"] = serde_json::json!(drawing);
         line["tone"] = serde_json::json!(tone);
+        line["untinted"] = serde_json::json!(untinted);
     }
     if let EventKind::Settled {
         quiet,
@@ -773,6 +779,10 @@ fn main() {
         // This host takes a view's `material` (glass, `glass.rs`); one from
         // before refuses a tree with it.
         "glass": true,
+        // This host takes a view's `materialTint` (false: the compositor
+        // leaves the tint out where it can, the `glass` event's `untinted`);
+        // one from before refuses a tree with it.
+        "materialTint": true,
         // This host draws a ring's `focusRingGapColor` and reports the
         // window's glass (`glass`: drawn or not, and the backdrop's tone).
         "focusGap": true,

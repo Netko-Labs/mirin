@@ -1387,6 +1387,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         None
     }
     // mirin: Dashi's glass.
+    /// Whether a pane painted untinted (`GlassPane::tinted` false) is drawn
+    /// without the material's tint (Dashi's `dashi_glass_v1` version 5).
+    fn glass_untints(&self) -> bool {
+        false
+    }
+    // mirin: Dashi's glass.
     /// Called when `is_glass_available` or `glass_tone` changes.
     fn on_glass_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);

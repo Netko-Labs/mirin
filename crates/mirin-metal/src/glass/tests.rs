@@ -90,6 +90,7 @@ fn panes_are_the_views_as_laid_out_back_to_front(cx: &mut TestAppContext) {
                 shape: bounds(0.0, 0.0, 300.0, 200.0),
                 corner_radius: px(16.0),
                 material: GlassMaterial::Regular,
+                tinted: true,
             },
             // Inside the panel's padding, over it: after it.
             GlassPane {
@@ -97,6 +98,7 @@ fn panes_are_the_views_as_laid_out_back_to_front(cx: &mut TestAppContext) {
                 shape: bounds(20.0, 20.0, 260.0, 40.0),
                 corner_radius: px(12.0),
                 material: GlassMaterial::Paper,
+                tinted: true,
             },
         ]
     );
@@ -104,6 +106,21 @@ fn panes_are_the_views_as_laid_out_back_to_front(cx: &mut TestAppContext) {
     // them again: a kept drawing would have none.
     let (again, _) = draw(cx);
     assert_eq!(again, panes);
+}
+
+#[sumi::test]
+fn a_view_with_material_tint_false_paints_an_untinted_pane(cx: &mut TestAppContext) {
+    let tree = r##"{"type":"view","props":{"id":"1","fill":true},"children":[
+      {"type":"view","props":{"id":"side","width":200,"fill":true,"material":"regular",
+        "materialTint":false,"cornerRadius":12}},
+      {"type":"view","props":{"id":"bar","width":80,"height":30,"material":"thin",
+        "materialTint":true}}]}"##;
+    let cx = open(cx, tree, 300.0, 200.0);
+    let (panes, _) = draw(cx);
+    assert_eq!(panes.len(), 2);
+    assert!(!panes[0].tinted, "materialTint false: untinted");
+    assert!(panes[1].tinted, "materialTint true, as without it");
+    assert!(parse_tree(r#"{"type":"view","props":{"materialTint":"no"}}"#).is_err());
 }
 
 #[sumi::test]

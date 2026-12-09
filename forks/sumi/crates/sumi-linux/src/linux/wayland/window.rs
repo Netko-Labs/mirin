@@ -2367,6 +2367,11 @@ impl PlatformWindow for WaylandWindow {
         self.borrow().glass.tone()
     }
 
+    // mirin: Dashi's glass.
+    fn glass_untints(&self) -> bool {
+        super::glass::untints(&self.borrow().globals)
+    }
+
     fn on_glass_changed(&self, callback: Box<dyn FnMut()>) {
         self.0.callbacks.borrow_mut().glass_changed = Some(callback);
     }

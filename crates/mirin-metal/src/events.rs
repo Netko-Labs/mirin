@@ -118,7 +118,11 @@ pub enum EventKind {
     /// draws its `material` views' panes, and the colour behind the first
     /// one (`#rrggbb`, none until it says), so words on the glass lean to
     /// it. Sent when either changes.
-    Glass { drawing: bool, tone: Option<String> },
+    Glass {
+        drawing: bool,
+        tone: Option<String>,
+        untinted: bool,
+    },
     /// The window became the active one, or stopped being it (node id is
     /// `"root"`): a selection in a window without focus turns neutral. Sent
     /// on each change; a window opens inactive until the platform says.
@@ -487,9 +491,16 @@ impl EventSender {
         self.send("root", EventKind::Chrome(chrome));
     }
 
-    pub(crate) fn glass(&self, drawing: bool, tone: Option<u32>) {
+    pub(crate) fn glass(&self, drawing: bool, tone: Option<u32>, untinted: bool) {
         let tone = tone.map(|rgb| format!("#{:06x}", rgb & 0xff_ffff));
-        self.send("root", EventKind::Glass { drawing, tone });
+        self.send(
+            "root",
+            EventKind::Glass {
+                drawing,
+                tone,
+                untinted,
+            },
+        );
     }
 
     pub(crate) fn active(&self, active: bool) {
