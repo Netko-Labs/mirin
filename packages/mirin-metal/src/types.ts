@@ -1249,6 +1249,11 @@ export type NativeEvent =
    * window opens and on each change.
    */
   | { type: "appearance"; nodeId: "root"; appearance: WindowAppearance }
+  /**
+   * The window's scale factor, device pixels per point (`useWindowScale`):
+   * sent with the window's first frame and on each change.
+   */
+  | { type: "scale"; nodeId: "root"; scale: number }
   /** A newly opened window painted its first frame (once per open). */
   | { type: "frame"; nodeId: "root" }
   /**

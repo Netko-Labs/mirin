@@ -198,6 +198,8 @@ pub(crate) struct RootView {
     pub(crate) motions: crate::motion::Motions,
     /// Until this window's first paint, which is reported (`frame`).
     first_frame: bool,
+    /// The scale factor last told to the driver (`scale`), so only a new one is said.
+    said_scale: Option<f32>,
     /// The tree shown is the host's placeholder, not one the driver sent.
     placeholder: bool,
     /// A driver's tree has been painted (traced once: an open's time to content).
@@ -258,6 +260,7 @@ impl RootView {
             heights: Heights::default(),
             motions: crate::motion::Motions::default(),
             first_frame: true,
+            said_scale: None,
             placeholder,
             content_painted: false,
             access: None,
@@ -489,6 +492,18 @@ impl RootView {
     }
 }
 
+impl RootView {
+    /// Tell the driver the window's scale factor (device pixels per point) when it is new: at
+    /// the first frame, and when the window moves to a screen of another scale or the screen's
+    /// scale changes. A frame is drawn after each, so checking at each frame costs a compare.
+    fn say_scale(&mut self, scale: f32) {
+        if self.said_scale != Some(scale) {
+            self.said_scale = Some(scale);
+            self.events.scale(scale);
+        }
+    }
+}
+
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The tree is immutable per frame; hold a reference so input state can
@@ -500,6 +515,7 @@ impl Render for RootView {
         self.reveal_pending(window);
         self.layout.begin_frame();
         self.layout.set_scale(window.scale_factor());
+        self.say_scale(window.scale_factor());
         if self.drop_target.is_some() && !cx.has_active_drag() {
             self.files_gone(window);
         }

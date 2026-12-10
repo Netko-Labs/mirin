@@ -133,6 +133,11 @@ pub enum EventKind {
     /// the system's app mode on Windows. Sent as the window opens and on
     /// each change.
     Appearance { dark: bool },
+    /// The window's scale factor, device pixels per point (node id is
+    /// `"root"`): 1, 1.75, 2… Sent with the window's first frame and on
+    /// each change (the window moved to a screen of another scale, or the
+    /// screen's changed), so a driver can draw a line one device pixel wide.
+    Scale { scale: f32 },
     /// A newly opened window painted its first frame (node id is `"root"`),
     /// so a driver can time an open; sent once per open.
     Frame,
@@ -281,6 +286,7 @@ impl EventKind {
             EventKind::Glass { .. } => "glass",
             EventKind::Active { .. } => "active",
             EventKind::Appearance { .. } => "appearance",
+            EventKind::Scale { .. } => "scale",
             EventKind::Frame => "frame",
             EventKind::Settled { .. } => "settled",
             EventKind::CloseRequest => "close-request",
@@ -310,6 +316,7 @@ impl EventKind {
             | EventKind::Glass { .. }
             | EventKind::Active { .. }
             | EventKind::Appearance { .. }
+            | EventKind::Scale { .. }
             | EventKind::Frame
             | EventKind::Settled { .. }
             | EventKind::CloseRequest => None,
@@ -505,6 +512,10 @@ impl EventSender {
 
     pub(crate) fn active(&self, active: bool) {
         self.send("root", EventKind::Active { active });
+    }
+
+    pub(crate) fn scale(&self, scale: f32) {
+        self.send("root", EventKind::Scale { scale });
     }
 
     pub(crate) fn appearance(&self, appearance: sumi::WindowAppearance) {

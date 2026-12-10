@@ -24,6 +24,7 @@ import { announces, HOST_WORD_MS } from "./lib/handshake.ts";
 import { hostConfig } from "./lib/host-config.ts";
 import type { Container, HostInstance } from "./lib/instances.ts";
 import { TreeSync } from "./lib/tree-sync.ts";
+import { ScaleStore, withScale } from "./scale.ts";
 import type { Modifiers, NativeEvent, NativeRoot, NativeTransport } from "./types.ts";
 import { WindowControls, withWindowControls } from "./window-controls.ts";
 
@@ -78,6 +79,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   const glass = new GlassStore();
   const active = new ActiveStore();
   const appearance = new AppearanceStore();
+  const scale = new ScaleStore();
   const said = new ProtocolStore();
   const controls = new WindowControls((line) => transport.send(line));
   const container: Container = {
@@ -226,6 +228,9 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "appearance":
         appearance.hear(event);
         break;
+      case "scale":
+        scale.hear(event);
+        break;
       case "protocol":
         glass.hear(event);
         said.hear(event);
@@ -274,7 +279,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
         glass,
         active,
         said,
-        withAppearance(appearance, withWindowControls(controls, element)),
+        withAppearance(appearance, withScale(scale, withWindowControls(controls, element))),
       ),
     ),
     root,

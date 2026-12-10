@@ -61,6 +61,15 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
       ? { type: "active", nodeId: "root", active: record.active }
       : null;
   }
+  if (record.type === "scale") {
+    const { scale } = record;
+    return record.nodeId === "root" &&
+      typeof scale === "number" &&
+      Number.isFinite(scale) &&
+      scale > 0
+      ? { type: "scale", nodeId: "root", scale }
+      : null;
+  }
   if (record.type === "appearance") {
     const { appearance } = record;
     return record.nodeId === "root" && (appearance === "light" || appearance === "dark")
