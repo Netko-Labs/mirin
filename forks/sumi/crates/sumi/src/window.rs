@@ -2932,6 +2932,25 @@ impl Window {
         self.platform_window.set_chrome_controls_visible(visible);
     }
 
+    // mirin: Dashi's unified title bar.
+    /// Whether `set_window_controls_origin` places the window controls: on
+    /// Dashi from dashi-chrome-v1 version 6. False elsewhere, macOS
+    /// included (it reports no controls' area for an app to place them by;
+    /// its native lights move with `set_traffic_light_position`).
+    pub fn window_controls_movable(&self) -> bool {
+        self.platform_window.chrome_controls_movable()
+    }
+
+    // mirin: Dashi's unified title bar.
+    /// Puts the compositor-drawn window controls' area at `origin` (window
+    /// coordinates, top-left), or back where the platform puts them
+    /// (`None`). The compositor draws them and takes their presses there,
+    /// and `chrome_controls` then reports the area there. Nothing where
+    /// `window_controls_movable` is false.
+    pub fn set_window_controls_origin(&self, origin: Option<Point<Pixels>>) {
+        self.platform_window.set_chrome_controls_origin(origin);
+    }
+
     // mirin: see `chrome_controls`.
     /// Registers a callback to be invoked when `chrome_controls` changes.
     pub fn observe_window_chrome(

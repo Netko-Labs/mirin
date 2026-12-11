@@ -126,6 +126,11 @@ export default defineConfig({
   component says so (a sidebar that holds them in its top row, hidden):
   none drawn and presses there are the app's; `controls` still reports their
   area. Where the compositor or host can't, they stay.
+  `useWindowControlsOrigin({ x, y } | null)` places them (the top-left of
+  their area, window pixels) while mounted: a sidebar on the right, or
+  floating in, with the controls in its first row. `useWindowChrome().movable`
+  says whether they go where asked (Dashi's dashi-chrome-v1 v6); where it is
+  false they stay put and `controls` says where.
 - `capabilities` lists privileged surfaces and APIs. The session grants them per
   app id; an app using a privileged key it was not granted fails at startup.
 - `cef.*` is ignored on Metal with a warning.

@@ -90,4 +90,5 @@ export type {
   WindowChrome,
   WindowKeyInfo,
 } from "./types.ts";
-export { useHideWindowControls } from "./window-controls.ts";
+export type { ControlsOrigin } from "./window-controls.ts";
+export { useHideWindowControls, useWindowControlsOrigin } from "./window-controls.ts";

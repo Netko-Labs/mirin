@@ -5,7 +5,8 @@
 //! - the unified title bar: a toplevel whose title bar appears transparent
 //!   asks Dashi to draw none and to put its traffic lights over the window,
 //!   and hears where they are ([`TitleBar`]); since its version 4, it hides
-//!   those lights for a while and shows them again;
+//!   those lights for a while and shows them again, and since its version 6
+//!   it places them (a sidebar on the right, or floating in);
 //! - since its version 2, glass: each pane's corner radius and material
 //!   level, which `ext-background-effect-v1`'s region cannot say, and
 //!   whether the compositor draws them ([`GlassPanes`], sent by `glass.rs`);
@@ -43,12 +44,12 @@ mod title_bar {
 
     /// Version 1 has the title bar; version 2 adds glass; version 3 cuts a
     /// pane to what shows of it; version 4 hides the title bar's lights;
-    /// version 5 leaves a pane's tint out.
+    /// version 5 leaves a pane's tint out; version 6 places the lights.
     pub(in crate::linux::wayland) fn bind_chrome_manager(
         globals: &GlobalList,
         qh: &QueueHandle<WaylandClientStatePtr>,
     ) -> Option<ChromeManager> {
-        globals.bind(qh, 1..=5, ()).ok()
+        globals.bind(qh, 1..=6, ()).ok()
     }
 
     /// A surface's panes of glass (`dashi_glass_v1`): their radius and
@@ -157,6 +158,20 @@ mod title_bar {
             }
         }
 
+        /// Whether the app can place the traffic lights: version 6.
+        pub(in crate::linux::wayland) fn movable(&self) -> bool {
+            self.0.version() >= dashi_chrome_v1::REQ_SET_CONTROLS_ORIGIN_SINCE
+        }
+
+        /// Puts the lights' area at `x`, `y` (surface-local, logical), drawn
+        /// and pressed there; `controls` then says the new place. Only with
+        /// version 6: an older Dashi keeps them at the top-left.
+        pub(in crate::linux::wayland) fn set_controls_origin(&self, x: i32, y: i32) {
+            if self.movable() {
+                self.0.set_controls_origin(x, y);
+            }
+        }
+
         pub(in crate::linux::wayland) fn destroy(&self) {
             self.0.destroy();
         }
@@ -253,6 +268,14 @@ mod title_bar {
         }
 
         pub(in crate::linux::wayland) fn set_controls_visible(&self, _visible: bool) {
+            match *self {}
+        }
+
+        pub(in crate::linux::wayland) fn movable(&self) -> bool {
+            match *self {}
+        }
+
+        pub(in crate::linux::wayland) fn set_controls_origin(&self, _x: i32, _y: i32) {
             match *self {}
         }
 

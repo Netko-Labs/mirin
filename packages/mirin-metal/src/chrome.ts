@@ -28,7 +28,8 @@ type ChromeEvent = Extract<NativeEvent, { type: "chrome" }>;
 
 /** The chrome a `chrome` event describes. */
 export function chromeFromEvent(event: ChromeEvent): WindowChrome {
-  return { titleBar: event.titleBar, controls: event.controls };
+  const { titleBar, controls, movable } = event;
+  return movable === true ? { titleBar, controls, movable } : { titleBar, controls };
 }
 
 /** Holds the latest chrome for one mounted root; changes notify subscribers. */
@@ -59,7 +60,11 @@ function sameBounds(a: Bounds | null, b: Bounds | null): boolean {
 }
 
 function sameChrome(a: WindowChrome, b: WindowChrome): boolean {
-  return a.titleBar === b.titleBar && sameBounds(a.controls, b.controls);
+  return (
+    a.titleBar === b.titleBar &&
+    sameBounds(a.controls, b.controls) &&
+    (a.movable === true) === (b.movable === true)
+  );
 }
 
 const ChromeContext = createContext<ChromeStore | null>(null);

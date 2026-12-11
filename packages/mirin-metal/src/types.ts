@@ -461,6 +461,12 @@ export interface WindowChrome {
    * pixels from its top-left; keep it empty. `null` when there are none.
    */
   controls: Bounds | null;
+  /**
+   * The app can place the controls (`useWindowControlsOrigin`): Dashi's
+   * `dashi-chrome-v1` v6, on a host that takes the line. Absent or false,
+   * they stay where `controls` says, and the app lays out around them.
+   */
+  movable?: boolean;
 }
 
 /**
@@ -1227,6 +1233,8 @@ export type NativeEvent =
       embedKeys?: boolean;
       /** It takes the `windowControls` line (`useHideWindowControls`; an older one refuses it). */
       windowControls?: boolean;
+      /** It takes the `windowControlsOrigin` line (`useWindowControlsOrigin`; an older one refuses it). */
+      windowControlsOrigin?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),

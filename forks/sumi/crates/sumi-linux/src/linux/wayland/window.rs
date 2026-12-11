@@ -2362,6 +2362,29 @@ impl PlatformWindow for WaylandWindow {
         }
     }
 
+    // mirin: Dashi's unified title bar: whether its lights can be placed.
+    fn chrome_controls_movable(&self) -> bool {
+        match &self.borrow().surface_state {
+            WaylandSurfaceState::Xdg(xdg) => xdg.chrome.as_ref().is_some_and(|c| c.movable()),
+            _ => false,
+        }
+    }
+
+    // mirin: Dashi's unified title bar: its lights placed, or back at the top-left.
+    fn set_chrome_controls_origin(&self, origin: Option<Point<Pixels>>) {
+        if let WaylandSurfaceState::Xdg(xdg) = &self.borrow().surface_state
+            && let Some(chrome) = &xdg.chrome
+        {
+            let (x, y) = origin.map_or((0, 0), |at| {
+                (
+                    f32::from(at.x).round() as i32,
+                    f32::from(at.y).round() as i32,
+                )
+            });
+            chrome.set_controls_origin(x, y);
+        }
+    }
+
     // mirin: Dashi's glass.
     fn glass_tone(&self) -> Option<u32> {
         self.borrow().glass.tone()
