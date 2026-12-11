@@ -14,6 +14,7 @@ use sumi::{
     Window,
 };
 
+use crate::caret::blink::{self, Place};
 use crate::caret::{paint_caret, paint_selection, placeholder_inset, Drawn};
 use crate::field::{Clipboard, Display, Edit, KeyEnv, Lines};
 use crate::ime::{caret_rect, CaretReported, FieldInput};
@@ -40,6 +41,9 @@ pub(crate) fn render_input(
         state.field.preedit = None;
         state.caret_reported.set(None);
     }
+    // The caret shows in the active window's field with the keyboard, and
+    // not over a selection (its wash says where you are); it blinks (`caret/blink.rs`).
+    let caret_opacity = caret_opacity(view, props, focused, window, cx);
     let state = &view.inputs[&props.id];
     let node_id: SharedString = props.id.clone().into();
 
@@ -306,12 +310,12 @@ pub(crate) fn render_input(
         }
         element = element.child(clip.child(body));
     }
-    if let Some(index) = caret {
+    if let (Some(index), Some(opacity)) = (caret, caret_opacity) {
         let (layout, shown) = (layout.clone(), display.text.clone());
         element = element.child(
             sumi::canvas(
                 |_, _, _| {},
-                move |_, (), window, _| paint_caret(&layout, &shown, index, window),
+                move |_, (), window, _| paint_caret(&layout, &shown, index, opacity, window),
             )
             .absolute()
             .size_0(),
@@ -438,6 +442,9 @@ pub(crate) fn render_input(
     let next_on_submit = props.focus_next_on_submit;
     let on_key = props.on_key;
     element = element.on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+        // A key in the field: its caret is shown, steady, whatever the key does.
+        view.caret_blink.poke(cx.background_executor().now());
+        cx.notify();
         let outcome = {
             let Some(state) = view.inputs.get_mut(&key_id) else {
                 return;
@@ -504,6 +511,36 @@ pub(crate) fn render_input(
     }));
 
     element.into_any_element()
+}
+
+/// The caret's opacity this frame, or `None` when it shows not at all: the
+/// window is not the active one, the field has no keyboard, or text is selected.
+fn caret_opacity(
+    view: &mut RootView,
+    props: &InputProps,
+    focused: bool,
+    window: &Window,
+    cx: &Context<RootView>,
+) -> Option<f32> {
+    let field = &view.inputs.get(&props.id)?.field;
+    if !focused || !window.is_window_active() || field.has_selection() {
+        return None;
+    }
+    let mut id = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&props.id, &mut id);
+    let composing = field.preedit.as_deref().map(str::len);
+    let place = Place {
+        field: std::hash::Hasher::finish(&id),
+        cursor: field.cursor,
+        anchor: field.anchor,
+        text: field.buffer.len(),
+        composing,
+    };
+    let mode = blink::mode(composing.is_some());
+    Some(
+        view.caret_blink
+            .caret(place, cx.background_executor().now(), mode),
+    )
 }
 
 /// What a selection is drawn on without a `selectionColor`: a translucent blue.

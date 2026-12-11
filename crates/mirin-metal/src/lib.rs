@@ -65,6 +65,7 @@ mod value;
 mod window;
 
 pub use access::{ACCESSIBLE_MARKER, ACCESS_ROLES_MARKER, APP_NAME_VAR, FIELD_TEXT_MARKER};
+pub use caret::blink::CARET_BLINK_MARKER;
 pub use check::SETTLE_MARKER;
 pub use dots::{DotsProps, DOTS_MARKER};
 pub use drive::{run, run_deferred, HostMessage, OPEN_MIN_SIZE_MARKER, RESIDENT_MARKER};

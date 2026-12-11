@@ -125,6 +125,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.displayFont === true ? { displayFont: true } : {}),
             ...(record.dots === true ? { dots: true } : {}),
             ...(record.pulse === true ? { pulse: true } : {}),
+            ...(record.caretBlink === true ? { caretBlink: true } : {}),
             ...(record.motion === true ? { motion: true } : {}),
             ...(record.glass === true ? { glass: true } : {}),
             ...(record.materialTint === true ? { materialTint: true } : {}),
@@ -467,6 +468,12 @@ export interface NativeHostOptions {
    */
   reduceMotion?: boolean;
   /**
+   * Whether fields' carets blink (`MIRIN_METAL_CARET_BLINK=0` when false):
+   * on unless said; off, every caret is steady until `setCaretBlink(true)`.
+   * A host from before it ignores it.
+   */
+  caretBlink?: boolean;
+  /**
    * Answer closes from outside (the compositor's close control, a shell's
    * close or quit) yourself (`MIRIN_METAL_CLOSE=ask`): the window stays and
    * a `close-request` event arrives; `close()` closes it, or the app asks
@@ -540,6 +547,7 @@ export function spawnNativeHost(
   if (options.surface !== undefined) env.MIRIN_METAL_SURFACE = JSON.stringify(options.surface);
   if (options.titleBar !== undefined) env.MIRIN_METAL_TITLEBAR = options.titleBar;
   if (options.reduceMotion === true) env.MIRIN_METAL_REDUCE_MOTION = "1";
+  if (options.caretBlink === false) env.MIRIN_METAL_CARET_BLINK = "0";
   if (options.askToClose) env.MIRIN_METAL_CLOSE = "ask";
   if (options.textAntialiasing !== undefined) env.MIRIN_METAL_TEXT = options.textAntialiasing;
   if (options.fonts !== undefined && options.fonts.length > 0) {
@@ -670,6 +678,10 @@ export function spawnNativeHost(
     },
     setReduceMotion(reduce) {
       child.stdin.write(`${JSON.stringify({ reduceMotion: reduce === true })}\n`);
+      void child.stdin.flush();
+    },
+    setCaretBlink(on) {
+      child.stdin.write(`${JSON.stringify({ caretBlink: on === true })}\n`);
       void child.stdin.flush();
     },
     close() {

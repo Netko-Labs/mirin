@@ -12,8 +12,8 @@ use mirin_metal::toplevels::{self, ToplevelCommand, ToplevelUpdate, Toplevels};
 use mirin_metal::{
     parse_patch, parse_surface, parse_tree, run, run_deferred, DriverMessage, EventKind,
     FocusCommand, HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface,
-    TitleBar, ACCESS_ROLES_MARKER, ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER,
-    EMBED_MARKER, EXCLUSIVE_ZONE_MARKER, FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER,
+    TitleBar, ACCESS_ROLES_MARKER, ACTIVATION_MARKER, CARET_BLINK_MARKER, DISPLAY_FONT_MARKER,
+    DOTS_MARKER, EMBED_MARKER, EXCLUSIVE_ZONE_MARKER, FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER,
     FOCUS_EVENTS_MARKER, FONT_WEIGHTS_MARKER, GLASS_MARKER, GROUP_ENDS_MARKER, IMAGE_ERROR_MARKER,
     MOTION_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL,
     PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
@@ -174,6 +174,18 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
         let parsed: ReduceMotionLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
         return Ok(HostLine::Window(DriverMessage::ReduceMotion(
             parsed.reduce_motion,
+        )));
+    }
+    // The caret's blink turned on or off: off, carets are steady (`caret/blink.rs`).
+    if line.trim_start().starts_with("{\"caretBlink\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct CaretBlinkLine {
+            caret_blink: bool,
+        }
+        let parsed: CaretBlinkLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        return Ok(HostLine::Window(DriverMessage::CaretBlink(
+            parsed.caret_blink,
         )));
     }
     // The app hides its window's controls, or shows them again (a sidebar
@@ -717,6 +729,9 @@ fn main() {
         "{MOTION_MARKER}: a view's offsets and opacity eased to new ones (transitionMs)"
     ));
     mirin_metal::trace::log(format_args!(
+        "{CARET_BLINK_MARKER}: a field's caret fades on a cycle, steady while typing, still at rest"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{GLASS_MARKER}: a view's material, glass the compositor draws with its frame"
     ));
     mirin_metal::trace::log(format_args!(
@@ -783,6 +798,9 @@ fn main() {
         // This host loops a view's opacity (`pulse`) a few steps a second and
         // takes the `reduceMotion` line (`pulse.rs`).
         "pulse": true,
+        // This host blinks a field's caret (Phase) and takes the
+        // `caretBlink` line (`caret/blink.rs`).
+        "caretBlink": true,
         // This host eases a view's offsets and opacity (`transitionMs`,
         // `motion.rs`); one from before refuses a tree with it.
         "motion": true,
@@ -1283,6 +1301,20 @@ mod window_size_tests {
         ));
         assert!(parse_host_line(r#"{"reduceMotion":1}"#).is_err());
         assert!(parse_host_line(r#"{"reduceMotion":true,"fps":2}"#).is_err());
+    }
+
+    #[test]
+    fn the_driver_turns_the_caret_blink_on_and_off() {
+        assert!(matches!(
+            parse_host_line(r#"{"caretBlink":false}"#),
+            Ok(HostLine::Window(DriverMessage::CaretBlink(false)))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"caretBlink":true}"#),
+            Ok(HostLine::Window(DriverMessage::CaretBlink(true)))
+        ));
+        assert!(parse_host_line(r#"{"caretBlink":"off"}"#).is_err());
+        assert!(parse_host_line(r#"{"caretBlink":true,"periodMs":900}"#).is_err());
     }
 
     #[test]
