@@ -58,7 +58,8 @@ pub(crate) fn font_weight(weight: Weight) -> FontWeight {
 }
 
 /// The display cut's family, resolved once (`pick_display`):
-/// `MIRIN_METAL_DISPLAY_FONT` when fontconfig has it, else the words' own
+/// `MIRIN_METAL_DISPLAY_FONT` when the app registered it (`app_fonts.rs`)
+/// or fontconfig has it, else the words' own
 /// family's display cut when fontconfig has that (Inter Display for Inter),
 /// else the words' family itself.
 pub(crate) fn display_family() -> SharedString {
@@ -66,7 +67,14 @@ pub(crate) fn display_family() -> SharedString {
     FAMILY
         .get_or_init(|| {
             let named = std::env::var("MIRIN_METAL_DISPLAY_FONT").ok();
-            pick_display(named.as_deref(), &sans_family(), fontconfig_families).into()
+            pick_display(named.as_deref(), &sans_family(), |pattern| {
+                crate::app_fonts::with_app_families(
+                    pattern,
+                    crate::app_fonts::families(),
+                    fontconfig_families,
+                )
+            })
+            .into()
         })
         .clone()
 }
@@ -96,7 +104,11 @@ pub(crate) fn pick_sans(
 /// Noto Sans never get Inter Display numbers beside them, though Inter is
 /// installed (before, the display cut was Inter Display whatever the words
 /// were set in).
-fn pick_display(named: Option<&str>, sans: &str, families: impl Fn(&str) -> Vec<String>) -> String {
+pub(crate) fn pick_display(
+    named: Option<&str>,
+    sans: &str,
+    families: impl Fn(&str) -> Vec<String>,
+) -> String {
     if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
         if let Some(family) = installed(named, &families(named)) {
             return family;

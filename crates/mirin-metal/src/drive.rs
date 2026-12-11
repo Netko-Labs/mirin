@@ -92,6 +92,7 @@ pub fn run(
         .with_assets(MetalAssets)
         .run(move |cx: &mut App| {
             crate::text_mode::apply(cx);
+            crate::app_fonts::register(cx);
             crate::render::warm_fonts(cx);
             let (access, asked) = futures::channel::mpsc::unbounded();
             let mut messages = bridge(updates, HostMessage::Driver);

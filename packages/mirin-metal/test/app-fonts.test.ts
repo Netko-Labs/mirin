@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { spawnNativeHost } from "../src/host.ts";
+
+/** A stand-in host: writes the font environment it was started with, then says its protocol. */
+async function started(options: Parameters<typeof spawnNativeHost>[1]): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "mirin-fonts-"));
+  try {
+    const script = join(dir, "host");
+    writeFileSync(
+      script,
+      `#!/bin/sh\nprintf '%s|%s' "$MIRIN_METAL_FONT_FILES" "$MIRIN_METAL_DISPLAY_FONT" > "${dir}/started"\nprintf '%s\\n' '{"type":"protocol","nodeId":"root","patches":1}'\ncat > /dev/null\n`,
+    );
+    chmodSync(script, 0o755);
+    const host = spawnNativeHost(script, {
+      env: { MIRIN_METAL_FONT_FILES: "", MIRIN_METAL_DISPLAY_FONT: "" },
+      ...options,
+    });
+    await new Promise<void>((heard) =>
+      host.onEvent((event) => {
+        if (event.type === "protocol") heard();
+      }),
+    );
+    const closed = new Promise<void>((resolve) => host.onClose(resolve));
+    host.close();
+    await closed;
+    return await Bun.file(join(dir, "started")).text();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a host starts with the app's fonts and its display family", async () => {
+  const fonts = ["/app/fonts/Title.ttf", "/app/fonts/Body.otf"];
+  const separator = process.platform === "win32" ? ";" : ":";
+  expect(await started({ fonts, displayFont: "Title Sans", env: {} })).toBe(
+    `${fonts.join(separator)}|Title Sans`,
+  );
+});
+
+test("no fonts named, none set", async () => {
+  expect(await started({ fonts: [] })).toBe("|");
+});

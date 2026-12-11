@@ -485,6 +485,18 @@ export interface NativeHostOptions {
    * grays either way.
    */
   textAntialiasing?: "grayscale" | "subpixel";
+  /**
+   * Font files the app bundles, as absolute paths (`MIRIN_METAL_FONT_FILES`):
+   * the host registers them as it starts, so a family no one installed can
+   * be named, as `displayFont` does. A file that is missing or not a font is
+   * passed over, said on stderr. A host from before it ignores them.
+   */
+  fonts?: string[];
+  /**
+   * The family `fontFamily: "display"` is set in (`MIRIN_METAL_DISPLAY_FONT`):
+   * one of `fonts`, or an installed family; else the words' own display cut.
+   */
+  displayFont?: string;
   /** Extra environment for the host process. */
   env?: Record<string, string>;
   /**
@@ -529,6 +541,10 @@ export function spawnNativeHost(
   if (options.reduceMotion === true) env.MIRIN_METAL_REDUCE_MOTION = "1";
   if (options.askToClose) env.MIRIN_METAL_CLOSE = "ask";
   if (options.textAntialiasing !== undefined) env.MIRIN_METAL_TEXT = options.textAntialiasing;
+  if (options.fonts !== undefined && options.fonts.length > 0) {
+    env.MIRIN_METAL_FONT_FILES = options.fonts.join(process.platform === "win32" ? ";" : ":");
+  }
+  if (options.displayFont !== undefined) env.MIRIN_METAL_DISPLAY_FONT = options.displayFont;
   Object.assign(env, options.env);
   const child = Bun.spawn([binaryPath], {
     stdin: "pipe",

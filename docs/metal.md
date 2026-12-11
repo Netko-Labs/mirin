@@ -204,8 +204,14 @@ patches change it in place, in order (section "Patches").
   100 to 900), `mono` (system monospace via `fc-match`), `display` (the
   display cut of the words' own family, its name and " Display" when
   fontconfig has that family: Inter's is Inter Display; else the words'
-  family. `MIRIN_METAL_DISPLAY_FONT` overrides it when fontconfig has the
-  family it names; `mono` wins. Until 2026-12-02 it was Inter Display
+  family. `MIRIN_METAL_DISPLAY_FONT` overrides it when the app registered
+  the family it names or fontconfig has it; `mono` wins. An app bundles
+  fonts by listing their files in `MIRIN_METAL_FONT_FILES` (absolute paths,
+  separated as `PATH` is; `spawnNativeHost({ fonts, displayFont })`): the
+  host registers them with the text system as it starts, before the first
+  window, and passes over, on stderr, a file that is missing or not a font
+  (`src/app_fonts.rs`). A host from before it ignores both, and display text
+  keeps the words' cut. Until 2026-12-02 it was Inter Display
   whenever installed, so words in Noto Sans got Inter Display numbers
   beside them), `tabular` (figures of one width, OpenType `tnum`: a number
   that changes keeps its place and a column of numbers lines up; a host

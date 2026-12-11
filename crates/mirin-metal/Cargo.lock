@@ -2177,6 +2177,7 @@ dependencies = [
  "sumi",
  "sumi-platform",
  "sumi-wgpu",
+ "ttf-parser",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

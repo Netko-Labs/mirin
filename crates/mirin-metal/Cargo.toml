@@ -23,6 +23,9 @@ futures = "0.3"
 log = "0.4"
 # The accessibility tree (src/access/): AccessKit's tree types, everywhere.
 accesskit = "0.25"
+# The family names of the fonts an app bundles (src/app_fonts.rs); the
+# version the engine already builds.
+ttf-parser = "0.25"
 # Opt-in sampling profiler for the host (`--features profiling`); see
 # `MIRIN_METAL_PROFILE` in src/bin/host.rs. Not part of normal builds.
 pprof = { version = "0.15", optional = true }
