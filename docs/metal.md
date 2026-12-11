@@ -1032,7 +1032,29 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   it: GPUI's automatic focus on mouse down is off for the whole window
   (`pointer.rs` prevents it in the capture phase), fields and `onKeyDown`
   views focus themselves when pressed, and a press anywhere gives the
-  keyboard back from a focused view to the window.
+  keyboard back from a focused view or field to the window, as a press
+  outside a web page's field blurs it: the field's `focusBorderColor` and
+  caret go and it hears `focused: false`. A press in the focused field
+  itself (its text, its scroll bar) leaves it there, and an `onKeyDown`
+  view (a terminal's grid) keeps it. Before, a field kept the keyboard
+  through any press elsewhere, so its border stayed until something else
+  took it (Toasti's address field).
+- `keepsFocus` on a view (with an `id`): a press inside it leaves the
+  keyboard where it is, the field or view that has it keeps it, as a web
+  page's `onMouseDown={(e) => e.preventDefault()}` does. A combobox's list
+  (`@mirinjs/metal-ui`) sets it, so its field keeps typing while an option
+  is pressed. The view and the focused field mark the press in the capture
+  phase, which runs back to front, before the window's own capture
+  listener reads the mark (`RootView::pointer_pressed`). A host that has
+  both says `"keepsFocus":true` in its `protocol` line; an older one
+  refuses a tree with the prop, so a driver sends it only to a host that
+  said so.
+- Hover and the keyboard: `onHover` hears only the pointer, as CSS's
+  `:hover`. GPUI's default (`HoverListenerMode::InputModalityAware`) counts
+  a key as the pointer leaving until it moves again, so typing in a panel
+  kept while hovered (Toasti's sidebar floating out) put it away; the
+  listener asks for `InputModalityIndependent`. `hoverBackground` keeps
+  GPUI's look, which hides while one types.
 - `focusGroup` on a view: the focusable views inside it are one Tab stop,
   entered at the one that last had the keyboard, else the one whose
   `access` says `selected` or `checked`, else the first. The arrow keys
@@ -1107,7 +1129,8 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   sent. A host that sends them says `"focusEvents":true` (names
   `MIRIN_METAL_FOCUS_EVENTS`); one from before refuses a tree with
   `onFocusChange`. `focus::tests` drives all of this through the host's own
-  view on sumi's test platform, and `bench/focus-check.tsx` in
+  view on sumi's test platform (presses inside and outside a field and a
+  `keepsFocus` view, and keys while a view is hovered), and `bench/focus-check.tsx` in
   `@mirinjs/metal` (one of the gates) through a real host's simulations.
 - Autofocus: fields new in a tree that ask for the keyboard (`autofocus`)
   don't race. One wins, the same every time: a field inside the shown trap
@@ -1129,7 +1152,7 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   a group) with the Focus action, and it is the tree's focus while it has
   the keyboard, so Orca follows Tab.
 - `@mirinjs/metal`: `focusable`, `focusGroup`, `selectsOnFocus`,
-  `focusTrap`, `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
+  `focusTrap`, `keepsFocus`, `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
   `style.focusRingColor`; `onPress` gets `{ bounds, modifiers }` and
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).

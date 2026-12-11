@@ -303,6 +303,11 @@ pub struct ViewProps {
     /// The ring's color is the nearest `focusRingColor`, as for a stop; it
     /// shows only while the window is active.
     pub focus_ring_shown: bool,
+    /// A press inside it leaves the keyboard where it is: the field or the
+    /// view that has it keeps it (a combobox's list, whose field keeps
+    /// typing), where a press elsewhere gives it back to the window
+    /// (`focus/`). Needs `id`.
+    pub keeps_focus: bool,
     /// The focus ring's color for this view and the focusable views inside
     /// it (the nearest one set wins).
     pub focus_ring_color: Option<String>,

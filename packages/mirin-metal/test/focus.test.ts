@@ -90,7 +90,7 @@ describe("focus props", () => {
     ]);
   });
 
-  test("a ring shown by the surface, and a field's sides of its own, serialize", async () => {
+  test("a ring shown by the surface, a view that keeps the focus, and a field's sides of its own, serialize", async () => {
     const transport = fakeTransport();
     render(
       createElement(
@@ -98,6 +98,7 @@ describe("focus props", () => {
         { style: { focusRingColor: "#6e56cf" } },
         createElement(View, { focusRingShown: true }),
         createElement(View, { focusRingShown: false }),
+        createElement(View, { keepsFocus: true }),
         createElement(TextInput, {
           value: "",
           style: { padding: 6, paddingLeft: 26, paddingRight: 8 },
@@ -107,7 +108,8 @@ describe("focus props", () => {
     );
     await nextCommit();
     const tree = JSON.parse(transport.sent.at(-1) ?? "{}") as Node;
-    const [shown, hidden, field] = tree.children ?? [];
+    const [shown, hidden, keeps, field] = tree.children ?? [];
+    expect(keeps?.props.keepsFocus).toBe(true);
     expect(shown?.props.focusRingShown).toBe(true);
     expect(hidden?.props.focusRingShown).toBeUndefined();
     expect(field?.props).toMatchObject({ padding: 6, paddingLeft: 26, paddingRight: 8 });

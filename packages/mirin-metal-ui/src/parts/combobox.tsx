@@ -14,7 +14,13 @@
  *   </Combobox.Root>
  */
 
-import { type Bounds, TextInput, type TextInputProps, type TextInputStyle } from "@mirinjs/metal";
+import {
+  type Bounds,
+  TextInput,
+  type TextInputProps,
+  type TextInputStyle,
+  useHostProtocol,
+} from "@mirinjs/metal";
 import type { ReactElement } from "react";
 import { createContext, createElement, useContext } from "react";
 import { fieldRelations, useFieldControl, useFormValue } from "../behaviors/field.tsx";
@@ -170,6 +176,8 @@ export const comboboxPrimitive = definePrimitive({
     },
     content: (state, api, options: { side?: Side; align?: Align; offset?: number }) => {
       const presence = usePresence(state.open);
+      // A press on an option leaves the keyboard in the field, where a host can.
+      const keepsFocus = useHostProtocol()?.keepsFocus === true;
       const layer = useLayer({
         open: state.open,
         onDismiss: (reason) => api.setOpen(false, { reason }),
@@ -186,6 +194,7 @@ export const comboboxPrimitive = definePrimitive({
       return {
         props: {
           occlude: true,
+          ...(keepsFocus ? { keepsFocus: true } : {}),
           ...position.props,
           accessibilityRole: "listbox",
           style: { ...position.style, ...(state.anchor ? { minWidth: state.anchor.width } : {}) },
