@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packages/docs/public/kome.svg" alt="Kome, the Mirin mascot — a grain of rice filled with amber" width="88" height="88">
+<img src="packages/docs/public/kome.svg" alt="Kome, the Mirin mascot — a bowl of rice peeking over a steel rim" width="88" height="88">
 
 # Mirin
 
@@ -139,9 +139,10 @@ tree, the process model, platform findings and milestones.
 ## Brand
 
 Mirin (味醂) is sweet amber rice wine, and the identity follows the ingredient
-rather than the category. **Kome** — a grain of rice filled with amber to the
-brew line, with a face — is both the logo and the mascot; there is no separate
-abstract mark. Amber `#dd9a3f` is the only accent, every neutral is warm, and
+rather than the category. **Kome** — a bowl of rice with a face, peeking over
+a polished steel rim banded in amber — is both the logo and the mascot; small
+sizes use a compact mark of the same bowl (no steam, no hands), never a separate
+abstract symbol. Amber `#dd9a3f` is the only accent, every neutral is warm, and
 the display serif belongs to marketing while the docs stay in the interface
 sans.
 
