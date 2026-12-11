@@ -21,6 +21,8 @@
 
 #[cfg(feature = "dashi")]
 mod chrome;
+#[cfg(test)]
+mod wire;
 
 pub(super) use title_bar::{ChromeManager, GlassPanes, TitleBar, bind_chrome_manager};
 

@@ -261,6 +261,13 @@
       <arg name="height" type="int"/>
     </request>
 
+    <request name="clear">
+      <description summary="no panes">
+        The pending list becomes empty: the next commit removes the
+        surface's glass.
+      </description>
+    </request>
+
     <request name="untint_pane" since="5">
       <description summary="draw the pane added last without the level's tint">
         The pane added last keeps its level's blur, its colours lifted, the
@@ -271,13 +278,6 @@
         under other glass), the pane is the level's solid twin as before. A
         pane not untinted keeps its tint. With no pane added since the last
         commit, a no_pane protocol error.
-      </description>
-    </request>
-
-    <request name="clear">
-      <description summary="no panes">
-        The pending list becomes empty: the next commit removes the
-        surface's glass.
       </description>
     </request>
 
