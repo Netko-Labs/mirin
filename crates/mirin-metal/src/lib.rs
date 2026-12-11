@@ -13,6 +13,7 @@
 //! packages. See `README.md` for scope and the integration plan.
 
 mod access;
+mod app_fonts;
 mod appearance;
 mod caret;
 mod check;
