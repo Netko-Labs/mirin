@@ -21,6 +21,7 @@
 
 #[cfg(feature = "dashi")]
 mod chrome;
+// mirin: the order each interface shipped in, pinned by a test (wire.rs).
 #[cfg(test)]
 mod wire;
 
