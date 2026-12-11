@@ -1989,6 +1989,7 @@ fields after it in order, no padding.
 | `1` hello | producer → host | `u32 version` (1), first |
 | `2` frame | producer → host | `u64 buffer, u32 width, u32 height, u32 fourcc, u32 stride, u32 offset, u64 modifier, u64 sequence`; the dmabuf as one `SCM_RIGHTS` fd the first time a buffer id is sent |
 | `3` retire | producer → host | `u64 buffer`: it won't be sent again, and the host drops its import |
+| `4` cursor | producer → host | `u32 cursor`: the pointer's shape over the embed: `0` default, `1` pointer, `2` text, `3` crosshair, `4` grab, `5` grabbing, `6` not-allowed, `7` ew-resize, `8` ns-resize, `9` nesw-resize, `10` nwse-resize, `11` col-resize, `12` row-resize, `13` vertical-text, `14` context-menu, `15` copy, `16` alias; an unknown one is the default. Back to the default when the producer goes |
 | `16` configure | host → producer | `u32 width, u32 height` (device pixels), `f32 scale` |
 | `17` release | host → producer | `u64 buffer`: the host no longer reads it |
 | `18` pointer | host → producer | `u32 action` (0 move, 1 down, 2 up, 3 leave), `u32 button` (1 left, 2 middle, 3 right), `f32 x, f32 y` (logical pixels from the top left), `u32 modifiers`, `u32 clicks` |
@@ -2007,6 +2008,24 @@ carry (`KeyDownEvent::key_code`, from Wayland's and X11's keycodes); it is
 "Control", "Alt", "Meta") goes down and up as a `key` with `code` `0`,
 since sumi reports it only as a change of modifiers; one still held when
 the embed loses the keyboard is let go first.
+
+Text of more than one character a keystroke types (an input method's
+commit) goes as one `key` down and up per character, `code` `0`, since a
+key value holds one. Composition (preedit) isn't sent yet.
+
+`passKeys` (a host whose `protocol` line says `"embedKeys": true`) names
+shortcuts the window hears instead of the producer: a keystroke with
+exactly those modifiers skips the producer, down and up, and reaches
+`onWindowKey`. A browser lists its own (❖L, ❖T, Ctrl+Tab) and the page
+gets the rest:
+
+```tsx
+<Embed socket={page} passKeys={["ctrl+l", "ctrl+t", "ctrl+tab", "ctrl+shift+tab"]} style={{ flex: 1 }} />
+```
+
+Accelerators are `+`-joined: `ctrl` (or `control`), `alt`, `shift`,
+`super` (or `meta`, `cmd`), and the key as `onWindowKey` names it ("l",
+"tab", "1").
 
 Modifier bits: shift 1, control 2, alt 4, super 8. Each side skips a kind
 it doesn't know, so new kinds stay version 1. A producer paces its frames

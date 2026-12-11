@@ -99,13 +99,31 @@ describe("embed", () => {
     root.unmount();
   });
 
+  test("passes its shortcuts to the host, and leaves an empty list out", async () => {
+    const transport = fakeTransport();
+    let setKeys: (keys: string[]) => void = () => {};
+    function Page() {
+      const [keys, set] = useState(["ctrl+l", "ctrl+shift+tab"]);
+      setKeys = set;
+      return createElement(Embed, { socket: "/tmp/a.sock", passKeys: keys });
+    }
+    const root = render(createElement(Page), transport);
+    await nextCommit();
+    expect(findEmbed(lastTree(transport))?.props.passKeys).toEqual(["ctrl+l", "ctrl+shift+tab"]);
+    setKeys([]);
+    await nextCommit();
+    expect(findEmbed(lastTree(transport))?.props.passKeys).toBeUndefined();
+    root.unmount();
+  });
+
   test("the host's word is parsed", () => {
-    const line = '{"type":"protocol","nodeId":"root","patches":1,"embed":true}';
+    const line = '{"type":"protocol","nodeId":"root","patches":1,"embed":true,"embedKeys":true}';
     expect(parseNativeEvent(line)).toEqual({
       type: "protocol",
       nodeId: "root",
       patches: 1,
       embed: true,
+      embedKeys: true,
     });
   });
 });

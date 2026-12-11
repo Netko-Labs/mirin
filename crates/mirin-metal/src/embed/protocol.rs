@@ -25,6 +25,30 @@ pub(crate) enum FromProducer {
     Frame(FrameInfo),
     /// `3`: `buffer` will not be sent again; the host forgets its import.
     Retire { buffer: u64 },
+    /// `4`: the pointer's shape over the embed, one of `cursors` (an
+    /// unknown one is the arrow).
+    Cursor { cursor: u32 },
+}
+
+/// The pointer shapes a `cursor` message names, as CSS's `cursor` values.
+pub(crate) mod cursors {
+    pub(crate) const DEFAULT: u32 = 0;
+    pub(crate) const POINTER: u32 = 1;
+    pub(crate) const TEXT: u32 = 2;
+    pub(crate) const CROSSHAIR: u32 = 3;
+    pub(crate) const GRAB: u32 = 4;
+    pub(crate) const GRABBING: u32 = 5;
+    pub(crate) const NOT_ALLOWED: u32 = 6;
+    pub(crate) const EW_RESIZE: u32 = 7;
+    pub(crate) const NS_RESIZE: u32 = 8;
+    pub(crate) const NESW_RESIZE: u32 = 9;
+    pub(crate) const NWSE_RESIZE: u32 = 10;
+    pub(crate) const COL_RESIZE: u32 = 11;
+    pub(crate) const ROW_RESIZE: u32 = 12;
+    pub(crate) const VERTICAL_TEXT: u32 = 13;
+    pub(crate) const CONTEXT_MENU: u32 = 14;
+    pub(crate) const COPY: u32 = 15;
+    pub(crate) const ALIAS: u32 = 16;
 }
 
 /// A frame's buffer: its id, its size in pixels and how its pixels lie.
@@ -216,6 +240,9 @@ pub(crate) fn parse(packet: &[u8]) -> Option<FromProducer> {
         3 => FromProducer::Retire {
             buffer: reader.u64()?,
         },
+        4 => FromProducer::Cursor {
+            cursor: reader.u32()?,
+        },
         _ => return None,
     };
     reader.done().then_some(message)
@@ -365,6 +392,14 @@ mod tests {
         let mut retire = 3u32.to_le_bytes().to_vec();
         retire.extend_from_slice(&9u64.to_le_bytes());
         assert_eq!(parse(&retire), Some(FromProducer::Retire { buffer: 9 }));
+    }
+
+    #[test]
+    fn parses_a_cursor() {
+        let mut cursor = 4u32.to_le_bytes().to_vec();
+        cursor.extend_from_slice(&super::cursors::TEXT.to_le_bytes());
+        assert_eq!(parse(&cursor), Some(FromProducer::Cursor { cursor: 2 }));
+        assert_eq!(parse(&4u32.to_le_bytes()), None);
     }
 
     #[test]

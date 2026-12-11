@@ -50,6 +50,42 @@ pub(crate) fn modifier_keys(held: u32, now: u32) -> Vec<(KeyAction, &'static str
     downs.chain(ups).collect()
 }
 
+/// Whether a keystroke is one of `pass` ("ctrl+l", "ctrl+shift+tab",
+/// "super+1"): a shortcut the window hears instead of the producer. The
+/// modifiers must be exactly those named (`ctrl`/`control`, `alt`, `shift`,
+/// `super`/`meta`/`cmd`); the key is sumi's name for it ("l", "tab", "1"),
+/// in any case.
+pub(crate) fn passes(pass: &[String], held: u32, key: &str) -> bool {
+    pass.iter().any(|accelerator| {
+        let mut bits = 0;
+        let mut named = None;
+        for part in accelerator.split('+') {
+            match part.trim().to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => bits |= modifiers::CONTROL,
+                "alt" => bits |= modifiers::ALT,
+                "shift" => bits |= modifiers::SHIFT,
+                "super" | "meta" | "cmd" => bits |= modifiers::SUPER,
+                "" => return false,
+                other => named = Some(other.to_owned()),
+            }
+        }
+        named.is_some_and(|named| named.eq_ignore_ascii_case(key)) && bits == held
+    })
+}
+
+/// Text of more than one character a keystroke types (an input method's
+/// commit), as its characters: each goes to the producer as its own key,
+/// since a `key` value holds one. `None` for one character or none.
+pub(crate) fn typed_characters(key_char: Option<&str>) -> Option<Vec<String>> {
+    let text = key_char?;
+    let characters: Vec<String> = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(String::from)
+        .collect();
+    (characters.len() > 1).then_some(characters)
+}
+
 fn is_one_printable(text: &str) -> bool {
     let mut chars = text.chars();
     matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control())
@@ -94,7 +130,7 @@ fn function_key(key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_value, modifier_keys};
+    use super::{key_value, modifier_keys, passes, typed_characters};
     use crate::embed::protocol::{modifiers, KeyAction};
 
     #[test]
@@ -112,6 +148,34 @@ mod tests {
             ]
         );
         assert!(modifier_keys(modifiers::ALT, modifiers::ALT).is_empty());
+    }
+
+    #[test]
+    fn shortcuts_pass_with_exactly_their_modifiers() {
+        let pass = vec![
+            "ctrl+l".to_owned(),
+            "ctrl+shift+Tab".to_owned(),
+            "super+1".to_owned(),
+        ];
+        assert!(passes(&pass, modifiers::CONTROL, "l"));
+        assert!(passes(&pass, modifiers::CONTROL | modifiers::SHIFT, "tab"));
+        assert!(passes(&pass, modifiers::SUPER, "1"));
+        // Ctrl+Shift+L is the page's, and so is a plain l.
+        assert!(!passes(&pass, modifiers::CONTROL | modifiers::SHIFT, "l"));
+        assert!(!passes(&pass, 0, "l"));
+        assert!(!passes(&pass, modifiers::CONTROL, "k"));
+        assert!(!passes(&["ctrl+".to_owned()], modifiers::CONTROL, ""));
+        assert!(!passes(&[], modifiers::CONTROL, "l"));
+    }
+
+    #[test]
+    fn committed_text_splits_into_characters() {
+        assert_eq!(
+            typed_characters(Some("你好")),
+            Some(vec!["你".to_owned(), "好".to_owned()])
+        );
+        assert_eq!(typed_characters(Some("é")), None);
+        assert_eq!(typed_characters(None), None);
     }
 
     #[test]

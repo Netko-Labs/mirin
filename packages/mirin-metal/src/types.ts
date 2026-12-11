@@ -1063,6 +1063,14 @@ export interface ImageProps {
 export interface EmbedProps {
   /** The producer's socket: an absolute path. */
   socket: string;
+  /**
+   * Shortcuts the window hears (`onWindowKey`) instead of the producer while
+   * the embed has the keyboard: "ctrl+l", "ctrl+shift+tab", "super+1". The
+   * modifiers (`ctrl`, `alt`, `shift`, `super`) must be exactly those named;
+   * the key is its name as `onWindowKey` gives it. Needs a host whose
+   * `protocol` event says `embedKeys` (an older one refuses the tree).
+   */
+  passKeys?: readonly string[];
   style?: {
     width?: number;
     height?: number;
@@ -1209,6 +1217,8 @@ export type NativeEvent =
       exclusiveZone?: boolean;
       /** It draws `<Embed>` (an older one refuses a tree with it). */
       embed?: boolean;
+      /** An `<Embed>` takes `passKeys` and shows the producer's cursor (an older one refuses a tree with `passKeys`). */
+      embedKeys?: boolean;
       /** It takes the `windowControls` line (`useHideWindowControls`; an older one refuses it). */
       windowControls?: boolean;
     }

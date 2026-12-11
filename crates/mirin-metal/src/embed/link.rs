@@ -43,6 +43,8 @@ struct State {
     gone: Vec<u64>,
     /// The connection's socket, to write to.
     socket: Option<Arc<OwnedFd>>,
+    /// The pointer's shape over the embed (`protocol::cursors`).
+    cursor: u32,
 }
 
 /// Wakes the window when something new has arrived.
@@ -74,6 +76,11 @@ impl Link {
         let mut state = lock(&self.state);
         state.newest_taken |= state.newest.is_some();
         (state.newest.clone(), std::mem::take(&mut state.gone))
+    }
+
+    /// The pointer's shape the producer asked for (`protocol::cursors`).
+    pub(crate) fn cursor(&self) -> u32 {
+        lock(&self.state).cursor
     }
 
     pub(crate) fn is_connected(&self) -> bool {
@@ -162,6 +169,7 @@ fn run(path: &str, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) {
         locked.connected = false;
         locked.socket = None;
         locked.newest = None;
+        locked.cursor = 0;
         let gone: Vec<u64> = locked
             .buffers
             .drain()
@@ -277,6 +285,7 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
             }
             true
         }
+        FromProducer::Cursor { cursor } => std::mem::replace(&mut state.cursor, cursor) != cursor,
         FromProducer::Retire { buffer } => {
             if state.buffers.remove(&buffer).is_some() {
                 state.gone.push(atlas_id(serial, buffer));

@@ -6,12 +6,12 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use sumi::{
-    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, Div, DmaBufImage,
-    FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent,
-    MouseButton, Pixels, Point, Stateful, Window,
+    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, CursorStyle, Div,
+    DmaBufImage, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, Window,
 };
 
-use super::keys::{key_value, modifier_keys};
+use super::keys::{key_value, modifier_keys, passes, typed_characters};
 use super::link::Link;
 use super::protocol::{
     modifiers, KeyAction, KeyValue, ModifierList, Pointer, PointerAction, ToProducer,
@@ -177,6 +177,22 @@ impl Embed {
     fn key(&self, action: KeyAction, keystroke: &Keystroke, code: Option<u32>) {
         // A modifier held before the embed had the keyboard goes down first.
         self.modifiers(modifier_bits(&keystroke.modifiers));
+        // Text an input method commits types each of its characters.
+        if let Some(characters) = typed_characters(keystroke.key_char.as_deref()) {
+            if action != KeyAction::Up {
+                for character in characters {
+                    for action in [KeyAction::Down, KeyAction::Up] {
+                        self.link.send(&ToProducer::Key {
+                            action,
+                            code: 0,
+                            modifiers: modifier_bits(&keystroke.modifiers),
+                            key: KeyValue::new(&character),
+                        });
+                    }
+                }
+            }
+            return;
+        }
         let value = key_value(
             &keystroke.key,
             keystroke.key_char.as_deref(),
@@ -326,7 +342,13 @@ pub(super) fn render(
     let (focus, blur) = (Rc::clone(&embed), Rc::clone(&embed));
     let (pressed, released) = (Rc::clone(&embed), Rc::clone(&embed));
     let changed = Rc::clone(&embed);
+    // The window's shortcuts skip the producer and reach the window's keys.
+    let (pass_down, pass_up) = (
+        Rc::new(props.pass_keys.clone()),
+        Rc::new(props.pass_keys.clone()),
+    );
     element
+        .cursor(cursor_style(embed.link.cursor()))
         .track_focus(&embed.focus)
         .on_mouse_down_out(move |_, _, _| {
             // The page would otherwise think a key it no longer hears is held.
@@ -378,6 +400,14 @@ pub(super) fn render(
             });
         })
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let keystroke = &event.keystroke;
+            if passes(
+                &pass_down,
+                modifier_bits(&keystroke.modifiers),
+                &keystroke.key,
+            ) {
+                return;
+            }
             let action = if event.is_held {
                 KeyAction::Repeat
             } else {
@@ -390,6 +420,14 @@ pub(super) fn render(
             changed.modifiers(modifier_bits(&event.modifiers));
         })
         .on_key_up(move |event: &KeyUpEvent, _, cx| {
+            let keystroke = &event.keystroke;
+            if passes(
+                &pass_up,
+                modifier_bits(&keystroke.modifiers),
+                &keystroke.key,
+            ) {
+                return;
+            }
             released.key(KeyAction::Up, &event.keystroke, event.key_code);
             cx.stop_propagation();
         })
@@ -399,6 +437,30 @@ pub(super) fn render(
             }
         })
         .into_any_element()
+}
+
+/// The pointer's shape for a `cursor` message's value (`protocol::cursors`).
+fn cursor_style(cursor: u32) -> CursorStyle {
+    use super::protocol::cursors;
+    match cursor {
+        cursors::POINTER => CursorStyle::PointingHand,
+        cursors::TEXT => CursorStyle::IBeam,
+        cursors::CROSSHAIR => CursorStyle::Crosshair,
+        cursors::GRAB => CursorStyle::OpenHand,
+        cursors::GRABBING => CursorStyle::ClosedHand,
+        cursors::NOT_ALLOWED => CursorStyle::OperationNotAllowed,
+        cursors::EW_RESIZE => CursorStyle::ResizeLeftRight,
+        cursors::NS_RESIZE => CursorStyle::ResizeUpDown,
+        cursors::NESW_RESIZE => CursorStyle::ResizeUpRightDownLeft,
+        cursors::NWSE_RESIZE => CursorStyle::ResizeUpLeftDownRight,
+        cursors::COL_RESIZE => CursorStyle::ResizeColumn,
+        cursors::ROW_RESIZE => CursorStyle::ResizeRow,
+        cursors::VERTICAL_TEXT => CursorStyle::IBeamCursorForVerticalLayout,
+        cursors::CONTEXT_MENU => CursorStyle::ContextualMenu,
+        cursors::COPY => CursorStyle::DragCopy,
+        cursors::ALIAS => CursorStyle::DragLink,
+        _ => CursorStyle::Arrow,
+    }
 }
 
 /// Now on `CLOCK_MONOTONIC`, the clock producers time frames on (Chromium's
