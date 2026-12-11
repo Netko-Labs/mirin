@@ -192,6 +192,9 @@ pub(crate) struct RootView {
     pub(crate) drag_candidate: Option<(String, sumi::Point<sumi::Pixels>)>,
     /// The `onDrop` view files are being dragged over.
     pub(crate) drop_target: Option<String>,
+    /// The `pointerHover` view, as of a tree generation (`pointer.rs`): found
+    /// once per tree, not on every move.
+    pub(crate) hover_view: (u64, Option<String>),
     /// Views with `heightTransitionMs`: the height each is painted at (`height.rs`).
     pub(crate) heights: Heights,
     /// Views with `transitionMs`: where each is drawn (`motion.rs`).
@@ -257,6 +260,7 @@ impl RootView {
             key_targets: HashMap::new(),
             drag_candidate: None,
             drop_target: None,
+            hover_view: (0, None),
             heights: Heights::default(),
             motions: crate::motion::Motions::default(),
             first_frame: true,

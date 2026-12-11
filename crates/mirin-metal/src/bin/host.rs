@@ -440,6 +440,9 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
         line["alt"] = serde_json::json!(drop.alt);
         line["shift"] = serde_json::json!(drop.shift);
     }
+    if let EventKind::DragEnd { dropped } = &event.kind {
+        line["dropped"] = serde_json::json!(dropped);
+    }
     if let EventKind::Wheel { dx, dy } = &event.kind {
         line["dx"] = serde_json::json!(dx);
         line["dy"] = serde_json::json!(dy);

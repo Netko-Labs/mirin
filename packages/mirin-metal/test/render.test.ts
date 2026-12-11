@@ -900,6 +900,59 @@ describe("file drag and drop", () => {
     ]);
   });
 
+  test("a drag out ends: dragend reaches onDragEnd, and its line parses", async () => {
+    const transport = fakeTransport();
+    const ended: unknown[] = [];
+    render(
+      createElement(View, {
+        dragFiles: { paths: ["/home/me/shot.png"] },
+        onDragEnd: (event: unknown) => ended.push(event),
+      }),
+      transport,
+    );
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props.onDragEnd).toBeUndefined();
+    transport.emit({ type: "dragend", nodeId: tree.props.id, dropped: true });
+    expect(ended).toEqual([{ dropped: true }]);
+    expect(parseNativeEvent('{"type":"dragend","nodeId":"n1","dropped":false}')).toEqual({
+      type: "dragend",
+      nodeId: "n1",
+      dropped: false,
+    });
+    expect(parseNativeEvent('{"type":"dragend","nodeId":"n1"}')).toBeNull();
+  });
+
+  test("pointerHover goes out only with onPointer, and hover phases parse", async () => {
+    const transport = fakeTransport();
+    const heard: unknown[] = [];
+    render(
+      createElement(
+        View,
+        { pointerHover: true },
+        createElement(View, {
+          pointerHover: true,
+          onPointer: (event: unknown) => heard.push(event),
+        }),
+      ),
+      transport,
+    );
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props.pointerHover).toBeUndefined();
+    expect(tree.children[0].props.pointerHover).toBe(true);
+    expect(
+      parseNativeEvent('{"type":"pointer","nodeId":"n1","phase":"hover","x":3,"y":4,"alt":true}'),
+    ).toEqual({
+      type: "pointer",
+      nodeId: "n1",
+      phase: "hover",
+      x: 3,
+      y: 4,
+      modifiers: { shift: false, control: false, alt: true, super: false },
+    });
+  });
+
   test("the host's drop line parses, and nothing malformed does", () => {
     expect(
       parseNativeEvent(

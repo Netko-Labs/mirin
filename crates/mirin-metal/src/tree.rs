@@ -244,8 +244,14 @@ pub struct ViewProps {
     /// is told when the wait is over. Absent or 0: one a frame.
     pub scroll_throttle: Option<f32>,
     /// Pressing here and moving drags these files out (`drag.rs`): to any
-    /// app's window that takes files, this one's included (needs `id`).
+    /// app's window that takes files, this one's included (needs `id`). The
+    /// node hears `dragend` once the drag is over, with whether it was taken.
     pub drag_files: Option<DragFiles>,
+    /// With `onPointer`: the pointer's moves over the window while no button
+    /// is held come here too, as `hover` phases (a selection's loupe, a
+    /// picker's highlight); the first such node in the tree hears them
+    /// (`pointer.rs`, needs `id`).
+    pub pointer_hover: bool,
     /// Emit `drop` while files are dragged over this node and when they are
     /// dropped on it (needs `id`): the deepest such node under the pointer
     /// gets them.

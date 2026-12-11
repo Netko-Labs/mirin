@@ -2505,12 +2505,13 @@ impl PlatformWindow for WaylandWindow {
         paths: &[std::path::PathBuf],
         icon: Option<&std::path::Path>,
         icon_size: u32,
+        ended: Option<sumi::FileDragEnded>,
     ) -> bool {
         let state = self.borrow();
         let scale = state.scale.ceil() as i32;
         state
             .client
-            .start_file_drag(&state.surface, paths, icon, icon_size, scale)
+            .start_file_drag(&state.surface, paths, icon, (icon_size, scale), ended)
     }
 
     fn start_window_resize(&self, edge: sumi::ResizeEdge) {

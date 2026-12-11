@@ -183,7 +183,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
         : null;
     case "pointer": {
       const { phase, x, y } = record;
-      if (phase !== "down" && phase !== "move" && phase !== "up") return null;
+      if (phase !== "down" && phase !== "move" && phase !== "up" && phase !== "hover") return null;
       if (typeof x !== "number" || typeof y !== "number") return null;
       const modifiers = parseModifiers(record);
       return {
@@ -316,6 +316,10 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
         shift: shift === true,
       };
     }
+    case "dragend":
+      return typeof record.dropped === "boolean"
+        ? { type: "dragend", nodeId, dropped: record.dropped }
+        : null;
     case "key":
       return isTextInputKey(record.value) ? { type: "key", nodeId, value: record.value } : null;
     default:

@@ -281,7 +281,8 @@ export interface GridPlacement {
 
 /** A pointer phase on a view with `onPointer`, in window pixels. */
 export interface PointerInfo {
-  phase: "down" | "move" | "up";
+  /** `hover`: a move with no button held, only to a view with `pointerHover`. */
+  phase: "down" | "move" | "up" | "hover";
   x: number;
   y: number;
   /** The view's painted bounds when the event fired. */
@@ -672,6 +673,14 @@ export interface ViewProps extends AccessibilityProps {
    * under the pointer captures it.
    */
   onPointer?: (event: PointerInfo) => void;
+  /**
+   * With `onPointer`: the pointer's moves over the window while no button is
+   * held come too, as `hover` phases with the modifiers held (a modifier
+   * pressed or let go sends one where the pointer is). The first such view
+   * in the tree hears them. For a picker that follows the pointer (a
+   * selection's loupe), not for every row of a list.
+   */
+  pointerHover?: boolean;
   /** Right-click, in window pixels, with the modifiers held. Only the innermost `onContextMenu` view fires. */
   onContextMenu?: (event: { x: number; y: number; modifiers: Modifiers }) => void;
   /**
@@ -705,6 +714,8 @@ export interface ViewProps extends AccessibilityProps {
   dragFiles?: DragFiles;
   /** Files dragged over this view or dropped on it. */
   onDrop?: (event: DropInfo) => void;
+  /** A drag this view's `dragFiles` started is over: `dropped` when a target took it, false when cancelled or refused. */
+  onDragEnd?: (event: { dropped: boolean }) => void;
   /**
    * The view's opacity in a loop (a tag that breathes), drawn by the host a
    * few steps a second, never every frame; it stands still at `to` under
@@ -1215,6 +1226,7 @@ export type NativeEvent =
   /** An image with `onError` could not be drawn: why. */
   | { type: "imageerror"; nodeId: string; error: string }
   | ({ type: "drop"; nodeId: string } & DropInfo)
+  | { type: "dragend"; nodeId: string; dropped: boolean }
   | { type: "resize"; nodeId: string; bounds: Bounds }
   | { type: "layout"; nodeId: "root"; nodes: LayoutNode[] }
   | ({ type: "chrome"; nodeId: "root" } & WindowChrome)
