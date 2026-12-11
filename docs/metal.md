@@ -1598,6 +1598,14 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   active one (an `active` event on each change; true until the host says),
   and `useHostProtocol()` the host's `protocol` line, so a view sends a prop
   only to a host that draws it. A host that sends them says `focusGap`.
+- **The scale.** `useWindowScale()` gives the window's scale factor, device
+  pixels per point (1, 1.75, 2…), or null until the host says (an older host
+  never does). The host sends a `scale` event (`scale: number`) with the
+  window's first frame and whenever `Window::scale_factor` changes (the
+  window moved to a screen of another scale, or the screen's changed); it
+  compares at each frame, which a scale change always brings. An image is a
+  picture scaled by the GPU, so a view that must draw a line one device
+  pixel wide at any scale (a hairline baked into an SVG) sizes it from this.
 - **Light or dark.** `useWindowAppearance()` gives `"light"`, `"dark"`, or
   null until the host says (an older host never does; the app picks its
   own default). The host sends an `appearance` event (`appearance:

@@ -27,6 +27,7 @@ export { type NativeHostOptions, type SurfaceOptions, spawnNativeHost } from "./
 export { type DriverEnvOptions, driverEnv } from "./launch.ts";
 export { textHash } from "./lib/text-hash.ts";
 export { createPortal, render } from "./render.ts";
+export { useWindowScale } from "./scale.ts";
 export type {
   AccessibilityActionInfo,
   AccessibilityProps,

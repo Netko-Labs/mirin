@@ -464,6 +464,9 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
     if let EventKind::Active { active } = &event.kind {
         line["active"] = serde_json::json!(active);
     }
+    if let EventKind::Scale { scale } = &event.kind {
+        line["scale"] = serde_json::json!(scale);
+    }
     if let EventKind::Appearance { dark } = &event.kind {
         line["appearance"] = serde_json::json!(if *dark { "dark" } else { "light" });
     }
