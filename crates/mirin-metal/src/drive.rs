@@ -909,6 +909,14 @@ impl Drive {
                         });
                     }
                 }
+                HostMessage::Driver(DriverMessage::CaretBlink(on)) => {
+                    // The host's, as Reduce Motion is: a window drawn later blinks so too.
+                    if crate::caret::blink::set_caret_blink(on) {
+                        if let Some(window) = self.window {
+                            let _ = window.update(cx, |_view, _window, cx| cx.notify());
+                        }
+                    }
+                }
                 HostMessage::Driver(DriverMessage::ReduceMotion(reduce)) => {
                     // The host's, kept across hides: a window drawn later stands still too.
                     if crate::pulse::set_reduce_motion(reduce) {

@@ -108,8 +108,12 @@ pub enum DriverMessage {
     /// after the trees sent before it.
     Focus(crate::focus::FocusCommand),
     /// Turn Reduce Motion on or off for the host (`{"reduceMotion": true}`):
-    /// pulsing views stand still while it is on (`pulse.rs`).
+    /// pulsing views stand still while it is on (`pulse.rs`), and a caret
+    /// blinks twice, hard, then stays (`caret/blink.rs`).
     ReduceMotion(bool),
+    /// Turn the caret's blink on or off for the host (`{"caretBlink":
+    /// false}`): off, every caret is steady (`caret/blink.rs`).
+    CaretBlink(bool),
     /// Hide the window controls a unified title bar shows over the window,
     /// or show them again (`{"windowControls": false}`): an app whose
     /// sidebar, with the controls in its top row, hides. Kept across a
@@ -225,6 +229,10 @@ pub(crate) struct RootView {
     pub(crate) pulses: crate::pulse::Pulses,
     /// What other processes draw into this window, by node id (`embed.rs`).
     pub(crate) embeds: crate::embed::Embeds,
+    /// The caret's blink (`caret/blink.rs`), and the timer for its next
+    /// change while it holds shown or hidden.
+    pub(crate) caret_blink: crate::caret::blink::Blink,
+    pub(crate) caret_timer: Option<sumi::Task<()>>,
 }
 
 /// A view with `onKeyDown`: its focus, and whether it still has to take it.
@@ -278,6 +286,8 @@ impl RootView {
             boundaries: crate::retain::Boundaries::default(),
             group: None,
             pulses: crate::pulse::Pulses::default(),
+            caret_blink: crate::caret::blink::Blink::default(),
+            caret_timer: None,
         };
         view.boundaries.sync(None, &view.tree, false, cx);
         view.focus.sync(&view.tree, cx);
@@ -513,6 +523,29 @@ impl RootView {
     }
 }
 
+impl RootView {
+    /// The frame is built: the caret's next change, on the display's next
+    /// frame while it fades, a timer away while it holds, or never at rest.
+    fn schedule_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::caret::blink::Next;
+        match self.caret_blink.end() {
+            Next::Frame => {
+                self.caret_timer = None;
+                window.request_animation_frame();
+            }
+            Next::At(delay) => {
+                // A new timer drops (cancels) the one before it.
+                self.caret_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    // The window may be gone by then: nothing to render.
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }));
+            }
+            Next::Rest => self.caret_timer = None,
+        }
+    }
+}
+
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The tree is immutable per frame; hold a reference so input state can
@@ -531,9 +564,11 @@ impl Render for RootView {
         let tree = Rc::clone(self.tree.tree());
         self.text_group = None;
         self.pulses.begin(cx.background_executor().now());
+        self.caret_blink.begin();
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);
+        self.schedule_caret(window, cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);

@@ -1162,6 +1162,7 @@ export type NativeEvent =
    * one that takes `fontFamily: "display"`, `dots` from one that draws
    * `<Dots>`, and `pulse` from one that takes a view's `pulse` and
    * `setReduceMotion`: an older host refuses a tree with any of them.
+   * Under Reduce Motion a caret also blinks twice, hard, then stays.
    */
   | {
       type: "protocol";
@@ -1183,6 +1184,11 @@ export type NativeEvent =
       displayFont?: boolean;
       dots?: boolean;
       pulse?: boolean;
+      /**
+       * It blinks a field's caret (a fade on a 1,250 ms cycle, steady while
+       * typing, still after about 10 s) and takes `setCaretBlink`.
+       */
+      caretBlink?: boolean;
       /** It eases a view's offsets and opacity (`transitionMs`; an older one refuses a tree with it). */
       motion?: boolean;
       glass?: boolean;
@@ -1445,6 +1451,12 @@ export interface NativeHostTransport extends NativeTransport {
    * whose `protocol` event does not say `pulse` refuses the line (on stderr).
    */
   setReduceMotion(reduce: boolean): void;
+  /**
+   * Turn the caret's blink on or off for the host (on unless said): off,
+   * every field's caret is steady. Kept across `hide()` and `open()`. A host
+   * whose `protocol` event does not say `caretBlink` refuses the line (on stderr).
+   */
+  setCaretBlink(on: boolean): void;
 }
 
 /** What a window is: what `open()` takes for a host spawned deferred. */

@@ -178,6 +178,37 @@ patches change it in place, in order (section "Patches").
   still too, so its frames settle. A host that does this says
   `"pulse":true` in its `protocol` line (names `MIRIN_METAL_PULSE`); one
   from before refuses a tree with `pulse` and the line.
+- The caret blinks (`src/caret/blink.rs`): its opacity follows a 1,250 ms
+  cycle, shown until 40%, eased out (`cubic-bezier(.6, 0, .4, 1)`) to
+  nothing by 60%, hidden until 80% and eased back in by its end (Phase). It
+  only fades: its width, height and colour never change, and its place is
+  never animated (it moves with each letter in the frame the letter
+  appears; a click, the arrows, Home and End jump). It stays solid while
+  keys come in and while the caret or the text changes (typing, deleting,
+  a click, a paste, undo, the driver's value), and blinks again 500 ms
+  after the last, from the shown start; a field taking the keyboard or the
+  window becoming active restarts it so. After about 10 s with nothing new
+  it stops, shown, at the end of the cycle it is in (10.5 s), and asks for
+  nothing more: no frame, no timer, until the next key or change (battery,
+  and WCAG 2.2.2). The fades are drawn on the display's frames
+  (`request_animation_frame`, 40% of each cycle); the shown and hidden
+  stretches are one frame each, a timer away. A frame renders the root
+  view and reuses every retained subtree (`retain.rs`); sumi presents the
+  whole surface, so the caret's rect is not a damage region of its own
+  yet. No caret is drawn while the window is not the active one, while the
+  field has no keyboard, or over a selection; it comes back at its place,
+  from the cycle's start. While an input method composes the caret is
+  steady until the text is committed. Under Reduce Motion (the
+  `reduceMotion` line above) it blinks twice as a hard on and off at the
+  same rhythm (off at each fade's middle), with no display frames, then
+  stays. The host's blink is on unless the driver says otherwise: a
+  `{"caretBlink":false}` stdin line (`true` to turn it on again;
+  `setCaretBlink()` on the transport), or `MIRIN_METAL_CARET_BLINK=0` as
+  the host starts (`caretBlink: false` in `spawnNativeHost`'s options); it
+  is the host's, kept across a resident host's hide and open. Off, and
+  under a check, every caret is steady. A host that does this says
+  `"caretBlink":true` in its `protocol` line (names
+  `MIRIN_METAL_CARET_BLINK`); one from before refuses the line.
 - Presses go to the innermost view that handles them, and stop there: a left
   click fires `press` on the deepest `onPress` view under the pointer only,
   a right click fires `contextmenu` on the deepest `onContextMenu` view only,
@@ -370,8 +401,9 @@ patches change it in place, in order (section "Patches").
   `selectionColor` (a translucent blue without it) while the field is
   focused, and its words in `selectionTextColor` over the runs when it is
   given (a theme's white on a deep selection; the host says `selectedText`
-  in its `protocol` line, and one from before refuses a tree with it); the
-  caret glyph stays at the selection's moving end. The driver
+  in its `protocol` line, and one from before refuses a tree with it); no
+  caret is drawn over a selection (its wash says where you are), and the
+  selection's moving end is still where the keys act. The driver
   reads it through `onSelection`, `{"type":"selection","nodeId","start",
   "end","textHash"}` on every change (UTF-16 offsets into the text,
   JavaScript's string indices, `start <= end`; a composition is not part of

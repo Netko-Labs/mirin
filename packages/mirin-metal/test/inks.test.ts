@@ -136,7 +136,7 @@ describe("pulse", () => {
 
   test("the host's word is parsed", () => {
     const line =
-      '{"type":"protocol","nodeId":"root","patches":1,"fontWeights":true,"displayFont":true,"dots":true,"pulse":true,"tabularFigures":true}';
+      '{"type":"protocol","nodeId":"root","patches":1,"fontWeights":true,"displayFont":true,"dots":true,"pulse":true,"caretBlink":true,"tabularFigures":true}';
     expect(parseNativeEvent(line)).toEqual({
       type: "protocol",
       nodeId: "root",
@@ -145,6 +145,7 @@ describe("pulse", () => {
       displayFont: true,
       dots: true,
       pulse: true,
+      caretBlink: true,
       tabularFigures: true,
     });
   });
