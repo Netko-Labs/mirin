@@ -2,15 +2,17 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use futures::StreamExt as _;
 use sumi::{
-    canvas, prelude::*, px, AnyElement, App, Bounds, Context, Corners, CursorStyle, Div,
-    DmaBufImage, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, Window,
+    canvas, point, prelude::*, px, size, AnyElement, App, Bounds, Context, Corners, CursorStyle,
+    Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
+use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
 use super::link::Link;
 use super::protocol::{
@@ -46,6 +48,11 @@ struct Embed {
     said: RefCell<Option<String>>,
     /// The modifier keys the producer was told are down.
     held: Cell<u32>,
+    /// The composition the producer was told to show, while an input
+    /// method composes in it (`compose.rs`).
+    composition: RefCell<Composition>,
+    /// The caret last told to the input method, in window coordinates.
+    caret_told: Cell<Option<Bounds<Pixels>>>,
 }
 
 impl Embeds {
@@ -83,6 +90,8 @@ impl Embeds {
             refused: Cell::new(false),
             said: RefCell::new(None),
             held: Cell::new(0),
+            composition: RefCell::new(Composition::default()),
+            caret_told: Cell::new(None),
         });
         self.embeds.insert(props.id.clone(), Rc::clone(&embed));
         embed
@@ -173,10 +182,30 @@ impl Embed {
         }
     }
 
+    /// Sends what an input method's edit makes of the composition.
+    fn input_method(&self, edit: impl FnOnce(&mut Composition) -> Vec<ToProducer>) {
+        let messages = edit(&mut self.composition.borrow_mut());
+        for message in &messages {
+            self.link.send(message);
+        }
+    }
+
     /// Sends a key the embed got while it has the keyboard.
     fn key(&self, action: KeyAction, keystroke: &Keystroke, code: Option<u32>) {
         // A modifier held before the embed had the keyboard goes down first.
         self.modifiers(modifier_bits(&keystroke.modifiers));
+        // The key that ends a composition (a compose sequence's last) types
+        // its text in the composition's place.
+        if action != KeyAction::Up && self.composition.borrow().is_composing() {
+            if let Some(text) = keystroke
+                .key_char
+                .as_deref()
+                .filter(|text| !text.is_empty())
+            {
+                self.input_method(|composition| composition.commit(text));
+                return;
+            }
+        }
         // Text an input method commits types each of its characters.
         if let Some(characters) = typed_characters(keystroke.key_char.as_deref()) {
             if action != KeyAction::Up {
@@ -328,7 +357,10 @@ pub(super) fn render(
     let element = sized.child(
         canvas(
             |_, _, _| (),
-            move |bounds, (), window, cx| painter.paint(bounds, radius, window, cx),
+            move |bounds, (), window, cx| {
+                painter.paint(bounds, radius, window, cx);
+                take_input_method(&painter, bounds, window, cx);
+            },
         )
         .size_full(),
     );
@@ -437,6 +469,125 @@ pub(super) fn render(
             }
         })
         .into_any_element()
+}
+
+/// While the embed has the keyboard and its producer takes text, the
+/// window's input method (dead keys, compose, an IME) composes and types
+/// through the embed; its candidates sit under the producer's caret.
+fn take_input_method(embed: &Rc<Embed>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let Some(caret) = embed
+        .link
+        .text_input()
+        .filter(|_| embed.focus.is_focused(window))
+    else {
+        // The producer ended any composition itself.
+        embed.composition.borrow_mut().forget();
+        embed.caret_told.set(None);
+        return;
+    };
+    let at = Bounds::new(
+        point(bounds.origin.x + px(caret.x), bounds.origin.y + px(caret.y)),
+        size(px(caret.width.max(1.0)), px(caret.height.max(1.0))),
+    );
+    window.handle_input(
+        &embed.focus,
+        EmbedInput {
+            embed: Rc::clone(embed),
+            caret: at,
+        },
+        cx,
+    );
+    if embed.caret_told.replace(Some(at)) != Some(at) {
+        window.invalidate_character_coordinates();
+    }
+}
+
+/// The embed's side of the window's input method for one frame.
+struct EmbedInput {
+    embed: Rc<Embed>,
+    /// The producer's caret, in window coordinates.
+    caret: Bounds<Pixels>,
+}
+
+/// The producer keeps its own text: the input method sees only the
+/// composition, with the caret after it.
+impl InputHandler for EmbedInput {
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<UTF16Selection> {
+        let end = self.embed.composition.borrow().len_utf16();
+        Some(UTF16Selection {
+            range: end..end,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(&mut self, _window: &mut Window, _cx: &mut App) -> Option<Range<usize>> {
+        let composition = self.embed.composition.borrow();
+        composition
+            .is_composing()
+            .then(|| 0..composition.len_utf16())
+    }
+
+    fn text_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        _adjusted_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<String> {
+        None
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _replacement_range: Option<Range<usize>>,
+        text: &str,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+        self.embed
+            .input_method(|composition| composition.commit(text));
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range: Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+        self.embed.input_method(|composition| {
+            composition.compose(new_text, new_selected_range.map(|range| range.end))
+        });
+    }
+
+    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut App) {
+        // What was composed stays, typed.
+        self.embed.input_method(Composition::unmark);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<Bounds<Pixels>> {
+        Some(self.caret)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _point: Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<usize> {
+        None
+    }
 }
 
 /// The pointer's shape for a `cursor` message's value (`protocol::cursors`).
