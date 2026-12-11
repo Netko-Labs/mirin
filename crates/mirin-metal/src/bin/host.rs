@@ -201,6 +201,37 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             parsed.window_controls,
         )));
     }
+    // The app places its window's controls (a sidebar on the right, or
+    // floating in), or puts them back where the platform does (`null`).
+    if line.trim_start().starts_with("{\"windowControlsOrigin\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Origin {
+            x: f32,
+            y: f32,
+        }
+        // An object only (serde would take `[x, y]` for the struct too).
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct OriginLine {
+            window_controls_origin: Option<serde_json::Map<String, serde_json::Value>>,
+        }
+        let parsed: OriginLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let origin = match parsed.window_controls_origin {
+            None => None,
+            Some(map) => {
+                let at: Origin = serde_json::from_value(serde_json::Value::Object(map))
+                    .map_err(|e| e.to_string())?;
+                Some((at.x, at.y))
+            }
+        };
+        if origin.is_some_and(|(x, y)| !x.is_finite() || !y.is_finite()) {
+            return Err("\"windowControlsOrigin\" must be finite".into());
+        }
+        return Ok(HostLine::Window(DriverMessage::WindowControlsOrigin(
+            origin,
+        )));
+    }
     if line.trim_start().starts_with("{\"title\"") {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -475,6 +506,9 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
             }),
             None => serde_json::Value::Null,
         };
+        if chrome.movable {
+            line["movable"] = serde_json::json!(true);
+        }
     }
     if let EventKind::Active { active } = &event.kind {
         line["active"] = serde_json::json!(active);
@@ -845,6 +879,10 @@ fn main() {
         // This host takes the `windowControls` line: a unified window's
         // controls hidden or shown again (`Window::set_window_controls_visible`).
         "windowControls": true,
+        // This host takes the `windowControlsOrigin` line: the controls
+        // placed by the app (`Window::set_window_controls_origin`); the
+        // `chrome` event says `movable` where the platform does it.
+        "windowControlsOrigin": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
@@ -1315,6 +1353,28 @@ mod window_size_tests {
         ));
         assert!(parse_host_line(r#"{"caretBlink":"off"}"#).is_err());
         assert!(parse_host_line(r#"{"caretBlink":true,"periodMs":900}"#).is_err());
+    }
+
+    #[test]
+    fn the_driver_places_the_window_controls() {
+        assert!(matches!(
+            parse_host_line(r#"{"windowControlsOrigin":{"x":556,"y":8.5}}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControlsOrigin(Some(
+                (556.0, 8.5)
+            ))))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"windowControlsOrigin":null}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControlsOrigin(None)))
+        ));
+        assert!(parse_host_line(r#"{"windowControlsOrigin":{"x":1}}"#).is_err());
+        assert!(parse_host_line(r#"{"windowControlsOrigin":{"x":1,"y":2,"z":3}}"#).is_err());
+        assert!(parse_host_line(r#"{"windowControlsOrigin":[1,2]}"#).is_err());
+        // The controls line is still its own.
+        assert!(matches!(
+            parse_host_line(r#"{"windowControls":false}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControls(false)))
+        ));
     }
 
     #[test]

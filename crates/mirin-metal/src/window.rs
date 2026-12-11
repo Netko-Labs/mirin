@@ -119,6 +119,13 @@ pub enum DriverMessage {
     /// sidebar, with the controls in its top row, hides. Kept across a
     /// resident host's hides; a window that is not unified ignores it.
     WindowControls(bool),
+    /// Put the window controls' area at (x, y), window pixels from its
+    /// top-left, or back where the platform puts it (`None`):
+    /// `{"windowControlsOrigin": {"x": 12, "y": 8}}` or `null`. An app whose
+    /// sidebar holds the controls in its first row, on the right or floating
+    /// in. Kept across a resident host's hides; nothing where the platform
+    /// can't (`Chrome::movable`).
+    WindowControlsOrigin(Option<(f32, f32)>),
 }
 
 /// Renderer-owned editing state of one `input` node.

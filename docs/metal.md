@@ -1530,7 +1530,8 @@ Metal does this on Dashi's compositor through a Dashi-private protocol,
 `controls(x, y, width, height)`). The XML lives in Dashi
 (`protocols/dashi-chrome-v1.xml`, with its `PROTOCOL.md`) and is copied into
 sumi-linux (`forks/sumi/crates/sumi-linux/protocols/`) and dashi-comp; version 2
-adds glass ("Glass (Dashi)" below), version 4 hides the controls (below).
+adds glass ("Glass (Dashi)" below), version 4 hides the controls and version 6
+places them (below).
 
 - **Ask for it.** `spawnNativeHost(binary, { titleBar: "unified" })`, or
   `MIRIN_METAL_TITLEBAR=unified`. The value is `standard` (default) or
@@ -1581,6 +1582,25 @@ adds glass ("Glass (Dashi)" below), version 4 hides the controls (below).
   yet checked on a Mac). `controls` keeps reporting their area while they are
   hidden, so an app can lay out for their return. A resident host keeps the
   word across `hide()` and `open()`.
+- **Placing the controls.** An app whose sidebar holds the controls in its
+  first row, on the right or floating in from an inset, moves them with it:
+  `useWindowControlsOrigin({ x, y })` puts the top-left of their area at that
+  point of the window (`null`: back where the platform puts them); while
+  several mounted components place them, the last with a word wins. The
+  driver sends the host `{"windowControlsOrigin": {"x": 556, "y": 0}}` (or
+  `null`), only to a host whose `protocol` line says
+  `"windowControlsOrigin": true`. The host calls sumi's
+  `Window::set_window_controls_origin`: on Dashi it sends
+  `dashi_chrome_v1.set_controls_origin` when the chrome object is version 6
+  or later (the manager is bound up to 6); the compositor draws the lights
+  and takes their presses there at once (not on the next commit) and reports
+  `controls` at the new place. Then the `chrome` event carries
+  `"movable": true` and `useWindowChrome().movable` is true, so an app lays
+  out for lights it places and keeps its old layout where it can't (an older
+  Dashi, macOS, other platforms: nothing moves). macOS is a no-op for now:
+  the host reports no controls' area there for an app to place them by
+  (sumi's `set_traffic_light_position` would move the native buttons once it
+  does). A resident host keeps the place across `hide()` and `open()`.
 
 ### Glass (Dashi)
 

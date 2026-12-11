@@ -142,6 +142,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.embed === true ? { embed: true } : {}),
             ...(record.embedKeys === true ? { embedKeys: true } : {}),
             ...(record.windowControls === true ? { windowControls: true } : {}),
+            ...(record.windowControlsOrigin === true ? { windowControlsOrigin: true } : {}),
           }
         : null;
     case "settled":
@@ -341,7 +342,9 @@ function parseChromeEvent(record: Record<string, unknown>): NativeEvent | null {
   if (titleBar !== "standard" && titleBar !== "unified") return null;
   if (record.controls === null) return { type: "chrome", nodeId: "root", titleBar, controls: null };
   const controls = parseBounds(record.controls);
-  return controls ? { type: "chrome", nodeId: "root", titleBar, controls } : null;
+  if (!controls) return null;
+  const movable = record.movable === true ? { movable: true } : {};
+  return { type: "chrome", nodeId: "root", titleBar, controls, ...movable };
 }
 
 function parseBounds(value: unknown): Bounds | undefined {

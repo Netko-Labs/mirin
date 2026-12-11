@@ -1379,6 +1379,17 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// macOS's traffic lights), or shows them again. Nothing where the
     /// platform can't, and nothing to a window with a standard title bar.
     fn set_chrome_controls_visible(&self, _visible: bool) {}
+    // mirin: Dashi's unified title bar.
+    /// Whether the app can place the compositor-drawn window controls
+    /// (`set_chrome_controls_origin`): false where it can't.
+    fn chrome_controls_movable(&self) -> bool {
+        false
+    }
+    // mirin: Dashi's unified title bar.
+    /// Puts the compositor-drawn window controls' area at `origin` (window
+    /// coordinates), or back where the platform puts it (`None`); then
+    /// `chrome_controls` reports the new area. Nothing where it can't.
+    fn set_chrome_controls_origin(&self, _origin: Option<Point<Pixels>>) {}
     /// Whether the platform draws glass for this window now: the panes of a
     /// drawn scene (`Scene::glass`) reach a compositor that fills them. When
     /// it changes, the platform asks for the window to be drawn again.

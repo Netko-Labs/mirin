@@ -14,8 +14,8 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 
 use sumi::{
-    prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowOptions,
+    point, prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions,
 };
 
 use crate::access::Accessibility;
@@ -402,7 +402,8 @@ fn open_window(
                     width: f32::from(bounds.size.width),
                     height: f32::from(bounds.size.height),
                 });
-                chrome_events.chrome(Chrome::effective(requested, controls));
+                let movable = window.window_controls_movable();
+                chrome_events.chrome(Chrome::effective(requested, controls, movable));
             })
             .detach();
     });
@@ -666,6 +667,9 @@ struct Drive {
     /// The driver's word on the window's controls (`windowControls`): shown
     /// unless it hid them, kept for the window the next open makes.
     controls_visible: bool,
+    /// Where the driver placed the window's controls (`windowControlsOrigin`;
+    /// `None`: the platform's place), kept for the window the next open makes.
+    controls_origin: Option<(f32, f32)>,
     /// A patch failed and the driver was asked for the whole tree: patches
     /// are dropped until it comes (they would apply to a tree it doesn't
     /// have).
@@ -805,6 +809,7 @@ impl Drive {
             held_scrolls: Vec::new(),
             held_focus: None,
             controls_visible: true,
+            controls_origin: None,
             desynced: false,
             pending: VecDeque::new(),
             access,
@@ -906,6 +911,17 @@ impl Drive {
                     if let Some(window) = self.window {
                         let _ = window.update(cx, |_view, window, _cx| {
                             window.set_window_controls_visible(visible);
+                        });
+                    }
+                }
+                HostMessage::Driver(DriverMessage::WindowControlsOrigin(origin)) => {
+                    // The host's, kept across hides: the next window opens so.
+                    self.controls_origin = origin;
+                    if let Some(window) = self.window {
+                        let _ = window.update(cx, |_view, window, _cx| {
+                            window.set_window_controls_origin(
+                                origin.map(|(x, y)| point(px(x), px(y))),
+                            );
                         });
                     }
                 }
@@ -1217,6 +1233,12 @@ impl Drive {
                 if !self.controls_visible {
                     let _ = window.update(cx, |_view, window, _cx| {
                         window.set_window_controls_visible(false);
+                    });
+                }
+                // And controls it placed stay placed.
+                if let Some((x, y)) = self.controls_origin {
+                    let _ = window.update(cx, |_view, window, _cx| {
+                        window.set_window_controls_origin(Some(point(px(x), px(y))));
                     });
                 }
                 if !scrolls.is_empty() || focus.is_some() {

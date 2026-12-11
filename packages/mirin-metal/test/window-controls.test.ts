@@ -11,7 +11,11 @@ import { Text } from "../src/components.ts";
 import { parseNativeEvent } from "../src/host.ts";
 import { render } from "../src/render.ts";
 import type { NativeEvent, NativeTransport } from "../src/types.ts";
-import { useHideWindowControls, WindowControls } from "../src/window-controls.ts";
+import {
+  useHideWindowControls,
+  useWindowControlsOrigin,
+  WindowControls,
+} from "../src/window-controls.ts";
 
 interface FakeTransport extends NativeTransport {
   sent: string[];
@@ -109,6 +113,102 @@ describe("hiding the window's controls", () => {
       '{"windowControls":false}',
       '{"windowControls":true}',
     ]);
+    root.unmount();
+  });
+});
+
+const originLines = (transport: FakeTransport): string[] =>
+  transport.sent.filter((line) => line.startsWith('{"windowControlsOrigin"'));
+
+describe("placing the window's controls", () => {
+  test("the protocol line and the chrome event say whether they can be placed", () => {
+    expect(
+      parseNativeEvent(
+        '{"type":"protocol","nodeId":"root","patches":1,"windowControlsOrigin":true}',
+      ),
+    ).toEqual({ type: "protocol", nodeId: "root", patches: 1, windowControlsOrigin: true });
+    const controls = '"controls":{"x":556,"y":8,"width":76,"height":38}';
+    expect(
+      parseNativeEvent(
+        `{"type":"chrome","nodeId":"root","titleBar":"unified",${controls},"movable":true}`,
+      ),
+    ).toEqual({
+      type: "chrome",
+      nodeId: "root",
+      titleBar: "unified",
+      controls: { x: 556, y: 8, width: 76, height: 38 },
+      movable: true,
+    });
+    expect(
+      parseNativeEvent(
+        `{"type":"chrome","nodeId":"root","titleBar":"unified",${controls},"movable":1}`,
+      ),
+    ).toEqual({
+      type: "chrome",
+      nodeId: "root",
+      titleBar: "unified",
+      controls: { x: 556, y: 8, width: 76, height: 38 },
+    });
+  });
+
+  test("only a host that takes the line hears where they go, once per change, the last placer winning", () => {
+    const sent: string[] = [];
+    const controls = new WindowControls((line) => sent.push(line));
+    const first = controls.place();
+    first.move({ x: 10.4, y: 8 });
+    expect(sent).toEqual([]);
+    controls.hear({ type: "protocol", nodeId: "root", patches: 1, windowControls: true });
+    expect(sent).toEqual([]);
+    controls.hear({ type: "protocol", nodeId: "root", patches: 1, windowControlsOrigin: true });
+    expect(sent).toEqual(['{"windowControlsOrigin":{"x":10,"y":8}}']);
+    first.move({ x: 10, y: 8 });
+    expect(sent.length).toBe(1);
+    // A second placer with no word yet leaves them; with one, it wins until it lets go.
+    const second = controls.place();
+    expect(sent.length).toBe(1);
+    second.move({ x: 556, y: 8 });
+    expect(sent.at(-1)).toBe('{"windowControlsOrigin":{"x":556,"y":8}}');
+    second.release();
+    second.release();
+    expect(sent.at(-1)).toBe('{"windowControlsOrigin":{"x":10,"y":8}}');
+    first.move(null);
+    expect(sent.at(-1)).toBe('{"windowControlsOrigin":null}');
+    expect(sent.length).toBe(4);
+    // A host that says its word again starts at the platform's place and hears the app anew.
+    first.move({ x: 20, y: 4 });
+    controls.hear({ type: "protocol", nodeId: "root", patches: 1, windowControlsOrigin: true });
+    expect(sent.slice(5)).toEqual(['{"windowControlsOrigin":{"x":20,"y":4}}']);
+  });
+
+  test("useWindowControlsOrigin places them while mounted and puts them back after", async () => {
+    const transport = fakeTransport();
+    let setOrigin: (origin: { x: number; y: number } | null) => void = () => {};
+    let setMounted: (mounted: boolean) => void = () => {};
+    const Sidebar = (): ReactNode => {
+      const [origin, set] = useState<{ x: number; y: number } | null>({ x: 556, y: 8 });
+      setOrigin = set;
+      useWindowControlsOrigin(origin);
+      return createElement(Text, null, "sidebar");
+    };
+    const App = (): ReactNode => {
+      const [mounted, set] = useState(true);
+      setMounted = set;
+      return mounted ? createElement(Sidebar) : null;
+    };
+    const root = render(createElement(App), transport);
+    await nextCommit();
+    expect(originLines(transport)).toEqual([]);
+    transport.emit({ type: "protocol", nodeId: "root", patches: 1, windowControlsOrigin: true });
+    await nextCommit();
+    expect(originLines(transport)).toEqual(['{"windowControlsOrigin":{"x":556,"y":8}}']);
+    setOrigin({ x: 16, y: 10 });
+    await nextCommit();
+    setOrigin({ x: 16, y: 10 });
+    await nextCommit();
+    expect(originLines(transport).slice(1)).toEqual(['{"windowControlsOrigin":{"x":16,"y":10}}']);
+    setMounted(false);
+    await nextCommit();
+    expect(originLines(transport).slice(2)).toEqual(['{"windowControlsOrigin":null}']);
     root.unmount();
   });
 });
