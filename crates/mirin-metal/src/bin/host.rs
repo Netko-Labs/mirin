@@ -210,13 +210,21 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             x: f32,
             y: f32,
         }
+        // An object only (serde would take `[x, y]` for the struct too).
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct OriginLine {
-            window_controls_origin: Option<Origin>,
+            window_controls_origin: Option<serde_json::Map<String, serde_json::Value>>,
         }
         let parsed: OriginLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
-        let origin = parsed.window_controls_origin.map(|at| (at.x, at.y));
+        let origin = match parsed.window_controls_origin {
+            None => None,
+            Some(map) => {
+                let at: Origin = serde_json::from_value(serde_json::Value::Object(map))
+                    .map_err(|e| e.to_string())?;
+                Some((at.x, at.y))
+            }
+        };
         if origin.is_some_and(|(x, y)| !x.is_finite() || !y.is_finite()) {
             return Err("\"windowControlsOrigin\" must be finite".into());
         }
