@@ -65,6 +65,14 @@ pub(crate) struct Embeds {}
 #[cfg(not(target_os = "linux"))]
 impl Embeds {
     pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
+
+    pub(crate) fn has_keyboard(
+        &self,
+        _window: &sumi::Window,
+        _in_tree: impl Fn(&str) -> bool,
+    ) -> bool {
+        false
+    }
 }
 
 /// The box an embed takes, without its content.
