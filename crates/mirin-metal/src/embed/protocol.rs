@@ -15,7 +15,7 @@ pub(crate) const VERSION: u32 = 1;
 pub(crate) const MAX_MESSAGE: usize = 64;
 
 /// What a producer sends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FromProducer {
     /// `1`: the producer's protocol version, first.
     Hello { version: u32 },
@@ -28,6 +28,21 @@ pub(crate) enum FromProducer {
     /// `4`: the pointer's shape over the embed, one of `cursors` (an
     /// unknown one is the arrow).
     Cursor { cursor: u32 },
+    /// `5`: whether what has the keyboard in the embed takes text (a text
+    /// field), and where its caret is: logical pixels from the embed's top
+    /// left. While it does, the host gives the embed the window's input
+    /// method: compositions come as `compose`, finished text as `commit`.
+    TextInput(TextInput),
+}
+
+/// A `textInput` message's fields.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TextInput {
+    pub enabled: bool,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 /// The pointer shapes a `cursor` message names, as CSS's `cursor` values.
@@ -115,6 +130,15 @@ pub(crate) enum ToProducer {
         fourcc: u32,
         modifiers: ModifierList,
     },
+    /// `24`: an input method's composition (a dead key, a compose sequence,
+    /// an IME's pre-edit) at the caret, shown and not yet typed; `cursor` is
+    /// where in it the caret is, in UTF-16 code units. Empty `text` ends the
+    /// composition without typing it. `TEXT_BYTES` of UTF-8 padded with
+    /// zeros, cut at a character.
+    Compose { cursor: u32, text: TextValue },
+    /// `25`: text an input method typed, in place of the composition if one
+    /// is shown. Longer text comes as several, in order (`text_chunks`).
+    Commit { text: TextValue },
 }
 
 /// Up to `MODIFIERS_PER_MESSAGE` modifiers.
@@ -153,20 +177,46 @@ pub(crate) enum KeyAction {
 /// The bytes a `key` message gives its value.
 pub(crate) const KEY_BYTES: usize = 24;
 
-/// A W3C key value cut to whole characters within `KEY_BYTES`.
+/// UTF-8 cut to whole characters within `N` bytes, padded with zeros.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct KeyValue([u8; KEY_BYTES]);
+pub(crate) struct Padded<const N: usize>([u8; N]);
 
-impl KeyValue {
+impl<const N: usize> Padded<N> {
     pub(crate) fn new(value: &str) -> Self {
-        let mut end = value.len().min(KEY_BYTES);
-        while !value.is_char_boundary(end) {
-            end -= 1;
-        }
-        let mut bytes = [0; KEY_BYTES];
+        let end = cut(value, N);
+        let mut bytes = [0; N];
         bytes[..end].copy_from_slice(&value.as_bytes()[..end]);
         Self(bytes)
     }
+}
+
+/// The longest prefix of `value` of whole characters within `max` bytes.
+fn cut(value: &str, max: usize) -> usize {
+    let mut end = value.len().min(max);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
+/// A W3C key value cut to whole characters within `KEY_BYTES`.
+pub(crate) type KeyValue = Padded<KEY_BYTES>;
+
+/// The bytes a `compose` or `commit` message gives its text.
+pub(crate) const TEXT_BYTES: usize = 48;
+
+/// A composition's or a commit's text, within `TEXT_BYTES`.
+pub(crate) type TextValue = Padded<TEXT_BYTES>;
+
+/// `text` as `commit` messages' texts, in order, each whole characters.
+pub(crate) fn text_chunks(mut text: &str) -> Vec<TextValue> {
+    let mut chunks = Vec::new();
+    while !text.is_empty() {
+        let end = cut(text, TEXT_BYTES).max(text.chars().next().map_or(0, char::len_utf8));
+        chunks.push(TextValue::new(&text[..end]));
+        text = &text[end..];
+    }
+    chunks
 }
 
 /// A pointer event.
@@ -243,6 +293,13 @@ pub(crate) fn parse(packet: &[u8]) -> Option<FromProducer> {
         4 => FromProducer::Cursor {
             cursor: reader.u32()?,
         },
+        5 => FromProducer::TextInput(TextInput {
+            enabled: reader.u32()? != 0,
+            x: f32::from_bits(reader.u32()?),
+            y: f32::from_bits(reader.u32()?),
+            width: f32::from_bits(reader.u32()?),
+            height: f32::from_bits(reader.u32()?),
+        }),
         _ => return None,
     };
     reader.done().then_some(message)
@@ -322,6 +379,15 @@ pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
             for modifier in &modifiers.modifiers[..modifiers.count] {
                 out.extend_from_slice(&modifier.to_le_bytes());
             }
+        }
+        ToProducer::Compose { cursor, text } => {
+            u32(&mut out, 24);
+            u32(&mut out, cursor);
+            out.extend_from_slice(&text.0);
+        }
+        ToProducer::Commit { text } => {
+            u32(&mut out, 25);
+            out.extend_from_slice(&text.0);
         }
     }
     out
@@ -482,5 +548,61 @@ mod tests {
         let cut = KeyValue::new(&value);
         assert_eq!(&cut.0[..23], "a".repeat(23).as_bytes());
         assert_eq!(cut.0[23], 0);
+    }
+
+    #[test]
+    fn parses_text_input() {
+        let mut packet = 5u32.to_le_bytes().to_vec();
+        for value in [
+            1u32,
+            10.5f32.to_bits(),
+            20f32.to_bits(),
+            1f32.to_bits(),
+            18f32.to_bits(),
+        ] {
+            packet.extend_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(
+            parse(&packet),
+            Some(FromProducer::TextInput(TextInput {
+                enabled: true,
+                x: 10.5,
+                y: 20.0,
+                width: 1.0,
+                height: 18.0
+            }))
+        );
+        assert_eq!(parse(&packet[..20]), None);
+    }
+
+    #[test]
+    fn compose_and_commit_fit_a_message() {
+        let compose = encode(&ToProducer::Compose {
+            cursor: 1,
+            text: TextValue::new("´"),
+        });
+        assert_eq!(compose.len(), 8 + TEXT_BYTES);
+        assert!(compose.len() <= MAX_MESSAGE);
+        assert_eq!(&compose[..4], &24u32.to_le_bytes());
+        assert_eq!(&compose[4..8], &1u32.to_le_bytes());
+        assert_eq!(&compose[8..10], "´".as_bytes());
+        assert_eq!(compose[10], 0);
+        let commit = encode(&ToProducer::Commit {
+            text: TextValue::new("é"),
+        });
+        assert_eq!(commit.len(), 4 + TEXT_BYTES);
+        assert_eq!(&commit[..4], &25u32.to_le_bytes());
+    }
+
+    #[test]
+    fn long_text_commits_in_whole_characters() {
+        // 47 bytes of ASCII and a three-byte character: two messages.
+        let text = format!("{}漢字", "a".repeat(47));
+        let chunks = text_chunks(&text);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(&chunks[0].0[..47], "a".repeat(47).as_bytes());
+        assert_eq!(chunks[0].0[47], 0);
+        assert_eq!(&chunks[1].0[..6], "漢字".as_bytes());
+        assert!(text_chunks("").is_empty());
     }
 }

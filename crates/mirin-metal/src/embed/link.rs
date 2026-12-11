@@ -17,7 +17,7 @@ use rustix::net::{
 };
 use sumi::DmaBufImage;
 
-use super::protocol::{self, FrameInfo, FromProducer, ToProducer, MAX_MESSAGE, VERSION};
+use super::protocol::{self, FrameInfo, FromProducer, TextInput, ToProducer, MAX_MESSAGE, VERSION};
 
 /// How long to wait before connecting again to a producer that isn't there.
 const RETRY: Duration = Duration::from_millis(250);
@@ -45,6 +45,8 @@ struct State {
     socket: Option<Arc<OwnedFd>>,
     /// The pointer's shape over the embed (`protocol::cursors`).
     cursor: u32,
+    /// What has the keyboard in the producer takes text, and its caret.
+    text_input: Option<TextInput>,
 }
 
 /// Wakes the window when something new has arrived.
@@ -81,6 +83,11 @@ impl Link {
     /// The pointer's shape the producer asked for (`protocol::cursors`).
     pub(crate) fn cursor(&self) -> u32 {
         lock(&self.state).cursor
+    }
+
+    /// Whether the producer takes text now, with its caret (`textInput`).
+    pub(crate) fn text_input(&self) -> Option<TextInput> {
+        lock(&self.state).text_input
     }
 
     pub(crate) fn is_connected(&self) -> bool {
@@ -170,6 +177,7 @@ fn run(path: &str, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) {
         locked.socket = None;
         locked.newest = None;
         locked.cursor = 0;
+        locked.text_input = None;
         let gone: Vec<u64> = locked
             .buffers
             .drain()
@@ -286,6 +294,10 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
             true
         }
         FromProducer::Cursor { cursor } => std::mem::replace(&mut state.cursor, cursor) != cursor,
+        FromProducer::TextInput(text_input) => {
+            let now = text_input.enabled.then_some(text_input);
+            std::mem::replace(&mut state.text_input, now) != now
+        }
         FromProducer::Retire { buffer } => {
             if state.buffers.remove(&buffer).is_some() {
                 state.gone.push(atlas_id(serial, buffer));

@@ -2002,8 +2002,11 @@ fields after it in order, no padding.
 | `19` scroll | host → producer | `f32 x, f32 y, f32 dx, f32 dy` (logical pixels, positive right and down), `u32 modifiers` |
 | `20` focus | host → producer | `u32 focused` |
 | `21` presented | host → producer | `u64 sequence, u64 time_ns` (`CLOCK_MONOTONIC`), `u32 interval_ns` (the display's refresh, `0` if unknown): a frame was first painted |
+| `5` textInput | producer → host | `u32 enabled`, `f32 x, y, width, height`: whether what has the keyboard in the producer takes text (a text field; never a password), and its caret in logical pixels from the embed's top left. Sent when either changes; forgotten when the producer goes |
 | `22` key | host → producer | `u32 action` (0 down, 1 up, 2 repeat), `u32 code` (Linux evdev code, `0` if unknown), `u32 modifiers`, `u8[24] key`: the W3C `KeyboardEvent.key` value ("a", "A", "Enter", "ArrowLeft", "Unidentified") in UTF-8, cut to whole characters and padded with zeros |
 | `23` modifiers | host → producer | `u32 fourcc, u32 count` (at most 6), `u64 modifiers[count]`: buffers of `fourcc` can be shown with these DRM format modifiers, one plane each. Sent when the host connects, before `configure`, in as many messages as it takes; each adds to the list |
+| `24` compose | host → producer | `u32 cursor`, `u8[48] text`: an input method's composition (a dead key, a compose sequence, an IME's pre-edit) to show at the caret, not yet typed; `cursor` is where in it the caret is, in UTF-16 units. UTF-8 cut to whole characters and padded with zeros. Empty `text` ends the composition without typing it |
+| `25` commit | host → producer | `u8[48] text`: text the input method typed, in place of the composition if one is shown. Longer text comes as several, in order, each whole characters |
 
 A press on an embed gives it the keyboard (and sends `focus`); its keys
 then go to the producer and stop there. The key value is the character the
@@ -2017,7 +2020,18 @@ the embed loses the keyboard is let go first.
 
 Text of more than one character a keystroke types (an input method's
 commit) goes as one `key` down and up per character, `code` `0`, since a
-key value holds one. Composition (preedit) isn't sent yet.
+key value holds one.
+
+While the embed has the keyboard and its producer says `textInput`
+enabled, the embed takes the window's input method (sumi's
+`InputHandler`, as a focused `input` does; `embed/compose.rs`): dead
+keys and compose sequences (xkb's compose table) and an IME (text-input-v3)
+compose through it. Their composition goes as `compose`, for the producer
+to draw underlined in its own text, and what they type as `commit`; the
+key that finishes a compose sequence commits its text instead of going as
+a `key`. The input method's candidates sit under the producer's caret.
+With no text field focused the producer says `textInput` disabled, and
+the input method is off, so keys reach the page as keys.
 
 `passKeys` (a host whose `protocol` line says `"embedKeys": true`) names
 shortcuts the window hears instead of the producer: a keystroke with

@@ -22,6 +22,8 @@ use sumi::{div, prelude::*, px, AnyElement, Context};
 use crate::window::RootView;
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod compose;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod keys;
 #[cfg(target_os = "linux")]
 mod link;
