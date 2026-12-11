@@ -475,13 +475,18 @@ pub(super) fn render(
 /// window's input method (dead keys, compose, an IME) composes and types
 /// through the embed; its candidates sit under the producer's caret.
 fn take_input_method(embed: &Rc<Embed>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    let Some(caret) = embed
-        .link
-        .text_input()
-        .filter(|_| embed.focus.is_focused(window))
-    else {
-        // The producer ended any composition itself.
-        embed.composition.borrow_mut().forget();
+    let text_input = embed.link.text_input();
+    let Some(caret) = text_input.filter(|_| embed.focus.is_focused(window)) else {
+        if text_input.is_some() {
+            // The keyboard went elsewhere while the field still takes
+            // text: what was composed stays, typed, as when an input method
+            // lets go of it.
+            embed.input_method(Composition::unmark);
+        } else {
+            // The producer stopped taking text and ended any composition
+            // itself.
+            embed.composition.borrow_mut().forget();
+        }
         embed.caret_told.set(None);
         return;
     };
