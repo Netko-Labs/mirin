@@ -97,6 +97,14 @@ impl Embeds {
         embed
     }
 
+    /// Whether an embed still in the tree (`in_tree`) has the keyboard: its
+    /// producer hears the keys.
+    pub(crate) fn has_keyboard(&self, window: &Window, in_tree: impl Fn(&str) -> bool) -> bool {
+        self.embeds
+            .iter()
+            .any(|(id, embed)| in_tree(id) && embed.focus.is_focused(window))
+    }
+
     /// Closes the connections of embeds no longer in `tree`. By the tree,
     /// not by what a frame rendered: a retained subtree (`retain.rs`) isn't
     /// rendered again, and its embeds are still there.

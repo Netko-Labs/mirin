@@ -62,6 +62,11 @@ impl Link {
     /// link's buffers apart from other links' in the window's atlas.
     pub(crate) fn open(path: String, serial: u32, wake: Wake) -> Self {
         let state = Arc::new(Mutex::new(State::default()));
+        // Tests have no producer, and the thread's waker, dropped on its
+        // thread, would wake sumi's test scheduler from another thread.
+        if cfg!(test) {
+            return Link { path, state };
+        }
         let weak = Arc::downgrade(&state);
         let thread_path = path.clone();
         let spawned = std::thread::Builder::new()
