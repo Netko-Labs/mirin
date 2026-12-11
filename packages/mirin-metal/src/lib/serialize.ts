@@ -147,6 +147,7 @@ interface EmbedNode {
     fill?: boolean;
     cornerRadius?: number;
     opacity?: number;
+    passKeys?: string[];
   };
 }
 
@@ -322,13 +323,14 @@ function serializeDots(instance: DotsInstance, id: string | undefined): DotsNode
  * the id, for as long as the element stays mounted.
  */
 function serializeEmbed(instance: EmbedInstance): EmbedNode {
-  const { socket, style = {} } = instance.props;
+  const { socket, passKeys, style = {} } = instance.props;
   const props: EmbedNode["props"] = { id: instance.key, socket };
   if (style.width !== undefined) props.width = style.width;
   if (style.height !== undefined) props.height = style.height;
   if ((style.flex ?? 0) >= 1) props.fill = true;
   if (style.borderRadius !== undefined) props.cornerRadius = style.borderRadius;
   if (style.opacity !== undefined) props.opacity = style.opacity;
+  if (passKeys !== undefined && passKeys.length > 0) props.passKeys = [...passKeys];
   return { type: "embed", props };
 }
 

@@ -776,6 +776,10 @@ fn main() {
         // This host shows `embed` nodes: another process's buffers, on
         // Linux (`embed.rs`).
         "embed": true,
+        // An embed takes `passKeys` (shortcuts the window hears instead of
+        // the producer) and shows the producer's `cursor`; one from before
+        // refuses a tree with `passKeys`.
+        "embedKeys": true,
         // This host loops a view's opacity (`pulse`) a few steps a second and
         // takes the `reduceMotion` line (`pulse.rs`).
         "pulse": true,

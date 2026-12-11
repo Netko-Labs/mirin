@@ -46,6 +46,9 @@ pub struct EmbedProps {
     pub fill: bool,
     pub corner_radius: f32,
     pub opacity: Option<f32>,
+    /// Shortcuts the window hears instead of the producer while the embed
+    /// has the keyboard ("ctrl+l", "ctrl+shift+tab"; `keys::passes`).
+    pub pass_keys: Vec<String>,
 }
 
 /// The embeds of a window, by id, with their connections (Linux).
