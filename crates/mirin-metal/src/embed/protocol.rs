@@ -32,7 +32,7 @@ pub(crate) enum FromProducer {
 
 /// The pointer shapes a `cursor` message names, as CSS's `cursor` values.
 pub(crate) mod cursors {
-    pub(crate) const DEFAULT: u32 = 0;
+    // 0 is the default arrow, and so is any shape this host does not know.
     pub(crate) const POINTER: u32 = 1;
     pub(crate) const TEXT: u32 = 2;
     pub(crate) const CROSSHAIR: u32 = 3;
