@@ -195,11 +195,24 @@ impl RootView {
         }
     }
 
-    /// A pointer press: the ring goes, and a focused view gives the keyboard
-    /// back to the window (a field keeps it; one pressed takes it itself).
+    /// A pointer press: the ring goes, and a focused view or field gives the
+    /// keyboard back to the window, as a press outside a web page's field
+    /// blurs it: its focus border and caret go and it hears `focused: false`.
+    /// A field pressed takes it again itself (bubbling, after this); a press
+    /// in the focused field or inside a `keepsFocus` view (set in the
+    /// capture phase, before this) leaves it where it is. A key-taking view
+    /// (a terminal's grid) keeps it.
     pub(crate) fn pointer_pressed(&mut self, window: &mut Window, cx: &mut App) {
         self.focus.visible = false;
-        if self.focus.focused_view(window).is_some() {
+        let keeps = std::mem::take(&mut self.press_keeps_focus);
+        if keeps {
+            return;
+        }
+        let field = self
+            .inputs
+            .values()
+            .any(|state| state.focus.is_focused(window));
+        if field || self.focus.focused_view(window).is_some() {
             window.focus(&self.focus.root, cx);
         }
     }

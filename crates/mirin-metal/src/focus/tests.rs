@@ -4,7 +4,7 @@
 
 use std::sync::mpsc::{self, Receiver};
 
-use sumi::{px, size, Entity, TestAppContext, VisualTestContext};
+use sumi::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 
 use super::FocusCommand;
 use crate::events::{EventKind, EventSender, NativeUiEvent};
@@ -216,4 +216,86 @@ fn escape_in_a_dialog_goes_to_its_window_key_view(cx: &mut TestAppContext) {
         window_keys(&heard(&rx)),
         [("dialog-keys".to_owned(), "escape".to_owned())]
     );
+}
+
+const PRESSES: &str = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
+  {"type":"input","props":{"id":"name","value":"","height":40,"onFocusChange":true}},
+  {"type":"view","props":{"id":"elsewhere","height":40,"onPress":true}},
+  {"type":"view","props":{"id":"list","keepsFocus":true},"children":[
+    {"type":"view","props":{"id":"option","height":40,"onPress":true}}]},
+  {"type":"view","props":{"id":"panel","height":40,"onHover":true}}]}"##;
+
+fn centre(view: &Entity<RootView>, cx: &mut VisualTestContext, id: &str) -> Point<Pixels> {
+    let bounds = cx
+        .update(|_, cx| view.read(cx).layout.node(id))
+        .expect("the node was painted");
+    point(
+        px(bounds.x + bounds.width / 2.0),
+        px(bounds.y + bounds.height / 2.0),
+    )
+}
+
+fn press(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_click(at, Modifiers::default());
+    draw(cx);
+}
+
+#[sumi::test]
+fn a_press_outside_the_focused_field_lets_its_keyboard_go(cx: &mut TestAppContext) {
+    let (view, cx, rx) = open(cx, PRESSES);
+    let field = centre(&view, cx, "name");
+    press(cx, field);
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+    assert_eq!(heard(&rx), [focus_event("name", true, false)]);
+    // Pressed again, it keeps it: nothing is heard.
+    press(cx, field);
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+    assert!(heard(&rx)
+        .iter()
+        .all(|(_, kind)| !matches!(kind, EventKind::Focus { .. })));
+    // Inside a `keepsFocus` view (a combobox's list) it stays too.
+    let option = centre(&view, cx, "option");
+    press(cx, option);
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+    assert!(heard(&rx)
+        .iter()
+        .all(|(_, kind)| !matches!(kind, EventKind::Focus { .. })));
+    // Anywhere else the window takes it: the field hears it go, and its
+    // focus border and caret go with it (the field draws them while it has it).
+    let elsewhere = centre(&view, cx, "elsewhere");
+    press(cx, elsewhere);
+    assert_eq!(focused(&view, cx), None);
+    let focus: Vec<_> = heard(&rx)
+        .into_iter()
+        .filter(|(_, kind)| matches!(kind, EventKind::Focus { .. }))
+        .collect();
+    assert_eq!(focus, [focus_event("name", false, false)]);
+}
+
+#[sumi::test]
+fn typing_is_not_the_pointer_leaving(cx: &mut TestAppContext) {
+    let (view, cx, rx) = open(cx, PRESSES);
+    let field = centre(&view, cx, "name");
+    press(cx, field);
+    let panel = centre(&view, cx, "panel");
+    cx.simulate_mouse_move(panel, None, Modifiers::default());
+    draw(cx);
+    let hovers = |rx: &Receiver<NativeUiEvent>| -> Vec<bool> {
+        heard(rx)
+            .into_iter()
+            .filter_map(|(id, kind)| match kind {
+                EventKind::Hover { hovered } if id == "panel" => Some(hovered),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(hovers(&rx), [true]);
+    // Keys go to the field while the pointer rests on the panel: it stays hovered.
+    cx.simulate_keystrokes("a b c");
+    draw(cx);
+    assert!(hovers(&rx).is_empty());
+    // The pointer leaving it is.
+    cx.simulate_mouse_move(field, None, Modifiers::default());
+    draw(cx);
+    assert_eq!(hovers(&rx), [false]);
 }

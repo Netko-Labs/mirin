@@ -626,6 +626,16 @@ export interface ViewProps extends AccessibilityProps {
    */
   focusRingShown?: boolean;
   /**
+   * A press inside this view leaves the keyboard where it is: the field or
+   * the focusable view that has it keeps it, as a web page's
+   * `onMouseDown={(e) => e.preventDefault()}` does (a combobox's list, whose
+   * field keeps typing while an option is pressed). A press anywhere else
+   * gives it back to the window, and a field there loses its focus border
+   * and caret. Needs a host whose `protocol` event says `keepsFocus` (an
+   * older one refuses the tree).
+   */
+  keepsFocus?: boolean;
+  /**
    * The keys no focused control takes: while no field or `onKeyDown` view
    * has the keyboard (the window has it, or a `focusable` view that doesn't
    * use the key: not Tab, Space, Enter, or an arrow in a group). Never takes
@@ -1159,6 +1169,8 @@ export type NativeEvent =
       glass?: boolean;
       /** It takes a view's `materialTint` (an older one refuses a tree with it). */
       materialTint?: boolean;
+      /** It takes a view's `keepsFocus`, and a press outside a focused field blurs it (an older one refuses a tree with it). */
+      keepsFocus?: boolean;
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
       selectedText?: boolean;

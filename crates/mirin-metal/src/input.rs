@@ -401,6 +401,21 @@ pub(crate) fn render_input(
             .any(|run| run.press)
             .then(|| props.runs.clone()),
     };
+    // A press in the field that has the keyboard (its text, its scroll
+    // bar) keeps it there; one anywhere else gives it back to the window
+    // (`focus/`). Capture runs before the window's own listener reads it.
+    let pressed_id = props.id.clone();
+    element = element.capture_any_mouse_down(cx.listener(
+        move |view, _event: &MouseDownEvent, window, _cx| {
+            if view
+                .inputs
+                .get(&pressed_id)
+                .is_some_and(|state| state.focus.is_focused(window))
+            {
+                view.press_keeps_focus = true;
+            }
+        },
+    ));
     element = element.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, event: &MouseDownEvent, window, cx| {

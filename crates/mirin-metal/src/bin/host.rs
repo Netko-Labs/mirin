@@ -786,6 +786,10 @@ fn main() {
         // leaves the tint out where it can, the `glass` event's `untinted`);
         // one from before refuses a tree with it.
         "materialTint": true,
+        // This host takes a view's `keepsFocus` (a press inside it leaves the
+        // keyboard where it is), and a press anywhere else gives a focused
+        // field's keyboard back to the window; one from before refuses it.
+        "keepsFocus": true,
         // This host draws a ring's `focusRingGapColor` and reports the
         // window's glass (`glass`: drawn or not, and the backdrop's tone).
         "focusGap": true,

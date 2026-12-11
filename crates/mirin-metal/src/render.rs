@@ -7,8 +7,8 @@ use std::sync::{mpsc, Mutex, OnceLock};
 
 use sumi::{
     div, prelude::*, px, relative, rgba, AlignItems, AnyElement, App, ClickEvent, Context, Div,
-    ElementId, FontWeight, HitboxBehavior, KeyDownEvent, MouseButton, MouseDownEvent, ScrollDelta,
-    SharedString, Stateful, StyledText, Window,
+    ElementId, FontWeight, HitboxBehavior, HoverListenerMode, KeyDownEvent, MouseButton,
+    MouseDownEvent, ScrollDelta, SharedString, Stateful, StyledText, Window,
 };
 
 use crate::edges::{apply_box_edges, shadow_preset};
@@ -396,9 +396,24 @@ fn render_view_content(
     if props.on_hover {
         let events = view.events.clone();
         let hover_id = node_id.clone();
-        element = element.on_hover(move |hovered: &bool, _window: &mut Window, _cx: &mut App| {
-            events.hover(hover_id.as_ref(), *hovered);
-        });
+        // Only the pointer moves the hover, as CSS's `:hover`: GPUI's default
+        // counts a key as the pointer leaving until it moves again, so typing
+        // in a panel that stays while hovered (a sidebar floating out) put it
+        // away.
+        element = element
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_hover(move |hovered: &bool, _window: &mut Window, _cx: &mut App| {
+                events.hover(hover_id.as_ref(), *hovered);
+            });
+    }
+    if props.keeps_focus {
+        // Capture listeners run back to front, the window's own last
+        // (`pointer.rs`): it reads this before it moves the keyboard.
+        element = element.capture_any_mouse_down(cx.listener(
+            |view, _event: &MouseDownEvent, _window, _cx| {
+                view.press_keeps_focus = true;
+            },
+        ));
     }
     if props.drag_files.is_some() {
         let drag_id = id.to_string();
@@ -554,6 +569,7 @@ fn interactive(props: &ViewProps) -> bool {
         || props.drag_files.is_some()
         || props.drag_region
         || props.focusable
+        || props.keeps_focus
         || props.on_window_key
         || props.scroll
         || props.scroll_x

@@ -115,6 +115,7 @@ export interface ViewNodeProps {
   selectsOnFocus?: boolean;
   focusTrap?: boolean;
   focusRingShown?: boolean;
+  keepsFocus?: boolean;
   focusRingColor?: Color;
   focusRingGapColor?: Color;
   onWindowKey?: boolean;
@@ -233,6 +234,7 @@ const ORDER = [
   "onHover",
   "access",
   "focusRingShown",
+  "keepsFocus",
   "pressedBackground",
   "hoverBorderColor",
   "pressedBorderColor",
@@ -604,6 +606,9 @@ export function viewHeadJson(
         break;
       case "focusRingShown":
         truthy(SLOT.focusRingShown, props.focusRingShown && true);
+        break;
+      case "keepsFocus":
+        truthy(SLOT.keepsFocus, props.keepsFocus && true);
         break;
       case "onWindowKeyDown":
         truthy(SLOT.onWindowKey, props.onWindowKeyDown && true);
