@@ -216,6 +216,9 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
         view(event.nodeId)?.onDrop?.(info);
         break;
       }
+      case "dragend":
+        view(event.nodeId)?.onDragEnd?.({ dropped: event.dropped });
+        break;
       case "chrome":
         chrome.set(chromeFromEvent(event));
         break;

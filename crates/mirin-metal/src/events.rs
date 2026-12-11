@@ -110,6 +110,9 @@ pub enum EventKind {
     /// Files dragged over a `view` with `onDrop` (enter, over, leave), or
     /// dropped on it, in window coordinates, with the keyboard's modifiers.
     Drop(DropEvent),
+    /// A drag a `dragFiles` view started is over: `dropped` when a target
+    /// took it, false when it was cancelled or refused (`drag.rs`).
+    DragEnd { dropped: bool },
     /// The window's chrome: its effective title bar style and the area the
     /// compositor's window controls cover. Sent when the window opens and on
     /// every change (node id is `"root"`).
@@ -245,6 +248,8 @@ pub enum PointerPhase {
     Down,
     Move,
     Up,
+    /// A move with no button held, to a `pointerHover` view (`pointer.rs`).
+    Hover,
 }
 
 impl PointerPhase {
@@ -253,6 +258,7 @@ impl PointerPhase {
             PointerPhase::Down => "down",
             PointerPhase::Move => "move",
             PointerPhase::Up => "up",
+            PointerPhase::Hover => "hover",
         }
     }
 }
@@ -282,6 +288,7 @@ impl EventKind {
             EventKind::ImageError { .. } => "imageerror",
             EventKind::Resize => "resize",
             EventKind::Drop(_) => "drop",
+            EventKind::DragEnd { .. } => "dragend",
             EventKind::Chrome(_) => "chrome",
             EventKind::Glass { .. } => "glass",
             EventKind::Active { .. } => "active",
@@ -312,6 +319,7 @@ impl EventKind {
             | EventKind::Scroll(_)
             | EventKind::Resize
             | EventKind::Drop(_)
+            | EventKind::DragEnd { .. }
             | EventKind::Chrome(_)
             | EventKind::Glass { .. }
             | EventKind::Active { .. }
@@ -484,6 +492,10 @@ impl EventSender {
 
     pub(crate) fn drop_event(&self, node_id: &str, event: DropEvent) {
         self.send(node_id, EventKind::Drop(event));
+    }
+
+    pub(crate) fn drag_end(&self, node_id: &str, dropped: bool) {
+        self.send(node_id, EventKind::DragEnd { dropped });
     }
 
     pub(crate) fn resize(&self, node_id: &str) {

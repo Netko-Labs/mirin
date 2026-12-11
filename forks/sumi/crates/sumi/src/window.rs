@@ -3666,14 +3666,17 @@ impl Window {
     /// gets them (as a file drop). Call it while the pressed button is still
     /// held. False where it can't start. (A gpui drag with an
     /// `external_drag_payload` hands itself to the platform as it leaves the
-    /// window instead.)
+    /// window instead.) One PNG file is offered as `image/png` too. `ended`
+    /// hears, once, whether a target took the drop.
     pub fn start_file_drag(
         &self,
         paths: &[std::path::PathBuf],
         icon: Option<&std::path::Path>,
         icon_size: u32,
+        ended: Option<crate::FileDragEnded>,
     ) -> bool {
-        self.platform_window.start_file_drag(paths, icon, icon_size)
+        self.platform_window
+            .start_file_drag(paths, icon, icon_size, ended)
     }
 
     // mirin: session-lock surfaces for a lock screen.

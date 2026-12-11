@@ -18,6 +18,7 @@ use sumi::{
 };
 
 use crate::events::PointerPhase;
+use crate::tree::NodeSpec;
 use crate::window::RootView;
 
 impl RootView {
@@ -50,8 +51,42 @@ impl RootView {
                 window.mouse_position(),
                 event.modifiers,
             );
+        } else if let Some(id) = hover_target(&self.tree) {
+            self.emit_pointer(
+                id,
+                PointerPhase::Hover,
+                window.mouse_position(),
+                event.modifiers,
+            );
         }
     }
+
+    /// A move with no button held: the `pointerHover` view hears it.
+    fn hovered(&mut self, event: &MouseMoveEvent) {
+        if self.dragging.is_some() || event.pressed_button.is_some() {
+            return;
+        }
+        let generation = self.tree.generation();
+        if self.hover_view.0 != generation {
+            self.hover_view = (generation, hover_target(&self.tree).map(str::to_string));
+        }
+        if let Some(id) = self.hover_view.1.as_deref() {
+            self.emit_pointer(id, PointerPhase::Hover, event.position, event.modifiers);
+        }
+    }
+}
+
+/// The first view in the tree with `onPointer` and `pointerHover` (and an id).
+pub(crate) fn hover_target(node: &NodeSpec) -> Option<&str> {
+    let NodeSpec::View { props, children } = node else {
+        return None;
+    };
+    if props.on_pointer && props.pointer_hover {
+        if let Some(id) = props.id.as_deref() {
+            return Some(id);
+        }
+    }
+    children.iter().find_map(hover_target)
 }
 
 /// Wrap the rendered tree so moves and the release reach an active capture.
@@ -94,6 +129,7 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                     if let Some(id) = view.dragging.clone() {
                         view.emit_pointer(&id, PointerPhase::Move, event.position, event.modifiers);
                     }
+                    view.hovered(event);
                     view.drag_moved(
                         event.position,
                         event.pressed_button == Some(MouseButton::Left),

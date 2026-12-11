@@ -1269,6 +1269,12 @@ pub enum TextInputStateChange {
     ContentChanged,
 }
 
+// mirin: told once a file drag the app started ends.
+/// Called once when a drag [`crate::Window::start_file_drag`] began ends:
+/// `true` when a target took the drop, `false` when it was cancelled or
+/// refused.
+pub type FileDragEnded = Box<dyn FnOnce(bool)>;
+
 #[expect(missing_docs)]
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
@@ -1461,6 +1467,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         _paths: &[std::path::PathBuf],
         _icon: Option<&std::path::Path>,
         _icon_size: u32,
+        _ended: Option<FileDragEnded>,
     ) -> bool {
         false
     }

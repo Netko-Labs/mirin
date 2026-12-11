@@ -150,3 +150,15 @@ fn parses_colors_strictly() {
     assert_eq!(parse_color("#gggggg"), None);
     assert_eq!(parse_color("123456"), None);
 }
+
+#[test]
+fn the_hover_view_is_the_first_with_on_pointer_and_pointer_hover() {
+    let tree = parse_tree(
+        r##"{"type":"view","props":{"id":"root"},"children":[{"type":"view","props":{"id":"plain","onPointer":true}},{"type":"view","props":{"id":"picker","onPointer":true,"pointerHover":true}},{"type":"view","props":{"id":"later","onPointer":true,"pointerHover":true}}]}"##,
+    )
+    .expect("pointerHover must parse");
+    assert_eq!(crate::pointer::hover_target(&tree), Some("picker"));
+    let none = parse_tree(r##"{"type":"view","props":{"id":"root","pointerHover":true}}"##)
+        .expect("pointerHover alone must parse");
+    assert_eq!(crate::pointer::hover_target(&none), None);
+}

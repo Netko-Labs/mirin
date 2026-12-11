@@ -85,6 +85,7 @@ export interface ViewNodeProps {
   onPress?: boolean;
   onHover?: boolean;
   onPointer?: boolean;
+  pointerHover?: boolean;
   onContextMenu?: boolean;
   onKeyDown?: boolean;
   onWheel?: boolean;
@@ -241,6 +242,7 @@ const ORDER = [
   "onFocusChange",
   "onAccessAction",
   "nativeId",
+  "pointerHover",
 ] as const satisfies ReadonlyArray<keyof ViewNodeProps>;
 
 type Field = (typeof ORDER)[number];
@@ -646,6 +648,9 @@ export function viewHeadJson(
       }
       case "onDrop":
         truthy(SLOT.onDrop, props.onDrop && true);
+        break;
+      case "pointerHover":
+        if (props.onPointer) truthy(SLOT.pointerHover, props.pointerHover && true);
         break;
       case "onPress":
         truthy(SLOT.onPress, props.onPress && true);
