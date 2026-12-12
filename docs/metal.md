@@ -2068,7 +2068,7 @@ fields after it in order, no padding.
 | Kind | Direction | Fields |
 | --- | --- | --- |
 | `1` hello | producer → host | `u32 version` (1), first |
-| `2` frame | producer → host | `u64 buffer, u32 width, u32 height, u32 fourcc, u32 stride, u32 offset, u64 modifier, u64 sequence`; the dmabuf as one `SCM_RIGHTS` fd the first time a buffer id is sent |
+| `2` frame | producer → host | `u64 buffer, u32 width, u32 height, u32 fourcc, u32 stride, u32 offset, u64 modifier, u64 sequence`; the buffer fd as one `SCM_RIGHTS` fd the first time a buffer id is sent |
 | `3` retire | producer → host | `u64 buffer`: it won't be sent again, and the host drops its import |
 | `4` cursor | producer → host | `u32 cursor`: the pointer's shape over the embed: `0` default, `1` pointer, `2` text, `3` crosshair, `4` grab, `5` grabbing, `6` not-allowed, `7` ew-resize, `8` ns-resize, `9` nesw-resize, `10` nwse-resize, `11` col-resize, `12` row-resize, `13` vertical-text, `14` context-menu, `15` copy, `16` alias; an unknown one is the default. Back to the default when the producer goes |
 | `16` configure | host → producer | `u32 width, u32 height` (device pixels), `f32 scale` |
@@ -2126,7 +2126,7 @@ Modifier bits: shift 1, control 2, alt 4, super 8. Each side skips a kind
 it doesn't know, so new kinds stay version 1. A producer paces its frames
 to `presented` (Chromium's BeginFrames follow it, so a 120 Hz display gets
 120 frames a second); a frame replaced before any paint gets none. A buffer id names one
-buffer for the connection's life. The host releases a buffer one paint
+buffer for the connection's life. The host releases a dmabuf one paint
 after a newer one was first painted, so a producer with three buffers never
 waits; with two it waits about a frame.
 
@@ -2145,7 +2145,17 @@ reads faster than linear ones. On the Radeon 890M that is 4 for each
 format. A producer that ignores `modifiers` keeps working with linear
 buffers.
 
-**What a buffer must be.** The producer is another process, and a layout
+**Software frames.** The embed-only fourcc `SHM1` (0x314d4853) uses the
+same frame, release and retire messages. The first frame supplies a read-only
+shared memory fd. Pixels are premultiplied BGRA, with stride exactly
+`width × 4`, zero offset and modifier, and a file exactly `stride × height`
+bytes long. Both dimensions must be 1–16384 and the file at most 128 MiB.
+The link reads a fresh snapshot on each frame, even for a known buffer.
+The window draws it as a sumi image and can release the previous buffer
+as soon as its replacement is painted. This avoids GPU imports for a
+software producer. The host still needs its own renderer.
+
+**What a dmabuf must be.** The producer is another process, and a layout
 that isn't the buffer's makes the driver read and write outside it: on radv
 that is a GPU page fault and a ring reset. So the host refuses, with a
 logged error and no import:

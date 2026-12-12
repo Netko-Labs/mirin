@@ -11,7 +11,8 @@
 //! (`embed/protocol.rs`; the specification is `docs/metal.md`, "Embedded
 //! surfaces"). Linux only: elsewhere the box stays empty.
 //!
-//! A buffer is released one paint after a newer one was first painted, so
+//! Software frames are copied from shared memory on the link thread.
+//! A dmabuf is released one paint after a newer one was first painted, so
 //! the frame that last sampled it has been submitted. A producer that keeps
 //! three buffers never waits on that; with two it waits about a frame.
 //! A host that takes `embed` says `"embed":true` in its `protocol` line.
