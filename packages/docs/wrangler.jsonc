@@ -1,0 +1,11 @@
+{
+  "name": "mirin-docs",
+  "compatibility_date": "2026-12-11",
+  "workers_dev": false,
+  "routes": [{ "pattern": "mirin.netko.dev/*", "zone_name": "netko.dev" }],
+  "assets": {
+    "directory": "./.output/public",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

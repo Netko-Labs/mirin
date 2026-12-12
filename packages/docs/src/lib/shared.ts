@@ -1,13 +1,13 @@
-export const appName = "Mirin";
+export const appName = "Mirin Metal";
 export const docsRoute = "/docs";
-export const docsImageRoute = "/og/docs";
 
-// fill this with your actual GitHub info, for example:
 export const gitConfig = {
   user: "Netko-Labs",
   repo: "mirin",
   branch: "main",
 };
+
+export const repository = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;
 
 export function encodeMarkdownUrl(slugs: string[], locale?: string) {
   const segments = [...slugs];

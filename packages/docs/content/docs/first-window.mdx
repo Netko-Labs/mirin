@@ -1,0 +1,66 @@
+---
+title: Your first window
+description: Connect a React component to the native host and handle a press.
+icon: AppWindow
+---
+
+Complete the [quickstart](/docs/quickstart) first. In `packages/mirin-metal`,
+create `app.tsx`. You can also paste the counter from the [landing page](/#example)
+into that file and skip to [Run it](#run-it).
+
+## Write a component
+
+```tsx
+import { useState } from "react";
+import { render, spawnNativeHost, Text, View } from "@mirinjs/metal";
+
+function App() {
+  const [message, setMessage] = useState("Hello, Kome!");
+  return (
+    <View style={{ flex: 1, padding: 32, gap: 16, backgroundColor: "#101114" }}>
+      <Text style={{ fontSize: 26, color: "#f7f8fc" }}>{message}</Text>
+      <View
+        focusable
+        onPress={() => setMessage("Hello from Metal!")}
+        style={{ padding: 12, backgroundColor: "#60e4ff", borderRadius: 8 }}
+      >
+        <Text style={{ color: "#000000" }}>Say hello</Text>
+      </View>
+    </View>
+  );
+}
+```
+
+`View` lays out its children in a column by default. `flex: 1` fills the
+available space. `onPress` handles clicks, and `focusable` lets keyboard users
+activate the button too. Wrap text in `Text` rather than placing strings directly in a view.
+
+## Open the window
+
+Append this to `app.tsx`:
+
+```tsx
+const host = "../../crates/mirin-metal/target/debug/mirin-metal-host";
+const transport = spawnNativeHost(host, {
+  title: "Hello, Metal",
+  width: 440,
+  height: 240,
+});
+render(<App />, transport);
+```
+
+`spawnNativeHost` starts a process. Call it once outside your component so
+that a state change does not open a new window. Each window draws one root
+element. Wrap siblings in a `View`, not a fragment.
+
+## Run it
+
+```bash
+bun app.tsx
+```
+
+Press **Say hello** to change the message. The handler runs in Bun, and
+React sends the changed text to the host. Try changing the initial window
+size, then restart the app.
+
+Continue with [input and layout](/docs/primitives) or [Metal UI](/docs/metal-ui).

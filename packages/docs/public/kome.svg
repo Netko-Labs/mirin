@@ -1,12 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Kome, a bowl of rice peeking over a polished steel rim</title>
   <defs>
-    <clipPath id="kome-body">
-      <path d="M100 20c9 14 22 32 30 50 6 14 9 27 9 40 0 33-17 54-39 54s-39-21-39-54c0-13 3-26 9-40 8-18 21-36 30-50z"/>
-    </clipPath>
+    <linearGradient id="steel">
+      <stop stop-color="#55607a"/>
+      <stop offset=".1" stop-color="#a0acc4"/>
+      <stop offset=".23" stop-color="#ffffff"/>
+      <stop offset=".3" stop-color="#eef3ff"/>
+      <stop offset=".47" stop-color="#98a5bf"/>
+      <stop offset=".62" stop-color="#d6def1"/>
+      <stop offset=".8" stop-color="#ffffff"/>
+      <stop offset=".94" stop-color="#909cb4"/>
+      <stop offset="1" stop-color="#55607a"/>
+    </linearGradient>
   </defs>
-  <path d="M100 20c9 14 22 32 30 50 6 14 9 27 9 40 0 33-17 54-39 54s-39-21-39-54c0-13 3-26 9-40 8-18 21-36 30-50z" fill="#f7f4ec"/>
-  <g clip-path="url(#kome-body)"><path d="M52 118h96v82H52z" fill="#dd9a3f"/></g>
-  <ellipse cx="85" cy="100" rx="7.5" ry="9.5" fill="#232830"/>
-  <ellipse cx="115" cy="100" rx="7.5" ry="9.5" fill="#232830"/>
-  <path d="M92 118q8 8 16 0" stroke="#232830" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+  <g stroke="#080b14" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#7faaff" stroke-width="7" d="M104 38c-11-11 10-14 3-25m25 20c-9-9 9-15 4-23m19 30c-7-9 10-13 5-20"/>
+    <path fill="#f8fbff" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
+    <path fill="#dee6fa" stroke="none" d="M43 150c-8-14-5-32 6-39-3 29 38 28 79 28s78-2 84-20l3 31Z"/>
+    <path stroke="#ccd6ed" stroke-width="5" d="m91 85 7-4m10-7 3 5m57 5 6 5m-110 34 4-4m120-9 4 5"/>
+    <path fill="#60e4ff" d="M94 209h68l6 15c-3 9-77 9-80 0Z"/>
+    <path fill="url(#steel)" d="M30 145c4 45 43 72 98 72s94-27 98-72Z"/>
+    <path fill="#080b14" opacity=".23" stroke="none" d="M37 159c29 6 134 12 182 0-9 19-17 24-17 24-38 8-112-7-148 0-8-7-14-15-17-24Z"/>
+    <path fill="#60e4ff" d="M31 135c51 9 143 9 194 0 12-2 13 15 1 17-51 10-145 10-196 0-12-2-11-19 1-17Z"/>
+    <path fill="#f8fbff" d="M58 144c-1-14 24-21 29-3 6 23-26 25-29 3Zm140 0c1-14-24-21-29-3-6 23 26 25 29 3Z"/>
+    <g fill="#080b14" stroke="none">
+      <ellipse cx="98" cy="108" rx="7.5" ry="12"/>
+      <ellipse cx="158" cy="108" rx="7.5" ry="12"/>
+    </g>
+    <path stroke-width="4.5" d="M116 119q6 10 12 0 6 10 12 0"/>
+    <g fill="#ff93b7" stroke="none">
+      <ellipse cx="83" cy="123" rx="9" ry="4.5"/>
+      <ellipse cx="173" cy="123" rx="9" ry="4.5"/>
+    </g>
+    <path fill="#60e4ff" stroke-width="4" d="M48 48q2 16 16 18-14 2-16 18-3-16-16-18 13-2 16-18Z"/>
+  </g>
 </svg>

@@ -1,56 +1,36 @@
 ---
-title: Mirin
-description: A desktop app framework where the main process is Bun and the UI is real Chromium.
+title: Introduction
+description: Mirin Metal renders React as GPU-drawn desktop UI, without a browser engine.
+icon: BookOpen
 ---
 
-Mirin builds desktop applications whose main process is Bun — not Node, not a
-compatibility layer — and whose UI is real Chromium on macOS, Windows and Linux.
-The native layer between them is Rust, and it ships prebuilt, so using Mirin
-never means installing a Rust toolchain.
+<div className="not-prose flex items-center gap-5 rounded-xl border border-fd-border bg-fd-card px-5 py-4">
+  <img src="/kome/hello.svg" width="104" height="104" alt="" className="w-20 sm:w-28" />
+  <div>
+    <strong className="text-lg tracking-tight">Your first Metal window</strong>
+    <p className="my-1 text-sm text-fd-muted-foreground">Build the Rust host and run a React counter on Linux.</p>
+    <a href="/docs/quickstart" className="font-semibold text-fd-primary">Start the quickstart →</a>
+  </div>
+</div>
 
-```bash
-bun create mirinjs my-app
-cd my-app && bun install
-bun run dev
-```
+Write components and hooks in TypeScript. Bun runs your application, and a Rust
+process called `mirin-metal-host` opens the window. Its rendering engine, **sumi**,
+lays out text and views and draws them on the GPU. There is no DOM, CSS stylesheet,
+or webview in the app.
 
-## What you get
+## Choose a UI layer
 
-- **Bun as the main process.** Top-level await, `Bun.*`, `bun:ffi`, Workers,
-  `bun test`. The API is designed around Bun idioms rather than ported from Node.
-- **One engine everywhere.** CEF on all three platforms means identical
-  rendering, identical devtools, and identical web-platform support on every
-  machine your app lands on.
-- **Typed RPC in both directions.** One router definition in the main process;
-  the renderer imports its type and gets full inference with no codegen step.
-- **A CLI an agent can drive.** `mirin check` boots the app, drives a scenario,
-  screenshots it and exits non-zero on renderer errors. Every run leaves a
-  structured event stream on disk.
+| If you want to… | Start with |
+| --- | --- |
+| Compose views directly and handle native events | [`@mirinjs/metal` primitives](/docs/primitives) |
+| Use buttons, forms, dialogs and Tailwind classes | [`@mirinjs/metal-ui`](/docs/metal-ui) |
+| Explore working code before writing your own | [Examples](/docs/examples) |
 
-## When not to use it
+Both layers use the same renderer. You can put a Metal UI button inside a
+`View` and manage its state with the same `useState` hook.
 
-Be honest with yourself about these before you start:
+## What works today
 
-- **You need the smallest possible binary.** Chromium ships with your app.
-  Tauri's system webview will always produce a smaller download.
-- **You need one code path for desktop and mobile.** Mirin is desktop only,
-  with no plans to change that.
-- **You need a stable API today.** See below.
-
-## Status
-
-Pre-alpha, `v0.1.0-alpha.25`. The whole loop works end to end — scaffold, dev
-with HMR, build a standalone app, cut a release with an updater — and the API
-will still move between versions.
-
-| Platform | Architectures | Status |
-| --- | --- | --- |
-| macOS | arm64 | The most exercised path. Liquid Glass materials need macOS 26+. |
-| Windows | x64, arm64 | Implemented and documented, less exercised. |
-| Linux | x64, arm64 | Implemented and documented. Menus, tray, dialogs and shortcuts are still tracked as gaps. |
-
-## Where to go next
-
-- [Install](/docs/start/install) then [create an app](/docs/start/create-an-app) — about ten minutes.
-- [Typed RPC](/docs/guides/typed-rpc) — the part of Mirin that is genuinely different.
-- [Agents and Mirin](/docs/agents) — if a coding agent is going to be writing this app with you.
+Metal is **alpha**. Linux is the primary development platform. The native host
+builds separately from the TypeScript packages. Check [platform support](/docs/platform-support)
+before planning a release, or learn [how the renderer works](/docs/runtime).

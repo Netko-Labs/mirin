@@ -1,0 +1,58 @@
+---
+title: Metal UI
+description: Build native controls with keyboard behavior and your own styles.
+icon: PanelsTopLeft
+---
+
+`@mirinjs/metal-ui` provides unstyled React components. A button handles
+focus and keyboard activation. You choose how it looks. For menus and
+dialogs, compose parts such as a trigger and a content panel.
+
+## Build a small form
+
+After the [quickstart](/docs/quickstart), create `app.tsx` inside
+`packages/mirin-metal-ui`. Run it from that directory with `bun app.tsx`.
+
+```tsx
+import { useState } from "react";
+import { render, spawnNativeHost, Text, View } from "@mirinjs/metal";
+import { Button, Input } from "@mirinjs/metal-ui";
+
+function App() {
+  const [name, setName] = useState("");
+  return (
+    <View style={{ flex: 1, gap: 16, padding: 24, backgroundColor: "#101114" }}>
+      <Text style={{ color: "#ffffff" }}>Hello, {name || "Kome"}!</Text>
+      <Input
+        placeholder="Your name"
+        value={name}
+        onValueChange={setName}
+        style={{ backgroundColor: "#ffffff", color: "#000000", padding: 12 }}
+      />
+      <Button
+        onPress={() => setName("")}
+        style={({ pressed }) => ({
+          backgroundColor: pressed ? "#39bddb" : "#60e4ff",
+          padding: 12, borderRadius: 8,
+        })}
+      >
+        <Text style={{ color: "#000000" }}>Clear</Text>
+      </Button>
+    </View>
+  );
+}
+
+const host = "../../crates/mirin-metal/target/debug/mirin-metal-host";
+render(<App />, spawnNativeHost(host, { title: "Greeting" }));
+```
+
+Type your name, press Tab to focus **Clear**, then press Enter to reset the
+greeting. The button updates its background while pressed.
+
+## Styling and overlays
+
+Wrap your app in `ThemeProvider` to use theme tokens and add `LayerHost`
+for popups. To use `className`, mount `TailwindStyles` from
+`@mirinjs/metal-ui/tailwind` inside the provider. Explicit styles override
+classes. See the [component gallery](/docs/examples#component-gallery)
+and the [styling limits](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal-ui/README.md#limits).

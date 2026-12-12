@@ -1,0 +1,71 @@
+---
+title: Quickstart
+description: Build the native host once and open a working counter on Linux.
+icon: Rocket
+---
+
+The alpha runs from the Mirin repository. You need Git, Bun, a stable Rust
+toolchain with Cargo, a C/C++ build toolchain, and a Linux desktop with a
+Vulkan driver. Use Wayland or X11. For other systems, see [platform support](/docs/platform-support).
+
+## 1. Install the Linux libraries
+
+<Tabs items={["Ubuntu", "Fedora"]}>
+  <Tab value="Ubuntu">
+    ```bash
+    sudo apt-get update
+    sudo apt-get install -y build-essential pkg-config cmake ninja-build libfontconfig-dev \
+      libfreetype-dev libwayland-dev libxcb1-dev libx11-xcb-dev \
+      libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev
+    ```
+  </Tab>
+  <Tab value="Fedora">
+    ```bash
+    sudo dnf install gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config libxkbcommon-devel \
+      libxkbcommon-x11-devel wayland-devel vulkan-loader-devel \
+      fontconfig-devel freetype-devel libxcb-devel libX11-devel
+    ```
+  </Tab>
+</Tabs>
+
+These are build dependencies. You also need a working Vulkan driver for your GPU at runtime.
+
+## 2. Get the workspace
+
+```bash
+git clone https://github.com/Netko-Labs/mirin.git
+cd mirin
+bun install
+```
+
+Use the workspace packages and native host from the same checkout so they
+agree on the rendering protocol.
+
+## 3. Build the host
+
+```bash
+cd crates/mirin-metal
+cargo build --locked --bin mirin-metal-host
+cd ../..
+```
+
+The first build fetches Rust dependencies and compiles the renderer. The
+crate has its own lockfile; building the root Cargo workspace skips Metal.
+
+## 4. Open the counter
+
+From the repository root:
+
+```bash
+cd packages/mirin-metal
+bun demo/counter.tsx
+```
+
+Click **tap me** in the new window. The count should increase by one. Close
+the window to stop the demo. Edits to the React code only require restarting
+the Bun command, not rebuilding Rust.
+
+If the host cannot be found, check for `crates/mirin-metal/target/debug/mirin-metal-host`.
+If it starts but cannot open a window, check the [display and GPU requirements](/docs/platform-support).
+
+Next, [write your own window](/docs/first-window) or [browse the UI examples](/docs/examples).

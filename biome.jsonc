@@ -119,6 +119,7 @@
       "!**/.turbo",
       "!**/.next",
       "!**/.output",
+      "!**/.wrangler",
       "!**/generated",
       "!**/*.generated.ts",
       "!**/routeTree.gen.ts",

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packages/docs/public/kome.svg" alt="Kome, the Mirin mascot — a grain of rice filled with amber" width="88" height="88">
+<img src="packages/docs/public/kome.svg" alt="Kome, the Mirin mascot — a bowl of rice peeking over a steel rim" width="88" height="88">
 
 # Mirin
 
@@ -138,15 +138,10 @@ tree, the process model, platform findings and milestones.
 
 ## Brand
 
-Mirin (味醂) is sweet amber rice wine, and the identity follows the ingredient
-rather than the category. **Kome** — a grain of rice filled with amber to the
-brew line, with a face — is both the logo and the mascot; there is no separate
-abstract mark. Amber `#dd9a3f` is the only accent, every neutral is warm, and
-the display serif belongs to marketing while the docs stay in the interface
-sans.
-
-The full brand book, the docs site and the landing page all live at
-[mirin.netko.dev](https://mirin.netko.dev), built from `packages/docs`.
+**Kome**, a bowl of rice with a cyan rim and a polished steel bowl, is the
+logo and mascot. The [Mirin Metal site](https://mirin.netko.dev) uses a black
+canvas, cyan actions and silver type. See [packages/docs](packages/docs)
+for the build and Cloudflare Workers deployment instructions.
 
 ## Prior art & credits
 

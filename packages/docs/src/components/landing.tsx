@@ -1,261 +1,220 @@
 import { Link } from "@tanstack/react-router";
+import { useSearchContext } from "fumadocs-ui/contexts/search";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Atom,
+  Check,
+  Copy,
+  Cpu,
+  PanelsTopLeft,
+  RotateCcw,
+  Search,
+} from "lucide-react";
+import { useState } from "react";
 import { Code } from "@/components/code";
-import { CheckRun } from "@/components/explainers/check-run";
-import { RpcFlow } from "@/components/explainers/rpc-flow";
-import { Kome } from "@/components/kome";
+import { KomeWordmark } from "@/components/kome";
+import { counter } from "@/generated/samples";
+import { repository } from "@/lib/shared";
 
-const AMBER = "#dd9a3f";
-const INK = "#14100c";
-const RICE = "#f7f4ec";
+const features = [
+  {
+    icon: Atom,
+    title: "Write React",
+    body: "Use JSX, hooks, and state with native views, text, and input controls.",
+    page: "primitives",
+  },
+  {
+    icon: Cpu,
+    title: "Render on the GPU",
+    body: "Bun runs your code. A Rust host draws each window with the sumi engine.",
+    page: "runtime",
+  },
+  {
+    icon: PanelsTopLeft,
+    title: "Bring your components",
+    body: "Style accessible buttons, menus, and dialogs with objects or Tailwind classes.",
+    page: "metal-ui",
+  },
+];
 
-const sans = { fontFamily: "'Space Grotesk', system-ui, sans-serif" };
-const serif = { fontFamily: "'Instrument Serif', Georgia, serif" };
-const mono = { fontFamily: "'JetBrains Mono', ui-monospace, monospace" };
-
-function Eyebrow({ children }: { children: React.ReactNode }) {
+function Header() {
+  const { hotKey, setOpenSearch } = useSearchContext();
   return (
-    <div style={{ ...mono, color: AMBER }} className="text-[11.5px] uppercase tracking-[0.16em]">
-      {children}
+    <header className="metal-header metal-width">
+      <Link to="/" aria-label="Mirin Metal home">
+        <KomeWordmark />
+      </Link>
+      <nav aria-label="Main">
+        <Link to="/docs/$" params={{ _splat: "" }}>
+          Docs
+        </Link>
+        <Link to="/docs/$" params={{ _splat: "metal-ui" }}>
+          Metal UI
+        </Link>
+        <Link to="/docs/$" params={{ _splat: "examples" }}>
+          Examples
+        </Link>
+      </nav>
+      <button
+        type="button"
+        className="metal-search"
+        aria-label="Search docs"
+        onClick={() => setOpenSearch(true)}
+      >
+        <Search size={16} /> <span>Search docs</span>
+        {hotKey.map(({ display, key }) => (
+          <kbd key={String(key)}>{display}</kbd>
+        ))}
+      </button>
+      <a href={repository}>
+        <span className="sr-only">Mirin on GitHub</span>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1.1 1.9 2.8 1.4 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.3-3.2-.1-.3-.6-1.6.1-3.3 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 3 .1 3.3a4.6 4.6 0 0 1 1.3 3.2c0 4.6-2.8 5.6-5.5 5.9.5.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z" />
+        </svg>
+      </a>
+    </header>
+  );
+}
+
+const poses = ["byte", "hello", "dash", "guide", "ship"];
+
+function KomeArt() {
+  const [pose, setPose] = useState(0);
+  return (
+    <div className="metal-illustration">
+      <img src="/kome/orbit.svg" width="540" height="460" alt="" />
+      <button
+        type="button"
+        title="Change Kome’s pose"
+        aria-label="Change Kome’s pose"
+        onClick={() => setPose((current) => (current + 1) % poses.length)}
+      >
+        <img
+          key={pose}
+          width="320"
+          height="320"
+          src={`/kome/${poses[pose]}.svg`}
+          alt={`Kome, the rice bowl mascot: ${poses[pose]}`}
+        />
+      </button>
     </div>
   );
 }
 
-function Terminal({ sample, label = "terminal" }: { sample: "install"; label?: string }) {
+function CounterExample() {
+  const [count, setCount] = useState(0);
+  const [copyLabel, setCopyLabel] = useState("Copy");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(counter);
+      setCopyLabel("Copied");
+    } catch {
+      setCopyLabel("Select code to copy");
+    }
+    setTimeout(() => setCopyLabel("Copy"), 2200);
+  }
+
   return (
-    <div
-      className="overflow-hidden rounded-xl border text-left"
-      style={{ borderColor: "rgba(247,244,236,0.14)", background: "#0f0c09" }}
-    >
-      <div
-        className="border-b px-4 py-3 text-[12px]"
-        style={{ ...mono, borderColor: "rgba(247,244,236,0.09)", color: "rgba(247,244,236,0.5)" }}
-      >
-        {label}
+    <section className="metal-example metal-width" id="example" aria-labelledby="example-title">
+      <div className="metal-section-heading">
+        <h2 id="example-title">One component, one window.</h2>
+        <Link to="/docs/$" params={{ _splat: "first-window" }}>
+          Run it locally <ArrowRight size={18} />
+        </Link>
       </div>
-      <Code sample={sample} />
-    </div>
+      <div className="metal-split">
+        <div className="metal-editor">
+          <div className="metal-toolbar">
+            <span>counter.tsx</span>
+            <button type="button" onClick={copy} aria-live="polite">
+              {copyLabel === "Copied" ? <Check size={15} /> : <Copy size={15} />} {copyLabel}
+            </button>
+          </div>
+          <Code />
+        </div>
+        <div className="metal-preview">
+          <div className="metal-toolbar">
+            <span>Interactive preview</span>
+            <button type="button" onClick={() => setCount(0)}>
+              <RotateCcw size={15} /> Reset
+            </button>
+          </div>
+          <div className="metal-window">
+            <div>Counter</div>
+            <output aria-live="polite">Count: {count}</output>
+            <button type="button" onClick={() => setCount(count + 1)}>
+              Add one
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
 export function Landing() {
   return (
-    <main style={{ ...sans, background: INK, color: RICE }} className="min-h-screen">
-      <header className="mx-auto flex max-w-[1180px] items-center justify-between px-6 py-5">
-        <div className="flex items-center gap-3">
-          <Kome />
-          <span className="text-[20px] font-bold tracking-[-0.045em]">Mirin</span>
-        </div>
-        <nav
-          className="flex items-center gap-7 text-[14.5px]"
-          style={{ color: "rgba(247,244,236,0.65)" }}
-        >
-          <Link to="/docs/$" params={{ _splat: "" }}>
-            Docs
-          </Link>
-          <a href="https://github.com/Netko-Labs/mirin">GitHub</a>
-          <Link
-            to="/docs/$"
-            params={{ _splat: "start/install" }}
-            className="rounded-lg px-5 py-2.5 font-bold"
-            style={{ background: AMBER, color: INK }}
-          >
-            Get started
-          </Link>
-        </nav>
-      </header>
-
-      <section className="relative overflow-hidden px-6 pt-16 pb-20">
-        <div
-          className="pointer-events-none absolute left-1/2 -top-[300px] h-[700px] w-[1040px] -translate-x-1/2"
-          style={{
-            background: "radial-gradient(ellipse, rgba(221,154,63,0.19), rgba(221,154,63,0) 62%)",
-          }}
-        />
-        <div className="relative mx-auto flex max-w-[720px] flex-col items-center gap-6 text-center">
-          <div
-            className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11.5px]"
-            style={{ ...mono, borderColor: "rgba(221,154,63,0.42)", color: AMBER }}
-          >
-            <span className="h-[5px] w-[5px] rounded-full" style={{ background: AMBER }} />
-            open source · MIT · pre-alpha
-          </div>
-          <h1 style={serif} className="text-[74px] leading-[1.02] tracking-[-0.015em]">
-            Desktop apps, brewed in <em style={{ color: AMBER }}>Bun</em>.
-          </h1>
-          <p
-            className="max-w-[52ch] text-[18px] leading-[1.6]"
-            style={{ color: "rgba(247,244,236,0.72)" }}
-          >
-            The main process is Bun, not Node. The UI is real Chromium on macOS, Windows and Linux.
-            Typed RPC between them, and a CLI your coding agent can actually drive.
-          </p>
-          <div className="mt-2 w-full max-w-[420px]">
-            <Terminal label="three commands, one window" sample="install" />
-          </div>
-          <div className="flex gap-3">
-            <Link
-              to="/docs/$"
-              params={{ _splat: "" }}
-              className="rounded-lg px-6 py-3 text-[15px] font-bold"
-              style={{ background: AMBER, color: INK }}
-            >
-              Read the docs
+    <div className="metal-home">
+      <Header />
+      <main>
+        <section className="metal-hero metal-width">
+          <div>
+            <Link className="metal-status" to="/docs/$" params={{ _splat: "platform-support" }}>
+              <span>Alpha</span> Linux first <ArrowUpRight size={15} />
             </Link>
-            <a
-              href="https://github.com/Netko-Labs/mirin"
-              className="rounded-lg border px-6 py-3 text-[15px]"
-              style={{ borderColor: "rgba(247,244,236,0.18)" }}
-            >
-              GitHub
-            </a>
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-[1180px] px-6 pb-24">
-        <div className="grid items-center gap-16 md:grid-cols-[400px_1fr]">
-          <div className="flex flex-col gap-4">
-            <Eyebrow>Typed RPC</Eyebrow>
-            <h2 style={serif} className="text-[46px] leading-[1.06]">
-              Define it once. The UI already knows.
-            </h2>
-            <p className="text-[16px] leading-[1.65]" style={{ color: "rgba(247,244,236,0.65)" }}>
-              One router in the main process. The renderer imports its <em>type</em>, never its code
-              — no codegen step, no channel strings, no drift between the two halves of your app.
+            <h1>
+              React for the
+              <br />
+              <em>native</em> desktop.
+            </h1>
+            <p>
+              Build desktop apps with React and Bun. Mirin Metal draws your UI directly on the GPU
+              with Rust. No webview required.
             </p>
+            <div className="metal-actions">
+              <Link className="metal-primary" to="/docs/$" params={{ _splat: "quickstart" }}>
+                Get started <ArrowRight size={19} />
+              </Link>
+              <a href="#example">
+                See the code <span aria-hidden="true">&lt;/&gt;</span>
+              </a>
+            </div>
           </div>
-          <RpcFlow />
-        </div>
-      </section>
+          <KomeArt />
+        </section>
 
-      <section
-        className="border-y px-6 py-24"
-        style={{ borderColor: "rgba(247,244,236,0.1)", background: "rgba(247,244,236,0.03)" }}
-      >
-        <div className="mx-auto grid max-w-[1180px] items-center gap-16 md:grid-cols-[1fr_400px]">
-          <CheckRun />
-          <div className="flex flex-col gap-4">
-            <Eyebrow>Agent tooling</Eyebrow>
-            <h2 style={serif} className="text-[46px] leading-[1.06]">
-              Your agent can see the app run.
-            </h2>
-            <p className="text-[16px] leading-[1.65]" style={{ color: "rgba(247,244,236,0.65)" }}>
-              Most desktop frameworks are a black box to a coding agent — it writes, you run, you
-              describe what happened. Mirin closes that loop.
-            </p>
-            <Link
-              to="/docs/$"
-              params={{ _splat: "agents" }}
-              className="text-[15px]"
-              style={{ color: AMBER }}
-            >
-              Read the agent devtools guide →
+        <div className="metal-features metal-width">
+          {features.map(({ icon: Icon, title, body, page }) => (
+            <Link key={page} to="/docs/$" params={{ _splat: page }}>
+              <Icon size={29} strokeWidth={1.7} aria-hidden="true" />
+              <h2>
+                {title} <ArrowUpRight size={17} />
+              </h2>
+              <p>{body}</p>
             </Link>
+          ))}
+        </div>
+        <CounterExample />
+        <section className="metal-next metal-width">
+          <img src="/kome/guide.svg" width="134" height="134" loading="lazy" alt="" />
+          <div>
+            <h2>Start with a window.</h2>
+            <p>Build the host, run the counter, then make it your own.</p>
           </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-[1180px] px-6 py-24">
-        <h2 style={serif} className="mb-8 text-[46px] leading-[1.06]">
-          Built with Mirin
-        </h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <AppCard
-            image="/anko.png"
-            alt="Anko, a SQL client, showing a connections sidebar and query tabs over a result grid"
-            name="Anko"
-            body="A SQL client for PostgreSQL, MySQL and SQLite, with authenticated MCP access so your coding agent queries the same databases you do."
-          />
-          <AppCard
-            image="/washi.png"
-            alt="Washi, a knowledge base, showing a note composed of cards beside a page sidebar"
-            name="Washi"
-            body="An agent-first knowledge base. Notes are JSX rendered by a component registry, so an agent can compose a page as precisely as a person can."
-          />
-        </div>
-      </section>
-
-      <section
-        className="border-t px-6 py-24 text-center"
-        style={{ borderColor: "rgba(247,244,236,0.1)" }}
-      >
-        <div className="mx-auto flex max-w-[680px] flex-col items-center gap-5">
-          <h2 style={serif} className="text-[48px] leading-[1.06]">
-            Pre-alpha, and the version number means it.
-          </h2>
-          <p className="text-[16.5px] leading-[1.65]" style={{ color: "rgba(247,244,236,0.62)" }}>
-            Scaffold, dev with HMR, build a standalone app, cut a release with an updater — the
-            whole loop works today on macOS arm64, Windows and Linux on x64 and arm64. The API will
-            still move.
-          </p>
-          <Link
-            to="/docs/$"
-            params={{ _splat: "start/install" }}
-            className="rounded-lg px-7 py-3.5 text-[15.5px] font-bold"
-            style={{ background: AMBER, color: INK }}
-          >
-            Get started
+          <Link className="metal-primary" to="/docs/$" params={{ _splat: "quickstart" }}>
+            Quickstart <ArrowRight size={19} />
           </Link>
-        </div>
-      </section>
-
-      <footer className="border-t px-6 py-8" style={{ borderColor: "rgba(247,244,236,0.1)" }}>
-        <div
-          className="mx-auto flex max-w-[1180px] items-center justify-between text-[13.5px]"
-          style={{ color: "rgba(247,244,236,0.45)" }}
-        >
-          <div className="flex items-center gap-2.5">
-            <Kome size={18} />
-            <span>Mirin — Netko Labs, MIT</span>
-          </div>
-          <div className="flex gap-6">
-            <Link to="/docs/$" params={{ _splat: "" }}>
-              Docs
-            </Link>
-            <a href="https://github.com/Netko-Labs/mirin">GitHub</a>
-            <a href="/llms.txt">llms.txt</a>
-          </div>
-        </div>
+        </section>
+      </main>
+      <footer className="metal-width">
+        <KomeWordmark />
+        <a href={repository}>GitHub</a>
+        <a href="/llms.txt">llms.txt</a>
+        <Link to="/docs/$" params={{ _splat: "platform-support" }}>
+          Platform support
+        </Link>
       </footer>
-    </main>
-  );
-}
-
-function AppCard({
-  name,
-  body,
-  image,
-  alt,
-}: {
-  name: string;
-  body: string;
-  image: string;
-  alt: string;
-}) {
-  return (
-    <div
-      className="overflow-hidden rounded-2xl border"
-      style={{ borderColor: "rgba(247,244,236,0.12)", background: "rgba(247,244,236,0.03)" }}
-    >
-      <div
-        className="h-[240px] overflow-hidden border-b"
-        style={{ borderColor: "rgba(247,244,236,0.1)" }}
-      >
-        <img
-          src={image}
-          alt={alt}
-          loading="lazy"
-          width={1400}
-          height={240}
-          className="h-full w-full object-cover object-top"
-        />
-      </div>
-      <div className="flex flex-col gap-2 px-6 py-6">
-        <div className="text-[22px] font-bold tracking-[-0.025em]">{name}</div>
-        <p className="text-[14.5px] leading-[1.6]" style={{ color: "rgba(247,244,236,0.6)" }}>
-          {body}
-        </p>
-      </div>
     </div>
   );
 }

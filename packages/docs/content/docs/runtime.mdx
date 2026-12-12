@@ -1,0 +1,42 @@
+---
+title: How Metal works
+description: Follow one update from React in Bun to a native window drawn by sumi.
+icon: Cpu
+---
+
+The standalone alpha uses two processes. Your TypeScript app runs in **Bun**.
+`spawnNativeHost` launches **mirin-metal-host**, a Rust executable that owns the
+window and draws the interface. The two processes exchange newline-delimited
+JSON over standard input and output.
+
+## From a component to pixels
+
+1. `render` mounts a React tree. The custom reconciler turns elements like `View`
+   and `Text` into host nodes with stable IDs.
+2. The driver sends the tree to the host. Later commits can send patches rather
+   than replacing the whole tree.
+3. **sumi**, Mirin's fork of Zed's GPUI, lays out the elements and draws them on
+   the GPU. The host owns text shaping, focus and pointer hit testing.
+4. A press comes back with a node ID. Bun invokes the corresponding callback,
+   and a React state update starts the next commit.
+
+A button does not require an RPC route. Its handler runs in the same Bun
+process as your application logic. Keep expensive synchronous work out of
+that event loop so input can be handled promptly.
+
+## Starting the driver
+
+During development `bun app.tsx` runs the source directly. The Metal package
+also provides a `mirin-metal run` launcher. From `packages/mirin-metal`, you
+can invoke the checked-out launcher without installing a global CLI:
+
+```bash
+bun src/cli.ts run app.tsx
+```
+
+The launcher selects production React and can reuse a cached bundle. Add
+`--dev` before the entry path to run from source with development React.
+It does not compile the host or create a distributable installer.
+
+For the wire format and implementation details, see the [Metal specification](https://github.com/Netko-Labs/mirin/blob/main/docs/metal.md)
+and [sumi engine notes](https://github.com/Netko-Labs/mirin/blob/main/docs/metal/engine.md).

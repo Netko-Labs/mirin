@@ -1,14 +1,15 @@
 {
-  "title": "Docs",
+  "title": "Mirin Metal",
   "pages": [
     "index",
-    "---Learn---",
-    "start",
-    "guides",
-    "concepts",
-    "---Reference---",
-    "reference",
-    "platforms",
-    "agents"
+    "quickstart",
+    "first-window",
+    "---Build with Metal---",
+    "primitives",
+    "metal-ui",
+    "examples",
+    "---Under the hood---",
+    "runtime",
+    "platform-support"
   ]
 }

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Kome coding in headphones, paws on a silver laptop</title>
+  <defs>
+    <linearGradient id="steel">
+      <stop stop-color="#55607a"/>
+      <stop offset=".1" stop-color="#a0acc4"/>
+      <stop offset=".23" stop-color="#ffffff"/>
+      <stop offset=".3" stop-color="#eef3ff"/>
+      <stop offset=".47" stop-color="#98a5bf"/>
+      <stop offset=".62" stop-color="#d6def1"/>
+      <stop offset=".8" stop-color="#ffffff"/>
+      <stop offset=".94" stop-color="#909cb4"/>
+      <stop offset="1" stop-color="#55607a"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#080b14" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#60e4ff" d="M38 122C33 59 70 29 120 29s88 27 87 89l-13-1c-3-49-29-75-74-75S50 71 51 119Z"/>
+    <path d="M97 16q-3-4 0-8m23 6 1-9m22 12q-1-5 2-8" stroke="#7faaff" stroke-width="5"/>
+    <g transform="translate(2 1) scale(.92)">
+      <path fill="#f8fbff" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
+      <path fill="#dee6fa" stroke="none" d="M43 150c-8-14-5-32 6-39-3 29 38 28 79 28s78-2 84-20l3 31Z"/>
+      <path stroke="#ccd6ed" stroke-width="5" d="m91 85 7-4m10-7 3 5m57 5 6 5m-110 34 4-4m120-9 4 5"/>
+      <path fill="#60e4ff" d="M94 209h68l6 15c-3 9-77 9-80 0Z"/>
+      <path fill="url(#steel)" d="M30 145c4 45 43 72 98 72s94-27 98-72Z"/>
+      <path fill="#080b14" opacity=".23" stroke="none" d="M37 159c29 6 134 12 182 0-9 19-17 24-17 24-38 8-112-7-148 0-8-7-14-15-17-24Z"/>
+      <path fill="#60e4ff" d="M31 135c51 9 143 9 194 0 12-2 13 15 1 17-51 10-145 10-196 0-12-2-11-19 1-17Z"/>
+      <g transform="translate(8 0)">
+        <path d="m91 100 11 9-14 5m78-14-11 9 14 5"/>
+        <path stroke-width="4.5" d="M116 119q6 10 12 0 6 10 12 0"/>
+        <g fill="#ff93b7" stroke="none">
+          <ellipse cx="83" cy="123" rx="9" ry="4.5"/>
+          <ellipse cx="173" cy="123" rx="9" ry="4.5"/>
+        </g>
+      </g>
+      <g transform="rotate(9 43 119)">
+        <rect x="28" y="87" width="37" height="60" rx="17" fill="#36405a"/>
+        <rect x="20" y="89" width="30" height="55" rx="14" fill="#60e4ff"/>
+        <path d="M34 109v15" stroke="#ddf8ff" stroke-width="6"/>
+      </g>
+      <g transform="rotate(-9 217 118)">
+        <rect x="199" y="87" width="32" height="59" rx="15" fill="#36405a"/>
+        <rect x="214" y="89" width="21" height="55" rx="10" fill="#60e4ff"/>
+      </g>
+    </g>
+    <path d="M29 133c-25 70 26 107 79 73" stroke-width="4"/>
+    <path fill="#f8fbff" d="M77 141c-7 8-4 29 6 42 6 9 24 5 22-8l-7-28"/>
+    <path fill="#737e95" d="M68 189h146v19H84q-16 0-16-19Z"/>
+    <path fill="url(#steel)" d="M127 142q2-8 11-8h95q9 0 7 9l-16 58q-2 7-10 7H109Z"/>
+    <path fill="#191e30" d="M157 155h46l-8 33h-46Z" stroke-width="4"/>
+    <path stroke="#60e4ff" stroke-width="4" d="m166 165 5 6-8 6m15 0h7"/>
+  </g>
+</svg>

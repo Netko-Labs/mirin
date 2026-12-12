@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Kome cheering with both paws up and amber confetti</title>
+  <defs>
+    <linearGradient id="steel">
+      <stop stop-color="#55607a"/>
+      <stop offset=".1" stop-color="#a0acc4"/>
+      <stop offset=".23" stop-color="#ffffff"/>
+      <stop offset=".3" stop-color="#eef3ff"/>
+      <stop offset=".47" stop-color="#98a5bf"/>
+      <stop offset=".62" stop-color="#d6def1"/>
+      <stop offset=".8" stop-color="#ffffff"/>
+      <stop offset=".94" stop-color="#909cb4"/>
+      <stop offset="1" stop-color="#55607a"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#080b14" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(13 11) scale(.9)">
+      <path stroke="#7faaff" stroke-width="7" d="M104 38c-11-11 10-14 3-25m25 20c-9-9 9-15 4-23m19 30c-7-9 10-13 5-20"/>
+      <path fill="#f8fbff" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
+      <path fill="#dee6fa" stroke="none" d="M43 150c-8-14-5-32 6-39-3 29 38 28 79 28s78-2 84-20l3 31Z"/>
+      <path stroke="#ccd6ed" stroke-width="5" d="m91 85 7-4m10-7 3 5m57 5 6 5"/>
+      <path fill="#f8fbff" d="M58 105C44 103 36 95 29 84 12 57-15 78 0 105q13 23 48 30m150-30c14-2 22-10 29-21 17-27 44-6 29 21q-13 23-48 30"/>
+      <path fill="#60e4ff" d="M94 209h68l6 15c-3 9-77 9-80 0Z"/>
+      <path fill="url(#steel)" d="M30 145c4 45 43 72 98 72s94-27 98-72Z"/>
+      <path fill="#080b14" opacity=".23" stroke="none" d="M37 159c29 6 134 12 182 0-9 19-17 24-17 24-38 8-112-7-148 0-8-7-14-15-17-24Z"/>
+      <path fill="#60e4ff" d="M31 135c51 9 143 9 194 0 12-2 13 15 1 17-51 10-145 10-196 0-12-2-11-19 1-17Z"/>
+      <path d="M85 110q12-20 24 0m38 0q12-20 24 0" stroke-width="6.5"/>
+      <path fill="#080b14" d="M111 113q17 5 34 0c-1 30-33 30-34 0Z" stroke-width="4"/>
+      <path fill="#ff93b7" stroke="none" d="M118 129q10-8 20 0-10 9-20 0Z"/>
+      <g fill="#ff93b7" stroke="none">
+        <ellipse cx="83" cy="123" rx="9" ry="4.5"/>
+        <ellipse cx="173" cy="123" rx="9" ry="4.5"/>
+      </g>
+    </g>
+    <path fill="#60e4ff" stroke-width="4" d="M44 33q2 16 16 18-14 2-16 18-3-16-16-18 13-2 16-18Zm166-8q2 16 16 18-14 2-16 18-3-16-16-18 13-2 16-18Z"/>
+    <g stroke="#7faaff" stroke-width="6">
+      <path d="m69 24 5 9m109 13 5-8m43 94 9 1M13 139l8-4"/>
+      <path d="m29 184-8 10 14 1-4 13m192-23 11 8-12 5 9 10" stroke-width="5"/>
+    </g>
+    <path stroke="#7faaff" stroke-width="5" d="M107 231h42"/>
+  </g>
+</svg>
