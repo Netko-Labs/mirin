@@ -2,7 +2,7 @@
 /**
  * `bun run start`: serve the built site (`.output/public`) the way Vercel does
  * (vercel.json): files as they are, `/page` from `page.html` or
- * `page/index.html`, and every other path outside `/api/` from the SPA shell.
+ * `page/index.html`, and other paths outside `/api/` and `/docs/` from the SPA shell.
  * Bun's own server, in place of `serve`, whose minimatch has an advisory
  * with no fixed release on its line.
  *
@@ -41,7 +41,9 @@ const server = Bun.serve({
     const { pathname } = new URL(request.url);
     const file = await find(pathname);
     if (file) return new Response(file);
-    if (pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
+    if (pathname.startsWith("/api/") || pathname.startsWith("/docs/")) {
+      return new Response("not found", { status: 404 });
+    }
     return new Response(shell);
   },
 });

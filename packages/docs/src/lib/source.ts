@@ -20,7 +20,9 @@ export const source = loader({
 });
 
 export async function getLLMText(page: (typeof source)["$inferPage"]) {
-  const processed = await page.data.getText("processed");
+  const entry = docs.getPage(page.path);
+  if (!entry) throw new Error(`Unknown page: ${page.path}`);
+  const processed = await entry.getText("processed");
 
   return `# ${page.data.title} (${page.url})
 

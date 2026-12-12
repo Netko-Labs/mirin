@@ -1,0 +1,38 @@
+---
+title: Platform support
+description: Where Metal runs, what CI checks, and what still needs verification.
+icon: Monitor
+---
+
+Mirin Metal is an **alpha**. Its name refers to the framework, not an
+Apple-only graphics requirement. The primary target today is Linux.
+
+| Platform | Status |
+| --- | --- |
+| Linux | Used with native apps. Wayland first, X11 fallback. Requires a Vulkan driver. |
+| macOS | The native crate builds and passes tests on Apple Silicon in CI. Real app behavior has not been verified. |
+| Windows | Native Metal apps have not been verified. |
+
+## If the window does not open on Linux
+
+- **Missing host:** build `mirin-metal-host` from `crates/mirin-metal`, not the
+  workspace root. The examples default to the `target/debug` binary unless you
+  pass another path.
+- **Display unavailable:** run from a graphical desktop session. Metal uses
+  `WAYLAND_DISPLAY` when set, otherwise it tries X11 via `DISPLAY`.
+- **Missing GPU device:** check that your Vulkan driver can enumerate a device.
+  Installing Vulkan development headers alone does not provide a driver.
+
+## Release builds
+
+To run the counter with an optimized host, start at the repository root:
+
+```bash
+cd crates/mirin-metal
+cargo build --locked --release --bin mirin-metal-host
+cd ../../packages/mirin-metal
+bun demo/counter.tsx ../../crates/mirin-metal/target/release/mirin-metal-host
+```
+
+This builds the native executable, not an app installer. You still need the Bun
+driver and app code. Automated app packaging is not yet available for Metal.

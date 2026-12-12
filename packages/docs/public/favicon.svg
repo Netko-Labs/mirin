@@ -2,20 +2,20 @@
   <title>Kome</title>
   <defs>
     <linearGradient id="steel">
-      <stop stop-color="#66645e"/>
-      <stop offset=".12" stop-color="#bdbab2"/>
-      <stop offset=".3" stop-color="#fffef8"/>
-      <stop offset=".55" stop-color="#b3b1aa"/>
-      <stop offset=".8" stop-color="#fffef8"/>
-      <stop offset="1" stop-color="#66645e"/>
+      <stop stop-color="#55607a"/>
+      <stop offset=".12" stop-color="#bbc6dd"/>
+      <stop offset=".3" stop-color="#ffffff"/>
+      <stop offset=".55" stop-color="#acb9d1"/>
+      <stop offset=".8" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#55607a"/>
     </linearGradient>
   </defs>
-  <g stroke="#201c19" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
-    <path fill="#fffbed" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
-    <path fill="#ffb02b" d="M90 209h76l6 17c-3 9-85 9-88 0Z"/>
+  <g stroke="#080b14" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#f8fbff" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
+    <path fill="#60e4ff" d="M90 209h76l6 17c-3 9-85 9-88 0Z"/>
     <path fill="url(#steel)" d="M30 145c4 45 43 72 98 72s94-27 98-72Z"/>
-    <path fill="#ffb02b" d="M31 133c51 9 143 9 194 0 13-2 14 19 1 21-51 10-145 10-196 0-13-2-12-23 1-21Z"/>
-    <g fill="#201c19" stroke="none">
+    <path fill="#60e4ff" d="M31 133c51 9 143 9 194 0 13-2 14 19 1 21-51 10-145 10-196 0-13-2-12-23 1-21Z"/>
+    <g fill="#080b14" stroke="none">
       <ellipse cx="98" cy="106" rx="10" ry="15"/>
       <ellipse cx="158" cy="106" rx="10" ry="15"/>
     </g>

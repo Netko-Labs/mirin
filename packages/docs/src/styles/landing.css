@@ -1,0 +1,523 @@
+.metal-home {
+  --ink: #f7f8fc;
+  --muted: #adb2be;
+  --line: #ffffff26;
+  --accent: var(--color-metal-cyan);
+  --surface: #101114;
+  color-scheme: dark;
+  background: #000;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+}
+
+.metal-home :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.metal-home button {
+  cursor: pointer;
+}
+
+.metal-width {
+  width: min(1152px, 89%);
+  margin-inline: auto;
+}
+
+.metal-header,
+.metal-header nav,
+.metal-home footer,
+.metal-search,
+.metal-actions,
+.metal-actions a,
+.metal-primary,
+.metal-status,
+.metal-features h2,
+.metal-section-heading,
+.metal-section-heading a,
+.metal-toolbar,
+.metal-toolbar button,
+.metal-next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.metal-header,
+.metal-home footer {
+  height: 84px;
+  border-bottom: 1px solid var(--line);
+  gap: 24px;
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.metal-header > a:first-child {
+  display: flex;
+}
+
+.metal-header nav {
+  gap: 32px;
+  margin-left: 30px;
+}
+
+.metal-header a:hover,
+.metal-home footer a:hover,
+.metal-section-heading a:hover {
+  color: var(--accent);
+}
+
+.metal-search {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 7px 9px 7px 12px;
+  font-size: 14px;
+  font-weight: 450;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.metal-search kbd {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font: 11px / 1.5 var(--font-mono);
+}
+
+.metal-search kbd:first-of-type {
+  margin-left: 36px;
+}
+
+.metal-search kbd + kbd {
+  margin-left: -6px;
+}
+
+.metal-hero {
+  display: grid;
+  grid-template-columns: 52% 48%;
+  align-items: center;
+  padding-block: clamp(62px, 6vw, 96px) clamp(74px, 7vw, 112px);
+}
+
+.metal-status {
+  width: fit-content;
+  font: 500 13px var(--font-mono);
+  letter-spacing: -0.025em;
+  gap: 8px;
+}
+
+.metal-status span {
+  font-size: 11px;
+  text-transform: uppercase;
+  border: 1px solid #60e4ff55;
+  background: #60e4ff16;
+  color: var(--accent);
+  border-radius: 6px;
+  padding: 3px 7px;
+  letter-spacing: 0.055em;
+}
+
+.metal-hero h1 {
+  margin: 25px 0;
+  font: 700 clamp(48px, 6.35vw, 83px) / 1.04 var(--font-sans);
+  letter-spacing: -0.065em;
+}
+
+.metal-hero em {
+  font-style: normal;
+  color: var(--accent);
+  background: linear-gradient(110deg, #82f5ff 8%, #60bbff 52%, #b295ff);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.metal-hero p,
+.metal-next p {
+  color: var(--muted);
+  font-size: clamp(17px, 1.45vw, 20px);
+  line-height: 1.55;
+  max-width: 46ch;
+  text-wrap: pretty;
+}
+
+.metal-actions {
+  margin-top: 32px;
+  gap: 16px;
+}
+
+.metal-actions a,
+.metal-primary {
+  justify-content: center;
+  padding: 13px 21px;
+  border-radius: 10px;
+  font-weight: 650;
+  border: 1px solid var(--line);
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.metal-primary {
+  background: var(--accent);
+  color: #000;
+}
+
+.metal-primary:hover {
+  background: #a1f2ff;
+}
+
+.metal-actions a:last-child {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.metal-actions a:last-child:hover,
+.metal-search:hover {
+  border-color: var(--muted);
+}
+
+.metal-actions span {
+  font: 500 14px var(--font-mono);
+}
+
+.metal-illustration {
+  position: relative;
+  width: 100%;
+}
+
+.metal-illustration > img {
+  width: 100%;
+}
+
+.metal-illustration button {
+  position: absolute;
+  inset: 17% 20% auto 22%;
+  border-radius: 45%;
+}
+
+.metal-illustration button img {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .metal-illustration button img {
+    animation: greet 0.48s ease-out;
+    transition: transform 0.22s ease-out;
+  }
+
+  .metal-illustration button:hover img {
+    transform: translateY(-5px) rotate(-3deg);
+  }
+
+  @keyframes greet {
+    35% {
+      transform: translateY(-10px) rotate(-5deg);
+    }
+    72% {
+      transform: translateY(2px) rotate(2deg);
+    }
+  }
+}
+
+.metal-features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-block: 1px solid var(--line);
+  padding-block: 38px;
+}
+
+.metal-features a {
+  padding-inline: clamp(20px, 3.4vw, 50px);
+}
+
+.metal-features a:first-child {
+  padding-left: 0;
+}
+.metal-features a:last-child {
+  padding-right: 0;
+}
+.metal-features a + a {
+  border-left: 1px solid var(--line);
+}
+.metal-features a > svg {
+  color: var(--accent);
+}
+
+.metal-features h2 {
+  font-weight: 650;
+  font-size: clamp(19px, 1.65vw, 23px);
+  letter-spacing: -0.035em;
+  margin: 16px 0 6px;
+  line-height: 1.3;
+}
+
+.metal-features h2 svg {
+  color: #969ca8;
+  flex-shrink: 0;
+}
+.metal-features a:hover h2 {
+  color: var(--accent);
+}
+.metal-features p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.metal-example {
+  padding-block: clamp(65px, 8vw, 116px);
+}
+
+.metal-section-heading {
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+
+.metal-section-heading a {
+  font-weight: 600;
+}
+
+.metal-section-heading h2,
+.metal-next h2 {
+  font: 650 clamp(34px, 3.8vw, 52px) / 1.1 var(--font-sans);
+  letter-spacing: -0.035em;
+}
+
+.metal-split {
+  display: grid;
+  grid-template-columns: 58% 42%;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.metal-editor {
+  min-width: 0;
+  color: var(--ink);
+  background: #090a0d;
+}
+
+.metal-toolbar {
+  justify-content: space-between;
+  padding: 16px 22px;
+  font: 13px var(--font-mono);
+  border-bottom: 1px solid #ffffff26;
+}
+
+.metal-toolbar button {
+  font: 550 14px var(--font-sans);
+}
+.metal-toolbar button:hover {
+  text-decoration: underline;
+}
+
+.metal-code pre {
+  margin: 0;
+  padding: 22px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: transparent !important;
+  font: 13px / 1.75 var(--font-mono);
+}
+
+.metal-preview {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background:
+    radial-gradient(#99baff40 1px, transparent 1px) 0 0 / 14px 14px,
+    radial-gradient(ellipse at top right, #262043, transparent 75%),
+    #071620;
+}
+
+.metal-preview .metal-toolbar {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.metal-window {
+  place-self: center;
+  text-align: center;
+  width: min(80%, 330px);
+  margin: 50px 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 14px 40px #0008;
+  padding-bottom: 48px;
+}
+
+.metal-window div {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.metal-window output {
+  display: block;
+  margin: 42px auto 16px;
+  font-size: 26px;
+}
+.metal-window button {
+  color: #000;
+  background: var(--accent);
+  padding: 12px;
+  border-radius: 8px;
+}
+.metal-window button:active {
+  background: #39bddb;
+}
+
+.metal-next {
+  gap: 32px;
+  padding: 42px 0;
+  border-top: 1px solid var(--line);
+}
+.metal-next p {
+  margin-top: 10px;
+}
+.metal-next .metal-primary {
+  margin-left: auto;
+}
+.metal-home footer {
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.metal-home footer > span {
+  margin-right: auto;
+}
+
+@media (max-width: 960px) {
+  .metal-header nav {
+    gap: 20px;
+    margin: 0;
+  }
+  .metal-search kbd {
+    display: none;
+  }
+  .metal-hero h1 {
+    font-size: 6.6vw;
+  }
+  .metal-actions a {
+    padding-inline: 15px;
+  }
+  .metal-features h2 svg {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .metal-header {
+    height: 68px;
+    gap: 16px;
+  }
+  .metal-header nav {
+    margin-left: auto;
+  }
+  .metal-header nav a:not(:first-child),
+  .metal-search span {
+    display: none;
+  }
+  .metal-search {
+    margin: 0;
+    border: none;
+    padding: 5px;
+    background: none;
+  }
+  .metal-hero {
+    grid-template-columns: 1fr;
+    text-align: center;
+    padding-block: 46px 35px;
+  }
+  .metal-hero h1 {
+    font-size: clamp(34px, 11.2vw, 76px);
+    margin-block: 20px;
+  }
+  .metal-status,
+  .metal-hero p,
+  .metal-illustration {
+    margin-inline: auto;
+  }
+  .metal-actions {
+    margin-top: 24px;
+    justify-content: center;
+    gap: 10px;
+  }
+  .metal-actions a {
+    padding: 11px 14px;
+    font-size: 14px;
+  }
+  .metal-illustration {
+    max-width: 390px;
+    margin-top: 27px;
+  }
+  .metal-features,
+  .metal-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metal-features {
+    padding: 0;
+  }
+  .metal-home .metal-features a {
+    padding: 24px 0 24px 46px;
+    position: relative;
+  }
+  .metal-features a > svg {
+    position: absolute;
+    top: 24px;
+    left: 0;
+  }
+  .metal-features a + a {
+    border: none;
+    border-top: 1px solid var(--line);
+  }
+  .metal-features h2 {
+    margin-top: 0;
+  }
+  .metal-features h2 svg {
+    display: block;
+  }
+  .metal-section-heading,
+  .metal-next {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .metal-next {
+    text-align: center;
+    align-items: center;
+  }
+  .metal-next .metal-primary {
+    margin: 6px auto;
+  }
+  .metal-code pre {
+    max-height: 340px;
+  }
+  .metal-home footer {
+    height: auto;
+    padding-block: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .metal-home footer > span {
+    width: 100%;
+  }
+}
+
+@media (max-width: 370px) {
+  .metal-actions a {
+    padding-inline: 10px;
+  }
+  .metal-actions span {
+    display: none;
+  }
+  .metal-header {
+    gap: 10px;
+  }
+  .metal-toolbar,
+  .metal-code pre {
+    padding-inline: 14px;
+  }
+}

@@ -1,0 +1,39 @@
+---
+title: Examples
+description: Run the demos included in the Mirin repository.
+icon: Play
+---
+
+Build the debug host in the [quickstart](/docs/quickstart) first. Each block
+starts at the repository root. Close a demo window to return to your shell.
+
+## Counter
+
+```bash
+cd packages/mirin-metal
+bun demo/counter.tsx
+```
+
+Follow a press from `onPress` to `useState` and back to the number in the
+window. [Read the counter source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/counter.tsx).
+
+## Component browser
+
+```bash
+cd packages/mirin-metal-ui
+bun demo/browser.tsx
+```
+
+Filter the sidebar by component name. To jump to one example directly,
+pass the file name without `.tsx`, such as `bun demo/browser.tsx dialog-demo`.
+[Browse the example files](https://github.com/Netko-Labs/mirin/tree/main/packages/mirin-metal-ui/demo/examples).
+
+## Typography and motion
+
+```bash
+cd packages/mirin-metal
+bun demo/inks.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host
+```
+
+Compare font weights, watch a timer update a row of dots, and press **Now**
+to toggle reduced motion. [Read the Inks source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/inks.tsx).

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Kome reading the manual through round glasses</title>
+  <defs>
+    <linearGradient id="steel">
+      <stop stop-color="#55607a"/>
+      <stop offset=".1" stop-color="#a0acc4"/>
+      <stop offset=".23" stop-color="#ffffff"/>
+      <stop offset=".3" stop-color="#eef3ff"/>
+      <stop offset=".47" stop-color="#98a5bf"/>
+      <stop offset=".62" stop-color="#d6def1"/>
+      <stop offset=".8" stop-color="#ffffff"/>
+      <stop offset=".94" stop-color="#909cb4"/>
+      <stop offset="1" stop-color="#55607a"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#080b14" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#7faaff" stroke-width="7" d="M104 38c-11-11 10-14 3-25m25 20c-9-9 9-15 4-23m19 30c-7-9 10-13 5-20"/>
+    <path fill="#f8fbff" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
+    <path fill="#dee6fa" stroke="none" d="M43 150c-8-14-5-32 6-39-3 29 38 28 79 28s78-2 84-20l3 31Z"/>
+    <path stroke="#ccd6ed" stroke-width="5" d="m91 85 7-4m10-7 3 5m57 5 6 5m-110 34 4-4m120-9 4 5"/>
+    <path fill="#60e4ff" d="M94 209h68l6 15c-3 9-77 9-80 0Z"/>
+    <path fill="url(#steel)" d="M30 145c4 45 43 72 98 72s94-27 98-72Z"/>
+    <path fill="#080b14" opacity=".23" stroke="none" d="M37 159c29 6 134 12 182 0-9 19-17 24-17 24-38 8-112-7-148 0-8-7-14-15-17-24Z"/>
+    <path fill="#60e4ff" d="M31 135c51 9 143 9 194 0 12-2 13 15 1 17-51 10-145 10-196 0-12-2-11-19 1-17Z"/>
+    <path fill="#60e4ff" stroke-width="4" d="M48 48q2 16 16 18-14 2-16 18-3-16-16-18 13-2 16-18Z"/>
+    <g stroke-width="5">
+      <path d="M59 103l13 5m42-1q14-10 28 0m42 1 13-5"/>
+      <circle cx="93" cy="109" r="21" fill="#f5faff"/>
+      <circle cx="163" cy="109" r="21" fill="#f5faff"/>
+    </g>
+    <g fill="#080b14" stroke="none">
+      <ellipse cx="96" cy="114" rx="6" ry="9"/>
+      <ellipse cx="160" cy="114" rx="6" ry="9"/>
+    </g>
+    <path d="M122 124q6 6 12 0" stroke-width="4"/>
+    <path fill="#f8fbff" d="M128 160q-32-25-73-15v67l73 19 73-19v-67q-41-10-73 15Z"/>
+    <path fill="#60e4ff" d="M128 167q-40-17-82-15l4 64q39-1 78 18 39-19 78-18l4-64q-42-2-82 15Z"/>
+    <path d="M128 168v64" stroke-width="4.5"/>
+    <path fill="#080b14" stroke="none" d="M164 170q2 15 16 16-14 3-16 18-3-15-16-18 13-1 16-16Z"/>
+    <path d="m76 173 33 6m-23 7 22 5" stroke="#a492ff" stroke-width="4"/>
+    <path fill="#f8fbff" d="M41 170c14-8 29-4 28 9-1 12-14 19-26 14-10-4-12-17-2-23Zm174 0c-14-8-29-4-28 9 1 12 14 19 26 14 10-4 12-17 2-23Z"/>
+  </g>
+</svg>

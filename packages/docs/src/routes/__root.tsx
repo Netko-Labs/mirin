@@ -14,12 +14,12 @@ export const Route = createRootRoute({
         content: "width=device-width, initial-scale=1",
       },
       {
-        title: "Mirin — desktop apps, brewed in Bun",
+        title: "Mirin Metal — React for the native desktop",
       },
       {
         name: "description",
         content:
-          "A desktop app framework where the main process is Bun and the UI is real Chromium on macOS, Windows and Linux.",
+          "Build native desktop apps with React and Bun. Mirin Metal renders your UI directly on the GPU with Rust and sumi, without a webview.",
       },
     ],
     links: [
@@ -37,7 +37,7 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body className="flex flex-col min-h-screen">
-        <RootProvider search={{ SearchDialog }}>
+        <RootProvider theme={{ defaultTheme: "dark" }} search={{ SearchDialog }}>
           <Outlet />
         </RootProvider>
         <Scripts />

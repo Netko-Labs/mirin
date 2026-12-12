@@ -14,7 +14,7 @@ import {
 import { Suspense, use } from "react";
 import { useMDXComponents } from "@/components/mdx";
 import { baseOptions } from "@/lib/layout.shared";
-import { encodeMarkdownUrl, gitConfig } from "@/lib/shared";
+import { appName, encodeMarkdownUrl, gitConfig, repository } from "@/lib/shared";
 import { docs, source } from "@/lib/source";
 
 export const Route = createFileRoute("/docs/$")({
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/docs/$")({
   head: ({ loaderData }) => ({
     meta: loaderData
       ? [
-          { title: `${loaderData.title} — Mirin` },
+          { title: `${loaderData.title} — ${appName}` },
           { name: "description", content: loaderData.description },
         ]
       : [],
@@ -68,7 +68,7 @@ function Content({ path, markdownUrl }: { path: string; markdownUrl: string }) {
         <MarkdownCopyButton markdownUrl={markdownUrl} />
         <ViewOptionsPopover
           markdownUrl={markdownUrl}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${path}`}
+          githubUrl={`${repository}/blob/${gitConfig.branch}/packages/docs/content/docs/${path}`}
         />
       </div>
       <DocsBody>

@@ -1,0 +1,68 @@
+---
+title: Native primitives
+description: Compose layouts, handle input, and make controls keyboard accessible.
+icon: Blocks
+---
+
+Import these components from `@mirinjs/metal`. They describe native elements,
+not HTML tags. Pass styles as objects and use numbers for pixel dimensions.
+
+| Component | Use it for |
+| --- | --- |
+| `View` | Layout, backgrounds, borders, pointer events and pressable controls |
+| `Text` | Labels and styled text runs |
+| `TextInput` | Controlled text fields, including multiline input |
+| `ScrollView` | Content taller than the available space |
+| `Image` | An image from an absolute local file path, passed as `source` |
+| `Svg` | Inline SVG markup, tinted with `color` |
+
+## Lay out a row
+
+`flexDirection` defaults to `column`. Set it to `row` to place children
+side by side. Give the leading view `flex: 1` to push the status to the end.
+
+```tsx
+<View style={{ flexDirection: "row", gap: 12, padding: 16 }}>
+  <View style={{ flex: 1 }}>
+    <Text>Counter</Text>
+  </View>
+  <Text>Ready</Text>
+</View>
+```
+
+## Read and change text
+
+Replace `App` from [Your first window](/docs/first-window) with this component
+and add `TextInput` to the Metal import. Keep the existing host and `render` call.
+
+```tsx
+function App() {
+  const [name, setName] = useState("");
+  return (
+    <View style={{ flex: 1, padding: 24, gap: 16 }}>
+      <TextInput
+        value={name}
+        onChangeText={setName}
+        placeholder="Your name"
+        accessibilityLabel="Name"
+      />
+      <Text>Hello, {name || "Kome"}!</Text>
+      <View focusable onPress={() => setName("")}>
+        <Text>Clear</Text>
+      </View>
+    </View>
+  );
+}
+```
+
+`onChangeText` receives the next string directly, not a browser event. Write
+it back to state to keep the native buffer and the component in sync.
+
+## Make controls discoverable
+
+A pressable view gets its accessible name from its text. Give icon-only controls
+an `accessibilityLabel`. Add `focusable` for Tab navigation and activation with
+Space or Enter. For a stateful control, expose its state with `accessibilityState`.
+
+The renderer's [TypeScript definitions](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/src/types.ts)
+list the supported styles, event payloads, and accessibility props.
