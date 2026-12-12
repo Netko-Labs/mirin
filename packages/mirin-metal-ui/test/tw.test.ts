@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { darkTokens } from "../src/theme.ts";
-import { translate } from "../src/tw/index.ts";
+import { translate } from "../src/tailwind/lib/index.ts";
+import { darkTokens } from "./lib/translator-tokens.ts";
 
 const style = (className: string) =>
   translate(className, darkTokens, 10, { attrs: {}, groups: {}, dark: true, viewportWidth: 1280 });

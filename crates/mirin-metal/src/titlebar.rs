@@ -48,25 +48,30 @@ pub struct Controls {
 }
 
 /// What a window reports about its chrome: the style it effectively has
-/// (`unified` only where the compositor honored it) and the controls' area.
+/// (`unified` only where the compositor honored it), the controls' area, and
+/// whether the app can place them (`windowControlsOrigin`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chrome {
     pub title_bar: TitleBar,
     pub controls: Option<Controls>,
+    pub movable: bool,
 }
 
 impl Chrome {
     /// The chrome for a window that asked for `requested`, given the area the
-    /// compositor reported (none without the protocol or when it declined).
-    pub fn effective(requested: TitleBar, controls: Option<Controls>) -> Self {
+    /// compositor reported (none without the protocol or when it declined)
+    /// and whether it places them where the app asks (`movable`).
+    pub fn effective(requested: TitleBar, controls: Option<Controls>, movable: bool) -> Self {
         match (requested, controls) {
             (TitleBar::Unified, Some(controls)) => Chrome {
                 title_bar: TitleBar::Unified,
                 controls: Some(controls),
+                movable,
             },
             _ => Chrome {
                 title_bar: TitleBar::Standard,
                 controls: None,
+                movable: false,
             },
         }
     }
@@ -101,22 +106,37 @@ mod tests {
             height: 28.0,
         };
         assert_eq!(
-            Chrome::effective(TitleBar::Unified, Some(controls)),
+            Chrome::effective(TitleBar::Unified, Some(controls), false),
             Chrome {
                 title_bar: TitleBar::Unified,
-                controls: Some(controls)
+                controls: Some(controls),
+                movable: false,
             }
         );
         // No Dashi protocol (or not honored): the standard title bar.
         let fallback = Chrome {
             title_bar: TitleBar::Standard,
             controls: None,
+            movable: false,
         };
-        assert_eq!(Chrome::effective(TitleBar::Unified, None), fallback);
+        assert_eq!(Chrome::effective(TitleBar::Unified, None, true), fallback);
         // Controls the app never asked for are not reported.
         assert_eq!(
-            Chrome::effective(TitleBar::Standard, Some(controls)),
+            Chrome::effective(TitleBar::Standard, Some(controls), true),
             fallback
         );
+    }
+
+    #[test]
+    fn controls_are_movable_only_where_they_are() {
+        let controls = Controls {
+            x: 556.0,
+            y: 8.0,
+            width: 76.0,
+            height: 38.0,
+        };
+        let chrome = Chrome::effective(TitleBar::Unified, Some(controls), true);
+        assert!(chrome.movable);
+        assert!(!Chrome::effective(TitleBar::Unified, None, true).movable);
     }
 }

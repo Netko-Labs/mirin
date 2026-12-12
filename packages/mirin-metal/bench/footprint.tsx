@@ -4,13 +4,14 @@
  * runs many such pairs (docs/metal.md section 0b), so this is the floor that
  * multiplies.
  *
- *   bun bench/footprint.tsx [host-binary] [--app=counter|browser] [--runs=3]
+ *   bun bench/footprint.tsx [host-binary] [--app=counter|scenes] [--runs=3]
  *       [--launch=run|bun] [--entry=<file>] [--env=KEY=VALUE]... [--unset=KEY]... [--json] [--visible]
  *
  * Each run starts the app as it really runs: a driver process
- * (`mirin-metal run demo/counter.tsx`, or metal-ui's `demo/browser.tsx` from
- * its own package directory, where its JSX runtime and `bunfig.toml` apply)
- * that spawns the host. `--launch=bun` starts it as `bun demo/counter.tsx`
+ * (`mirin-metal run demo/counter.tsx`, or `bench/scenes/index.tsx`) that
+ * spawns the host. Numbers in docs/metal.md for the example browser were
+ * measured with `--app=browser`, metal-ui's shadcn example browser, before
+ * it was removed (2026-12). `--launch=bun` starts it as `bun demo/counter.tsx`
  * instead, without the environment `mirin-metal run` gives a driver
  * (`driverEnv()`, docs/metal.md section 6). `--entry` runs another file as
  * the app's driver, from the app's directory (a bundle of it). Reported per
@@ -75,11 +76,7 @@ interface AppCommand {
 }
 const APPS: Record<string, AppCommand> = {
   counter: { cwd: `${here}..`, script: "demo/counter.tsx", args: [] },
-  browser: {
-    cwd: `${here}../../mirin-metal-ui`,
-    script: "demo/browser.tsx",
-    args: ["button-demo"],
-  },
+  scenes: { cwd: `${here}..`, script: "bench/scenes/index.tsx", args: ["settings"] },
 };
 const entry = flag("entry");
 const listed = APPS[appName];

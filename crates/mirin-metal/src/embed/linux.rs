@@ -1,0 +1,689 @@
+//! The embed on Linux: its connection, its paint, and the input it sends.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::rc::Rc;
+
+use futures::StreamExt as _;
+use sumi::{
+    canvas, point, prelude::*, px, size, AnyElement, App, Bounds, ContentMask, Context, Corners,
+    CursorStyle, Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
+};
+
+use super::compose::Composition;
+use super::keys::{key_value, modifier_keys, passes, typed_characters};
+use super::link::Link;
+use super::protocol::{
+    modifiers, KeyAction, KeyValue, ModifierList, Pointer, PointerAction, ToProducer,
+    MODIFIERS_PER_MESSAGE,
+};
+use super::EmbedProps;
+use crate::tree::NodeSpec;
+use crate::window::RootView;
+
+/// The embeds of a window, by id.
+#[derive(Default)]
+pub(crate) struct Embeds {
+    embeds: HashMap<String, Rc<Embed>>,
+    next_serial: u32,
+}
+
+struct Embed {
+    link: Link,
+    /// The keyboard: a press on the embed takes it, and keys go to the
+    /// producer while it has it.
+    focus: FocusHandle,
+    /// The size and scale last told to the producer.
+    told: Cell<Option<(u32, u32, u32)>>,
+    /// Where the embed was painted, for the pointer's position in it.
+    bounds: Cell<Bounds<Pixels>>,
+    /// The buffer painted last, and one to release on the next paint.
+    painted: Cell<Option<u64>>,
+    releasing: Cell<Option<u64>>,
+    /// The renderer couldn't import a buffer (said once).
+    refused: Cell<bool>,
+    /// Errors said once each.
+    said: RefCell<Option<String>>,
+    /// The modifier keys the producer was told are down.
+    held: Cell<u32>,
+    /// The composition the producer was told to show, while an input
+    /// method composes in it (`compose.rs`).
+    composition: RefCell<Composition>,
+    /// The caret last told to the input method, in window coordinates.
+    caret_told: Cell<Option<Bounds<Pixels>>>,
+}
+
+impl Embeds {
+    fn get_or_open(&mut self, props: &EmbedProps, cx: &mut Context<RootView>) -> Rc<Embed> {
+        if let Some(embed) = self.embeds.get(&props.id) {
+            if embed.link.path == props.socket {
+                return Rc::clone(embed);
+            }
+        }
+        let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
+        cx.spawn(async move |this, cx| {
+            while wake_rx.next().await.is_some() {
+                // The window may be gone: nothing left to paint.
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        self.next_serial = self.next_serial.wrapping_add(1);
+        let link = Link::open(
+            props.socket.clone(),
+            self.next_serial,
+            Box::new(move || {
+                let _ = wake_tx.unbounded_send(());
+            }),
+        );
+        let embed = Rc::new(Embed {
+            link,
+            focus: cx.focus_handle(),
+            told: Cell::new(None),
+            bounds: Cell::new(Bounds::default()),
+            painted: Cell::new(None),
+            releasing: Cell::new(None),
+            refused: Cell::new(false),
+            said: RefCell::new(None),
+            held: Cell::new(0),
+            composition: RefCell::new(Composition::default()),
+            caret_told: Cell::new(None),
+        });
+        self.embeds.insert(props.id.clone(), Rc::clone(&embed));
+        embed
+    }
+
+    /// Closes the connections of embeds no longer in `tree`. By the tree,
+    /// not by what a frame rendered: a retained subtree (`retain.rs`) isn't
+    /// rendered again, and its embeds are still there.
+    pub(crate) fn keep(&mut self, tree: &NodeSpec) {
+        if self.embeds.is_empty() {
+            return;
+        }
+        let mut ids = Vec::new();
+        collect_ids(tree, &mut ids);
+        self.embeds.retain(|id, _| ids.contains(&id.as_str()));
+    }
+}
+
+fn collect_ids<'a>(node: &'a NodeSpec, out: &mut Vec<&'a str>) {
+    match node {
+        NodeSpec::Embed { props } => out.push(&props.id),
+        NodeSpec::View { children, .. } => {
+            for child in children {
+                collect_ids(child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn modifier_bits(modifiers: &Modifiers) -> u32 {
+    let mut bits = 0;
+    for (on, bit) in [
+        (modifiers.shift, modifiers::SHIFT),
+        (modifiers.control, modifiers::CONTROL),
+        (modifiers.alt, modifiers::ALT),
+        (modifiers.platform, modifiers::SUPER),
+    ] {
+        if on {
+            bits |= bit;
+        }
+    }
+    bits
+}
+
+fn button_number(button: MouseButton) -> Option<u32> {
+    match button {
+        MouseButton::Left => Some(1),
+        MouseButton::Middle => Some(2),
+        MouseButton::Right => Some(3),
+        MouseButton::Navigate(_) => None,
+    }
+}
+
+impl Embed {
+    fn local(&self, position: Point<Pixels>) -> (f32, f32) {
+        let origin = self.bounds.get().origin;
+        (
+            f32::from(position.x - origin.x),
+            f32::from(position.y - origin.y),
+        )
+    }
+
+    fn pointer(
+        &self,
+        action: PointerAction,
+        button: u32,
+        position: Point<Pixels>,
+        mods: u32,
+        clicks: u32,
+    ) {
+        let (x, y) = self.local(position);
+        self.link.send(&ToProducer::Pointer(Pointer {
+            action,
+            button,
+            x,
+            y,
+            modifiers: mods,
+            clicks,
+        }));
+    }
+
+    fn say_once(&self, message: String) {
+        let mut said = self.said.borrow_mut();
+        if said.as_deref() != Some(message.as_str()) {
+            eprintln!("[mirin-metal] embed {}: {message}", self.link.path);
+            *said = Some(message);
+        }
+    }
+
+    /// Sends what an input method's edit makes of the composition.
+    fn input_method(&self, edit: impl FnOnce(&mut Composition) -> Vec<ToProducer>) {
+        let messages = edit(&mut self.composition.borrow_mut());
+        for message in &messages {
+            self.link.send(message);
+        }
+    }
+
+    /// Sends a key the embed got while it has the keyboard.
+    fn key(&self, action: KeyAction, keystroke: &Keystroke, code: Option<u32>) {
+        // A modifier held before the embed had the keyboard goes down first.
+        self.modifiers(modifier_bits(&keystroke.modifiers));
+        // The key that ends a composition (a compose sequence's last) types
+        // its text in the composition's place.
+        if action != KeyAction::Up && self.composition.borrow().is_composing() {
+            if let Some(text) = keystroke
+                .key_char
+                .as_deref()
+                .filter(|text| !text.is_empty())
+            {
+                self.input_method(|composition| composition.commit(text));
+                return;
+            }
+        }
+        // Text an input method commits types each of its characters.
+        if let Some(characters) = typed_characters(keystroke.key_char.as_deref()) {
+            if action != KeyAction::Up {
+                for character in characters {
+                    for action in [KeyAction::Down, KeyAction::Up] {
+                        self.link.send(&ToProducer::Key {
+                            action,
+                            code: 0,
+                            modifiers: modifier_bits(&keystroke.modifiers),
+                            key: KeyValue::new(&character),
+                        });
+                    }
+                }
+            }
+            return;
+        }
+        let value = key_value(
+            &keystroke.key,
+            keystroke.key_char.as_deref(),
+            keystroke.modifiers.shift,
+        );
+        self.link.send(&ToProducer::Key {
+            action,
+            code: code.unwrap_or(0),
+            modifiers: modifier_bits(&keystroke.modifiers),
+            key: KeyValue::new(&value),
+        });
+    }
+
+    /// Sends the modifier keys that went down or came up since the last
+    /// state the producer was told (`0` lets go of them all).
+    fn modifiers(&self, now: u32) {
+        for (action, name) in modifier_keys(self.held.replace(now), now) {
+            self.link.send(&ToProducer::Key {
+                action,
+                code: 0,
+                modifiers: now,
+                key: KeyValue::new(name),
+            });
+        }
+    }
+
+    /// Tells the producer the buffer layouts (DRM format modifiers) the
+    /// renderer imports, for each format it draws.
+    fn announce_modifiers(&self, window: &Window) {
+        for fourcc in [DmaBufImage::ARGB8888, DmaBufImage::ABGR8888] {
+            let modifiers = window.dmabuf_modifiers(fourcc);
+            crate::trace::log(format_args!(
+                "embed: {} modifiers for {fourcc:#010x}",
+                modifiers.len()
+            ));
+            for chunk in modifiers.chunks(MODIFIERS_PER_MESSAGE) {
+                self.link.send(&ToProducer::Modifiers {
+                    fourcc,
+                    modifiers: ModifierList::new(chunk),
+                });
+            }
+        }
+    }
+
+    /// Paints the newest frame over `bounds` and tells the producer what
+    /// changed: its size, and buffers it may draw into again.
+    fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window, cx: &App) {
+        self.bounds.set(bounds);
+        let scale = window.scale_factor();
+        let size = (
+            (f32::from(bounds.size.width) * scale).round() as u32,
+            (f32::from(bounds.size.height) * scale).round() as u32,
+            scale.to_bits(),
+        );
+        if self.link.is_connected() && self.told.get() != Some(size) {
+            if self.told.get().is_none() {
+                // A new connection: the layouts first, so the producer's
+                // first buffers can use them.
+                self.announce_modifiers(window);
+            }
+            self.link.send(&ToProducer::Configure {
+                width: size.0,
+                height: size.1,
+                scale,
+            });
+            self.told.set(Some(size));
+        } else if !self.link.is_connected() {
+            self.told.set(None);
+        }
+        if let Some(buffer) = self.releasing.take() {
+            crate::trace::log(format_args!("embed: buffer {buffer} released"));
+            self.link.send(&ToProducer::Release { buffer });
+        }
+        let (frame, gone) = self.link.take();
+        for id in gone {
+            window.release_dmabuf(id);
+        }
+        let Some(frame) = frame else {
+            return;
+        };
+        // A frame drawn at another size than it was made for stretches the
+        // page (round avatars turn into ovals): one made for the size before
+        // a resize, or a slide, is drawn at its own size from the top left,
+        // clipped to the box, until the producer's frame for this size comes.
+        let draw = frame_bounds(bounds, scale, frame.info.width, frame.info.height);
+        let painted = if draw == bounds {
+            window.paint_dmabuf(bounds, Corners::all(px(radius)), &frame.image)
+        } else {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                window.paint_dmabuf(draw, Corners::all(px(radius)), &frame.image)
+            })
+        };
+        match painted {
+            Ok(true) => {}
+            Ok(false) => {
+                if !self.refused.replace(true) {
+                    self.say_once("this renderer can't show other processes' buffers".into());
+                }
+                return;
+            }
+            Err(error) => {
+                self.say_once(format!("{error:#}"));
+                return;
+            }
+        }
+        let buffer = frame.info.buffer;
+        if self.painted.get() != Some(buffer) {
+            crate::trace::log(format_args!(
+                "embed: frame {} (buffer {buffer}) painted",
+                frame.info.sequence
+            ));
+            // When, and at what rate, so the producer paces to the display
+            // (Chromium's BeginFrames follow it) instead of guessing 60 Hz.
+            let interval_ns = window
+                .refresh_interval(cx)
+                .and_then(|interval| u32::try_from(interval.as_nanos()).ok())
+                .unwrap_or(0);
+            self.link.send(&ToProducer::Presented {
+                sequence: frame.info.sequence,
+                time_ns: monotonic_ns(),
+                interval_ns,
+            });
+        }
+        match self.painted.replace(Some(buffer)) {
+            Some(previous) if previous != buffer => {
+                // Released on the next paint, once this frame has gone to
+                // the GPU; asked for now, so an idle window still sends it.
+                self.releasing.set(Some(previous));
+                window.request_animation_frame();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Where a frame `width` × `height` device pixels is drawn in an embed shown
+/// in `bounds` at `scale`: the whole box when it was made for the box's size
+/// (to a device pixel, as `Embed::paint` tells the producer), otherwise at
+/// its own size from the box's top left, so it is never stretched.
+fn frame_bounds(bounds: Bounds<Pixels>, scale: f32, width: u32, height: u32) -> Bounds<Pixels> {
+    let wanted = |logical: Pixels| (f32::from(logical) * scale).round();
+    let fits = |wanted: f32, got: u32| (wanted - got as f32).abs() <= 1.0;
+    if fits(wanted(bounds.size.width), width) && fits(wanted(bounds.size.height), height) {
+        return bounds;
+    }
+    Bounds::new(
+        bounds.origin,
+        size(px(width as f32 / scale), px(height as f32 / scale)),
+    )
+}
+
+pub(super) fn render(
+    props: &EmbedProps,
+    sized: Stateful<Div>,
+    view: &mut RootView,
+    cx: &mut Context<RootView>,
+) -> AnyElement {
+    let embed = view.embeds.get_or_open(props, cx);
+    let radius = props.corner_radius;
+    let painter = Rc::clone(&embed);
+    let element = sized.child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, cx| {
+                painter.paint(bounds, radius, window, cx);
+                take_input_method(&painter, bounds, window, cx);
+            },
+        )
+        .size_full(),
+    );
+    let (down, up, moving, wheel, hover) = (
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+        Rc::clone(&embed),
+    );
+    let (focus, blur) = (Rc::clone(&embed), Rc::clone(&embed));
+    let (pressed, released) = (Rc::clone(&embed), Rc::clone(&embed));
+    let changed = Rc::clone(&embed);
+    // The window's shortcuts skip the producer and reach the window's keys.
+    let (pass_down, pass_up) = (
+        Rc::new(props.pass_keys.clone()),
+        Rc::new(props.pass_keys.clone()),
+    );
+    element
+        .cursor(cursor_style(embed.link.cursor()))
+        .track_focus(&embed.focus)
+        .on_mouse_down_out(move |_, _, _| {
+            // The page would otherwise think a key it no longer hears is held.
+            blur.modifiers(0);
+            blur.link.send(&ToProducer::Focus { focused: false });
+        })
+        .on_any_mouse_down(move |event, window, cx| {
+            window.focus(&focus.focus, cx);
+            focus.link.send(&ToProducer::Focus { focused: true });
+            if let Some(button) = button_number(event.button) {
+                down.pointer(
+                    PointerAction::Down,
+                    button,
+                    event.position,
+                    modifier_bits(&event.modifiers),
+                    event.click_count as u32,
+                );
+            }
+        })
+        .capture_any_mouse_up(move |event, _, _| {
+            if let Some(button) = button_number(event.button) {
+                up.pointer(
+                    PointerAction::Up,
+                    button,
+                    event.position,
+                    modifier_bits(&event.modifiers),
+                    event.click_count as u32,
+                );
+            }
+        })
+        .on_mouse_move(move |event, _, _| {
+            moving.pointer(
+                PointerAction::Move,
+                0,
+                event.position,
+                modifier_bits(&event.modifiers),
+                0,
+            );
+        })
+        .on_scroll(move |event, _, _| {
+            let delta = event.delta.pixel_delta(px(40.0));
+            let (x, y) = wheel.local(event.position);
+            wheel.link.send(&ToProducer::Scroll {
+                x,
+                y,
+                dx: -f32::from(delta.x),
+                dy: -f32::from(delta.y),
+                modifiers: modifier_bits(&event.modifiers),
+            });
+        })
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let keystroke = &event.keystroke;
+            if passes(
+                &pass_down,
+                modifier_bits(&keystroke.modifiers),
+                &keystroke.key,
+            ) {
+                return;
+            }
+            let action = if event.is_held {
+                KeyAction::Repeat
+            } else {
+                KeyAction::Down
+            };
+            pressed.key(action, &event.keystroke, event.key_code);
+            cx.stop_propagation();
+        })
+        .on_modifiers_changed(move |event: &ModifiersChangedEvent, _, _| {
+            changed.modifiers(modifier_bits(&event.modifiers));
+        })
+        .on_key_up(move |event: &KeyUpEvent, _, cx| {
+            let keystroke = &event.keystroke;
+            if passes(
+                &pass_up,
+                modifier_bits(&keystroke.modifiers),
+                &keystroke.key,
+            ) {
+                return;
+            }
+            released.key(KeyAction::Up, &event.keystroke, event.key_code);
+            cx.stop_propagation();
+        })
+        .on_hover(move |hovered, _, _| {
+            if !hovered {
+                hover.pointer(PointerAction::Leave, 0, Point::default(), 0, 0);
+            }
+        })
+        .into_any_element()
+}
+
+/// While the embed has the keyboard and its producer takes text, the
+/// window's input method (dead keys, compose, an IME) composes and types
+/// through the embed; its candidates sit under the producer's caret.
+fn take_input_method(embed: &Rc<Embed>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let text_input = embed.link.text_input();
+    let Some(caret) = text_input.filter(|_| embed.focus.is_focused(window)) else {
+        if text_input.is_some() {
+            // The keyboard went elsewhere while the field still takes
+            // text: what was composed stays, typed, as when an input method
+            // lets go of it.
+            embed.input_method(Composition::unmark);
+        } else {
+            // The producer stopped taking text and ended any composition
+            // itself.
+            embed.composition.borrow_mut().forget();
+        }
+        embed.caret_told.set(None);
+        return;
+    };
+    let at = Bounds::new(
+        point(bounds.origin.x + px(caret.x), bounds.origin.y + px(caret.y)),
+        size(px(caret.width.max(1.0)), px(caret.height.max(1.0))),
+    );
+    window.handle_input(
+        &embed.focus,
+        EmbedInput {
+            embed: Rc::clone(embed),
+            caret: at,
+        },
+        cx,
+    );
+    if embed.caret_told.replace(Some(at)) != Some(at) {
+        window.invalidate_character_coordinates();
+    }
+}
+
+/// The embed's side of the window's input method for one frame.
+struct EmbedInput {
+    embed: Rc<Embed>,
+    /// The producer's caret, in window coordinates.
+    caret: Bounds<Pixels>,
+}
+
+/// The producer keeps its own text: the input method sees only the
+/// composition, with the caret after it.
+impl InputHandler for EmbedInput {
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<UTF16Selection> {
+        let end = self.embed.composition.borrow().len_utf16();
+        Some(UTF16Selection {
+            range: end..end,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(&mut self, _window: &mut Window, _cx: &mut App) -> Option<Range<usize>> {
+        let composition = self.embed.composition.borrow();
+        composition
+            .is_composing()
+            .then(|| 0..composition.len_utf16())
+    }
+
+    fn text_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        _adjusted_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<String> {
+        None
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _replacement_range: Option<Range<usize>>,
+        text: &str,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+        self.embed
+            .input_method(|composition| composition.commit(text));
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range: Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+        self.embed.input_method(|composition| {
+            composition.compose(new_text, new_selected_range.map(|range| range.end))
+        });
+    }
+
+    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut App) {
+        // What was composed stays, typed.
+        self.embed.input_method(Composition::unmark);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<Bounds<Pixels>> {
+        Some(self.caret)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _point: Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<usize> {
+        None
+    }
+}
+
+/// The pointer's shape for a `cursor` message's value (`protocol::cursors`).
+fn cursor_style(cursor: u32) -> CursorStyle {
+    use super::protocol::cursors;
+    match cursor {
+        cursors::POINTER => CursorStyle::PointingHand,
+        cursors::TEXT => CursorStyle::IBeam,
+        cursors::CROSSHAIR => CursorStyle::Crosshair,
+        cursors::GRAB => CursorStyle::OpenHand,
+        cursors::GRABBING => CursorStyle::ClosedHand,
+        cursors::NOT_ALLOWED => CursorStyle::OperationNotAllowed,
+        cursors::EW_RESIZE => CursorStyle::ResizeLeftRight,
+        cursors::NS_RESIZE => CursorStyle::ResizeUpDown,
+        cursors::NESW_RESIZE => CursorStyle::ResizeUpRightDownLeft,
+        cursors::NWSE_RESIZE => CursorStyle::ResizeUpLeftDownRight,
+        cursors::COL_RESIZE => CursorStyle::ResizeColumn,
+        cursors::ROW_RESIZE => CursorStyle::ResizeRow,
+        cursors::VERTICAL_TEXT => CursorStyle::IBeamCursorForVerticalLayout,
+        cursors::CONTEXT_MENU => CursorStyle::ContextualMenu,
+        cursors::COPY => CursorStyle::DragCopy,
+        cursors::ALIAS => CursorStyle::DragLink,
+        _ => CursorStyle::Arrow,
+    }
+}
+
+/// Now on `CLOCK_MONOTONIC`, the clock producers time frames on (Chromium's
+/// `base::TimeTicks` on Linux).
+fn monotonic_ns() -> u64 {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::frame_bounds;
+    use sumi::{point, px, size, Bounds};
+
+    #[test]
+    fn a_frame_is_never_stretched() {
+        for scale in [1.0_f32, 1.75, 2.0] {
+            let bounds = Bounds::new(point(px(250.0), px(8.0)), size(px(1388.0), px(937.0)));
+            let (w, h) = (
+                (1388.0 * scale).round() as u32,
+                (937.0 * scale).round() as u32,
+            );
+            // Made for the box (or a device pixel off): the whole box.
+            assert_eq!(frame_bounds(bounds, scale, w, h), bounds);
+            assert_eq!(frame_bounds(bounds, scale, w + 1, h - 1), bounds);
+            // Made for the size before a resize: its own size, from the top left, so a
+            // round avatar stays round (width and height scale the same).
+            for (fw, fh) in [(w - 300, h), (w + 200, h - 100), (w, h + 40)] {
+                let drawn = frame_bounds(bounds, scale, fw, fh);
+                assert_eq!(drawn.origin, bounds.origin);
+                let (sx, sy) = (
+                    f32::from(drawn.size.width) * scale / fw as f32,
+                    f32::from(drawn.size.height) * scale / fh as f32,
+                );
+                assert!(
+                    (sx - 1.0).abs() < 1e-4 && (sy - 1.0).abs() < 1e-4,
+                    "{scale}x {fw}x{fh}"
+                );
+            }
+        }
+    }
+}

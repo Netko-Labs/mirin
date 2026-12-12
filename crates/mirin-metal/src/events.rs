@@ -92,6 +92,13 @@ pub enum EventKind {
     /// (`false`); node id is `"root"`. An app whose menus have shortcuts
     /// hands a field the text keys (Select All, Copy) while one has it.
     Typing { typing: bool },
+    /// A field or `focusable` view with `onFocusChange` took the keyboard
+    /// (`focused`) or let it go, or, while it has it, the ring came or went
+    /// (`visible`: the keyboard moved it there last; `focus/report.rs`).
+    Focus { focused: bool, visible: bool },
+    /// A screen reader asked a view with `onAccessAction` to raise
+    /// (`increment`) or lower (`decrement`) its value (`value`).
+    AccessAction { action: AccessAction },
     /// The wheel or touchpad scrolled over a `view` with `onWheel`, in lines.
     Wheel { dx: f32, dy: f32 },
     /// A scroll view with `onScroll` stands somewhere else (`scroll.rs`).
@@ -103,6 +110,9 @@ pub enum EventKind {
     /// Files dragged over a `view` with `onDrop` (enter, over, leave), or
     /// dropped on it, in window coordinates, with the keyboard's modifiers.
     Drop(DropEvent),
+    /// A drag a `dragFiles` view started is over: `dropped` when a target
+    /// took it, false when it was cancelled or refused (`drag.rs`).
+    DragEnd { dropped: bool },
     /// The window's chrome: its effective title bar style and the area the
     /// compositor's window controls cover. Sent when the window opens and on
     /// every change (node id is `"root"`).
@@ -111,11 +121,26 @@ pub enum EventKind {
     /// draws its `material` views' panes, and the colour behind the first
     /// one (`#rrggbb`, none until it says), so words on the glass lean to
     /// it. Sent when either changes.
-    Glass { drawing: bool, tone: Option<String> },
+    Glass {
+        drawing: bool,
+        tone: Option<String>,
+        untinted: bool,
+    },
     /// The window became the active one, or stopped being it (node id is
     /// `"root"`): a selection in a window without focus turns neutral. Sent
     /// on each change; a window opens inactive until the platform says.
     Active { active: bool },
+    /// The window's appearance, light or dark, as the platform says it
+    /// (node id is `"root"`): the desktop's colour scheme on Linux (the
+    /// xdg-desktop-portal setting), the window's `NSAppearance` on macOS,
+    /// the system's app mode on Windows. Sent as the window opens and on
+    /// each change.
+    Appearance { dark: bool },
+    /// The window's scale factor, device pixels per point (node id is
+    /// `"root"`): 1, 1.75, 2… Sent with the window's first frame and on
+    /// each change (the window moved to a screen of another scale, or the
+    /// screen's changed), so a driver can draw a line one device pixel wide.
+    Scale { scale: f32 },
     /// A newly opened window painted its first frame (node id is `"root"`),
     /// so a driver can time an open; sent once per open.
     Frame,
@@ -149,6 +174,22 @@ pub struct KeyDown {
     pub shift: bool,
     pub platform: bool,
     pub repeat: bool,
+}
+
+/// What a screen reader asks of a value: one step up or down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessAction {
+    Increment,
+    Decrement,
+}
+
+impl AccessAction {
+    pub fn name(self) -> &'static str {
+        match self {
+            AccessAction::Increment => "increment",
+            AccessAction::Decrement => "decrement",
+        }
+    }
 }
 
 /// The modifier keys held during a press: Super is `platform`.
@@ -207,6 +248,8 @@ pub enum PointerPhase {
     Down,
     Move,
     Up,
+    /// A move with no button held, to a `pointerHover` view (`pointer.rs`).
+    Hover,
 }
 
 impl PointerPhase {
@@ -215,6 +258,7 @@ impl PointerPhase {
             PointerPhase::Down => "down",
             PointerPhase::Move => "move",
             PointerPhase::Up => "up",
+            PointerPhase::Hover => "hover",
         }
     }
 }
@@ -237,14 +281,19 @@ impl EventKind {
             EventKind::WindowKey { .. } => "windowkey",
             EventKind::Visibility { .. } => "visibility",
             EventKind::Typing { .. } => "typing",
+            EventKind::Focus { .. } => "focus",
+            EventKind::AccessAction { .. } => "accessaction",
             EventKind::Wheel { .. } => "wheel",
             EventKind::Scroll(_) => "scroll",
             EventKind::ImageError { .. } => "imageerror",
             EventKind::Resize => "resize",
             EventKind::Drop(_) => "drop",
+            EventKind::DragEnd { .. } => "dragend",
             EventKind::Chrome(_) => "chrome",
             EventKind::Glass { .. } => "glass",
             EventKind::Active { .. } => "active",
+            EventKind::Appearance { .. } => "appearance",
+            EventKind::Scale { .. } => "scale",
             EventKind::Frame => "frame",
             EventKind::Settled { .. } => "settled",
             EventKind::CloseRequest => "close-request",
@@ -260,6 +309,7 @@ impl EventKind {
             | EventKind::WindowKey { .. }
             | EventKind::Visibility { .. }
             | EventKind::Typing { .. }
+            | EventKind::Focus { .. }
             | EventKind::Layout { .. }
             | EventKind::Hover { .. }
             | EventKind::Pointer { .. }
@@ -269,9 +319,12 @@ impl EventKind {
             | EventKind::Scroll(_)
             | EventKind::Resize
             | EventKind::Drop(_)
+            | EventKind::DragEnd { .. }
             | EventKind::Chrome(_)
             | EventKind::Glass { .. }
             | EventKind::Active { .. }
+            | EventKind::Appearance { .. }
+            | EventKind::Scale { .. }
             | EventKind::Frame
             | EventKind::Settled { .. }
             | EventKind::CloseRequest => None,
@@ -280,6 +333,7 @@ impl EventKind {
             | EventKind::Key { value }
             | EventKind::ImageError { reason: value }
             | EventKind::Resync { reason: value } => Some(value),
+            EventKind::AccessAction { action } => Some(action.name()),
         }
     }
 }
@@ -321,6 +375,14 @@ impl EventSender {
 
     pub(crate) fn visibility(&self, visible: bool) {
         self.send("root", EventKind::Visibility { visible });
+    }
+
+    pub(crate) fn focus(&self, node_id: &str, focused: bool, visible: bool) {
+        self.send(node_id, EventKind::Focus { focused, visible });
+    }
+
+    pub(crate) fn access_action(&self, node_id: &str, action: AccessAction) {
+        self.send(node_id, EventKind::AccessAction { action });
     }
 
     pub(crate) fn typing(&self, typing: bool) {
@@ -432,6 +494,10 @@ impl EventSender {
         self.send(node_id, EventKind::Drop(event));
     }
 
+    pub(crate) fn drag_end(&self, node_id: &str, dropped: bool) {
+        self.send(node_id, EventKind::DragEnd { dropped });
+    }
+
     pub(crate) fn resize(&self, node_id: &str) {
         self.send(node_id, EventKind::Resize);
     }
@@ -444,13 +510,29 @@ impl EventSender {
         self.send("root", EventKind::Chrome(chrome));
     }
 
-    pub(crate) fn glass(&self, drawing: bool, tone: Option<u32>) {
+    pub(crate) fn glass(&self, drawing: bool, tone: Option<u32>, untinted: bool) {
         let tone = tone.map(|rgb| format!("#{:06x}", rgb & 0xff_ffff));
-        self.send("root", EventKind::Glass { drawing, tone });
+        self.send(
+            "root",
+            EventKind::Glass {
+                drawing,
+                tone,
+                untinted,
+            },
+        );
     }
 
     pub(crate) fn active(&self, active: bool) {
         self.send("root", EventKind::Active { active });
+    }
+
+    pub(crate) fn scale(&self, scale: f32) {
+        self.send("root", EventKind::Scale { scale });
+    }
+
+    pub(crate) fn appearance(&self, appearance: sumi::WindowAppearance) {
+        let dark = is_dark(appearance);
+        self.send("root", EventKind::Appearance { dark });
     }
 
     pub(crate) fn frame(&self) {
@@ -474,9 +556,26 @@ impl EventSender {
     }
 }
 
+/// Whether a platform appearance is a dark one (the vibrant ones too).
+fn is_dark(appearance: sumi::WindowAppearance) -> bool {
+    matches!(
+        appearance,
+        sumi::WindowAppearance::Dark | sumi::WindowAppearance::VibrantDark
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::text_hash;
+    use super::{is_dark, text_hash};
+
+    #[test]
+    fn the_dark_appearances_are_dark_and_the_light_ones_light() {
+        use sumi::WindowAppearance;
+        assert!(is_dark(WindowAppearance::Dark));
+        assert!(is_dark(WindowAppearance::VibrantDark));
+        assert!(!is_dark(WindowAppearance::Light));
+        assert!(!is_dark(WindowAppearance::VibrantLight));
+    }
 
     #[test]
     fn a_text_hashes_as_a_javascript_driver_hashes_its_string() {

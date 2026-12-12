@@ -2,14 +2,18 @@
 
 import type {
   DotsProps,
+  EmbedProps,
+  FocusOptions,
   ImageProps,
   SvgProps,
+  TextInputHandle,
   TextInputProps,
   TextProps,
   ViewHandle,
   ViewProps,
 } from "../types.ts";
 import type { PropCounts } from "./commit-log.ts";
+import type { CommandKind } from "./tree-sync.ts";
 
 /** What every host instance has: its identity, where it is, and its last head sent. */
 interface InstanceBase extends PropCounts {
@@ -79,6 +83,11 @@ export interface DotsInstance extends InstanceBase {
   props: DotsProps;
 }
 
+export interface EmbedInstance extends InstanceBase {
+  kind: "embed";
+  props: EmbedProps;
+}
+
 export interface ImageInstance extends InstanceBase {
   kind: "image";
   props: ImageProps;
@@ -90,7 +99,8 @@ export type HostInstance =
   | InputInstance
   | SvgInstance
   | ImageInstance
-  | DotsInstance;
+  | DotsInstance
+  | EmbedInstance;
 export type HostNode = HostInstance | RawTextInstance;
 /** What a node is attached to: another instance, or a root's container (a portal's target is an instance). */
 export type HostParent = HostInstance | Container;
@@ -100,8 +110,35 @@ export interface Container {
   children: HostNode[];
   /** Invoked after each commit; the renderer serializes and sends from here. */
   onCommit: () => void;
-  /** Sends the host a scroll line for node `id` (`ViewNode`), after the tree that has it. */
-  scroll?: (id: string, line: string) => void;
+  /**
+   * Sends the host a line for node `id` (`ViewNode`, `InputNode`: a scroll,
+   * the keyboard moved), after the tree that has it, to a host that takes
+   * lines of `kind`.
+   */
+  command?: (id: string, line: string, kind: CommandKind) => void;
+}
+
+/** The line that moves the keyboard to node `id`, or back to the window from it. */
+function focusLine(id: string, options: FocusOptions | undefined): string {
+  const visible = options?.visible;
+  return JSON.stringify({
+    focus: typeof visible === "boolean" ? { id, visible } : { id },
+  });
+}
+
+function blurLine(id: string): string {
+  return JSON.stringify({ blur: { id } });
+}
+
+/** Ask the host, through the root `node` is mounted in. */
+function ask(
+  node: { key: string; parent: HostParent | null },
+  line: string,
+  kind: CommandKind,
+): void {
+  let parent: HostParent | null = node.parent;
+  while (parent && parent.kind !== "root") parent = parent.parent;
+  parent?.command?.(node.key, line, kind);
 }
 
 /**
@@ -133,7 +170,7 @@ export class ViewNode implements ViewInstance, ViewHandle {
       typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : undefined;
     const [x, y] = [at(offset.x), at(offset.y)];
     if (x === undefined && y === undefined) return;
-    this.ask(JSON.stringify({ scrollTo: { id: this.key, x, y } }));
+    ask(this, JSON.stringify({ scrollTo: { id: this.key, x, y } }), "scroll");
   }
 
   scrollToEnd(): void {
@@ -143,13 +180,46 @@ export class ViewNode implements ViewInstance, ViewHandle {
   }
 
   scrollIntoView(): void {
-    this.ask(JSON.stringify({ scrollIntoView: { id: this.key } }));
+    ask(this, JSON.stringify({ scrollIntoView: { id: this.key } }), "scroll");
   }
 
-  private ask(line: string): void {
-    let parent: HostParent | null = this.parent;
-    while (parent && parent.kind !== "root") parent = parent.parent;
-    parent?.scroll?.(this.key, line);
+  focus(options?: FocusOptions): void {
+    ask(this, focusLine(this.key, options), "focus");
+  }
+
+  blur(): void {
+    ask(this, blurLine(this.key), "focus");
+  }
+}
+
+/** A mounted `<TextInput>`: what its `ref` holds (`TextInputHandle`). */
+export class InputNode implements InputInstance, TextInputHandle {
+  readonly kind = "input";
+  key: string;
+  children: HostNode[] = [];
+  parent: HostParent | null = null;
+  slot = -1;
+  propCount = -1;
+  styleCount = -1;
+  wire?: string;
+  head?: string;
+  headProps?: object;
+  base?: number;
+  selectedIn?: number;
+
+  constructor(
+    public id: number,
+    public props: TextInputProps,
+  ) {
+    this.key = String(id);
+  }
+
+  focus(options?: FocusOptions): void {
+    ask(this, focusLine(this.key, options), "focus");
+  }
+
+  blur(): void {
+    ask(this, blurLine(this.key), "focus");
   }
 }
 

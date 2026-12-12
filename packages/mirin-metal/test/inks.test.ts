@@ -136,7 +136,7 @@ describe("pulse", () => {
 
   test("the host's word is parsed", () => {
     const line =
-      '{"type":"protocol","nodeId":"root","patches":1,"fontWeights":true,"displayFont":true,"dots":true,"pulse":true}';
+      '{"type":"protocol","nodeId":"root","patches":1,"fontWeights":true,"displayFont":true,"dots":true,"pulse":true,"caretBlink":true,"tabularFigures":true}';
     expect(parseNativeEvent(line)).toEqual({
       type: "protocol",
       nodeId: "root",
@@ -145,7 +145,27 @@ describe("pulse", () => {
       displayFont: true,
       dots: true,
       pulse: true,
+      caretBlink: true,
+      tabularFigures: true,
     });
+  });
+
+  test("a text asks for figures of one width only when it says tabular-nums", async () => {
+    const transport = fakeTransport();
+    const root = render(
+      createElement(
+        View,
+        null,
+        createElement(Text, { style: { fontVariant: ["tabular-nums"] } }, "10.0.2.15"),
+        createElement(Text, { style: { fontVariant: [] } }, "Router"),
+      ),
+      transport,
+    );
+    await nextCommit();
+    const [figures, words] = lastTree(transport).children;
+    expect(figures?.props.tabular).toBe(true);
+    expect(words?.props.tabular).toBeUndefined();
+    root.unmount();
   });
 });
 

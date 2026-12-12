@@ -2,12 +2,14 @@ export {
   NO_GLASS,
   useHostProtocol,
   useWindowActive,
+  useWindowAppearance,
   useWindowChrome,
   useWindowGlass,
   type WindowGlass,
 } from "./chrome.ts";
 export {
   Dots,
+  Embed,
   Image,
   ScrollView,
   Svg,
@@ -25,19 +27,27 @@ export { type NativeHostOptions, type SurfaceOptions, spawnNativeHost } from "./
 export { type DriverEnvOptions, driverEnv } from "./launch.ts";
 export { textHash } from "./lib/text-hash.ts";
 export { createPortal, render } from "./render.ts";
+export { useWindowScale } from "./scale.ts";
 export type {
+  AccessibilityActionInfo,
   AccessibilityProps,
   AccessibilityRole,
+  AccessibilityState,
+  AccessibilityValue,
   Bounds,
   Color,
   Dimension,
   DotsProps,
   DragFiles,
   DropInfo,
+  EmbedProps,
+  FocusChangeInfo,
+  FocusOptions,
   FontWeight,
   FontWeightName,
   GridPlacement,
   GridTrack,
+  HostExit,
   ImageErrorInfo,
   ImageProps,
   KeyDownInfo,
@@ -61,6 +71,7 @@ export type {
   SvgProps,
   TextHighlight,
   TextInputDefaultProps,
+  TextInputHandle,
   TextInputKey,
   TextInputProps,
   TextInputStyle,
@@ -76,6 +87,9 @@ export type {
   ViewProps,
   ViewStyle,
   WheelInfo,
+  WindowAppearance,
   WindowChrome,
   WindowKeyInfo,
 } from "./types.ts";
+export type { ControlsOrigin } from "./window-controls.ts";
+export { useHideWindowControls, useWindowControlsOrigin } from "./window-controls.ts";

@@ -91,6 +91,19 @@ describe("render", () => {
     root.unmount();
   });
 
+  test("a motion is sent as transitionMs with the offsets and opacity it eases", async () => {
+    const transport = fakeTransport();
+    const style = { position: "absolute", left: -300, opacity: 0, transitionMs: 140 } as const;
+    const root = render(createElement(View, { style }), transport);
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props).toMatchObject({ absolute: true, left: -300, opacity: 0, transitionMs: 140 });
+    expect(
+      parseNativeEvent('{"type":"protocol","nodeId":"root","patches":1,"motion":true}'),
+    ).toEqual({ type: "protocol", nodeId: "root", patches: 1, motion: true });
+    root.unmount();
+  });
+
   test("press events re-render and send an updated tree", async () => {
     const transport = fakeTransport();
     const root = render(createElement(Counter), transport);
@@ -430,7 +443,7 @@ describe("TextInput", () => {
           testID: "doc",
           highlights: [
             { start: 0, end: 3, color: "#E5B13F40" },
-            { start: 8.4, end: 11, color: "#E5B13F99" },
+            { start: 8.4, end: 11, color: "#BD5B00", textColor: "#FFFFFF" },
           ],
           lineNumbers: { width: 36, color: "#1d1d1f66" },
         }),
@@ -440,9 +453,10 @@ describe("TextInput", () => {
     );
     await nextCommit();
     const [doc, plain] = JSON.parse(transport.sent.at(-1) ?? "").children;
+    // A highlight's words' own colour goes out only where it has one, so an older host still takes the rest.
     expect(doc.props.highlights).toEqual([
       { start: 0, end: 3, color: "#E5B13F40" },
-      { start: 8, end: 11, color: "#E5B13F99" },
+      { start: 8, end: 11, color: "#BD5B00", textColor: "#FFFFFF" },
     ]);
     expect(doc.props.lineNumbers).toEqual({ width: 36, color: "#1d1d1f66" });
     // None to draw: nothing sent, so a host without them still takes the field.
@@ -641,6 +655,29 @@ describe("TextInput", () => {
     const [plain, own] = JSON.parse(transport.sent.at(-1) ?? "").children;
     expect(plain.props.selectionColor).toBe("#00ff0033");
     expect(own.props.selectionColor).toBe("#ff000033");
+    expect(plain.props.selectionTextColor).toBeUndefined();
+    root.unmount();
+  });
+
+  test("TextInputDefaults gives fields the selected words' colour too, and a field's own wins", async () => {
+    const transport = fakeTransport();
+    const root = render(
+      createElement(
+        TextInputDefaults.Provider,
+        { value: { selectionColor: "#AD33F8", selectionTextColor: "#FFFFFF" } },
+        createElement(
+          View,
+          null,
+          createElement(TextInput, { value: "", testID: "plain" }),
+          createElement(TextInput, { value: "", testID: "own", selectionTextColor: "#000000" }),
+        ),
+      ),
+      transport,
+    );
+    await nextCommit();
+    const [plain, own] = JSON.parse(transport.sent.at(-1) ?? "").children;
+    expect(plain.props).toMatchObject({ selectionColor: "#AD33F8", selectionTextColor: "#FFFFFF" });
+    expect(own.props.selectionTextColor).toBe("#000000");
     root.unmount();
   });
 });
@@ -861,6 +898,59 @@ describe("file drag and drop", () => {
     expect(heard).toEqual([
       { phase: "drop", x: 5, y: 6, paths: ["/tmp/b"], ctrl: true, alt: false, shift: false },
     ]);
+  });
+
+  test("a drag out ends: dragend reaches onDragEnd, and its line parses", async () => {
+    const transport = fakeTransport();
+    const ended: unknown[] = [];
+    render(
+      createElement(View, {
+        dragFiles: { paths: ["/home/me/shot.png"] },
+        onDragEnd: (event: unknown) => ended.push(event),
+      }),
+      transport,
+    );
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props.onDragEnd).toBeUndefined();
+    transport.emit({ type: "dragend", nodeId: tree.props.id, dropped: true });
+    expect(ended).toEqual([{ dropped: true }]);
+    expect(parseNativeEvent('{"type":"dragend","nodeId":"n1","dropped":false}')).toEqual({
+      type: "dragend",
+      nodeId: "n1",
+      dropped: false,
+    });
+    expect(parseNativeEvent('{"type":"dragend","nodeId":"n1"}')).toBeNull();
+  });
+
+  test("pointerHover goes out only with onPointer, and hover phases parse", async () => {
+    const transport = fakeTransport();
+    const heard: unknown[] = [];
+    render(
+      createElement(
+        View,
+        { pointerHover: true },
+        createElement(View, {
+          pointerHover: true,
+          onPointer: (event: unknown) => heard.push(event),
+        }),
+      ),
+      transport,
+    );
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props.pointerHover).toBeUndefined();
+    expect(tree.children[0].props.pointerHover).toBe(true);
+    expect(
+      parseNativeEvent('{"type":"pointer","nodeId":"n1","phase":"hover","x":3,"y":4,"alt":true}'),
+    ).toEqual({
+      type: "pointer",
+      nodeId: "n1",
+      phase: "hover",
+      x: 3,
+      y: 4,
+      modifiers: { shift: false, control: false, alt: true, super: false },
+    });
   });
 
   test("the host's drop line parses, and nothing malformed does", () => {

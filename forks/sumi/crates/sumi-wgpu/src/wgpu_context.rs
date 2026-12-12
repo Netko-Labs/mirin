@@ -315,6 +315,15 @@ impl WgpuContext {
             );
         }
 
+        // mirin: import buffers other processes drew into (dmabufs, shown by
+        // `Window::paint_dmabuf`), where the Vulkan driver can.
+        if adapter
+            .features()
+            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
+        {
+            required_features |= wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
+        }
+
         let color_atlas_texture_format = Self::select_color_texture_format(adapter)?;
         let required_limits = wgpu::Limits::downlevel_defaults()
             .using_resolution(adapter.limits())

@@ -47,6 +47,18 @@ export interface ViewStyle {
    * one with the shadow. Needs a host that names `MIRIN_METAL_RESIDENT`.
    */
   heightTransitionMs?: number;
+  /**
+   * When the view's offsets (`top`, `left`, `right`, `bottom`) or `opacity`
+   * change, it moves to them over this many ms (ease-out cubic, at most
+   * 1000), drawn by the host at the display's rate only while it moves: one
+   * tree, not a frame each. It turns from where it is drawn, so a change
+   * midway never jumps; send the duration with the change (in slower than
+   * out). Presses, `onLayout` and a `material`'s glass follow the drawn
+   * place. Appearing doesn't animate, and Reduce Motion jumps to the end.
+   * Needs a host whose `protocol` event says `motion` (an older one refuses
+   * the tree).
+   */
+  transitionMs?: number;
   /** Width / height, e.g. `16 / 9`. */
   aspectRatio?: number;
   flexWrap?: "nowrap" | "wrap";
@@ -107,6 +119,17 @@ export interface ViewStyle {
   backgroundColor?: Color;
   /** Background while the pointer is over the view. */
   hoverBackgroundColor?: Color;
+  /**
+   * Background while the pointer is held down on the view (CSS `:active`),
+   * drawn by the host with no round trip through the app. Needs a host
+   * whose `protocol` event says `stateLooks` (an older one refuses the
+   * tree): send it as `useHostProtocol()` says.
+   */
+  pressedBackgroundColor?: Color;
+  /** Border color while the pointer is over the view (`stateLooks`, as `pressedBackgroundColor`). */
+  hoverBorderColor?: Color;
+  /** Border color while the pointer is held down on the view; wins over `hoverBorderColor` (`stateLooks`). */
+  pressedBorderColor?: Color;
   borderRadius?: number;
   borderWidth?: number;
   borderTopWidth?: number;
@@ -181,6 +204,13 @@ export interface TextStyle {
    * else is the default.
    */
   fontFamily?: "monospace" | "display" | "default";
+  /**
+   * `["tabular-nums"]`: figures of one width (OpenType `tnum`), so a number
+   * that changes keeps its place and numbers in a column line up. Needs a
+   * host whose `protocol` event says `tabularFigures` (an older one refuses
+   * the tree); a family without the feature draws its own figures.
+   */
+  fontVariant?: readonly "tabular-nums"[];
   opacity?: number;
   textAlign?: "left" | "center" | "right";
   fontStyle?: "normal" | "italic";
@@ -188,6 +218,13 @@ export interface TextStyle {
   lineHeight?: number;
   /** How far apart the text's tab stops are, in widths of its font's "0": 4 unless given (see `TextInputProps.tabSize`). */
   tabSize?: number;
+  /**
+   * The text's color while the nearest `<View>` around it is hovered (a menu
+   * item's words lit with it), drawn by the host with no round trip. Needs a
+   * host whose `protocol` event says `stateLooks` (an older one refuses the
+   * tree), and a patching one (it names the text).
+   */
+  hoverColor?: Color;
 }
 
 /** Appearance for a `<TextInput>`. */
@@ -244,7 +281,8 @@ export interface GridPlacement {
 
 /** A pointer phase on a view with `onPointer`, in window pixels. */
 export interface PointerInfo {
-  phase: "down" | "move" | "up";
+  /** `hover`: a move with no button held, only to a view with `pointerHover`. */
+  phase: "down" | "move" | "up" | "hover";
   x: number;
   y: number;
   /** The view's painted bounds when the event fired. */
@@ -358,6 +396,49 @@ export interface ViewHandle {
    * row a long list has not laid out yet is brought in too.
    */
   scrollIntoView(): void;
+  /**
+   * Give this view the keyboard, as Tab would (it must be `focusable`; a
+   * view behind the shown `focusTrap` is left alone). `visible` says
+   * whether its focus ring shows: `true` as if the keyboard had moved there,
+   * `false` as if a press had; left out, as whatever moved focus last.
+   * Needs a host whose `protocol` event says `focusCommands`; on an older
+   * one it does nothing.
+   */
+  focus(options?: FocusOptions): void;
+  /** Give the keyboard back to the window, when this view has it (`focusCommands`, as `focus`). */
+  blur(): void;
+}
+
+/** What `ViewHandle.focus()` and `TextInputHandle.focus()` take. */
+export interface FocusOptions {
+  /** Whether the focus ring shows (`:focus-visible`); whatever moved focus last when left out. */
+  visible?: boolean;
+}
+
+/**
+ * What a `<TextInput>`'s `ref` holds: `focus()` and `blur()`, as a view's
+ * (`ViewHandle`). A field shows its focus with its own border, so
+ * `visible` only says what `onFocusChange` hears.
+ */
+export interface TextInputHandle {
+  focus(options?: FocusOptions): void;
+  blur(): void;
+}
+
+/**
+ * A field or a `focusable` view took the keyboard (`focused`) or let it go,
+ * or, while it has it, its ring came or went (`visible`: the keyboard moved
+ * it there last, CSS `:focus-visible`; a press did not). Only changes are
+ * told; `visible` is false when `focused` is.
+ */
+export interface FocusChangeInfo {
+  focused: boolean;
+  visible: boolean;
+}
+
+/** A screen reader asks a slider or a spin button to go one step up or down. */
+export interface AccessibilityActionInfo {
+  action: "increment" | "decrement";
 }
 
 /** Painted bounds of a node in window pixels. */
@@ -380,6 +461,12 @@ export interface WindowChrome {
    * pixels from its top-left; keep it empty. `null` when there are none.
    */
   controls: Bounds | null;
+  /**
+   * The app can place the controls (`useWindowControlsOrigin`): Dashi's
+   * `dashi-chrome-v1` v6, on a host that takes the line. Absent or false,
+   * they stay where `controls` says, and the app lays out around them.
+   */
+  movable?: boolean;
 }
 
 /**
@@ -396,15 +483,67 @@ export interface AccessibilityProps {
   accessibilityRole?: AccessibilityRole;
   /** What it is called; on a view it stands for the text inside it. */
   accessibilityLabel?: string;
-  /** Selected (the option a combo box's selection is on), checked, expanded, disabled. */
-  accessibilityState?: {
-    selected?: boolean;
-    checked?: boolean;
-    expanded?: boolean;
-    disabled?: boolean;
-  };
+  /**
+   * Selected (the option a combo box's selection is on), checked (or
+   * `"mixed"`: a checkbox over some of its items), pressed (a toggle
+   * button), expanded, disabled; and `invalid`, `required`, `readonly`,
+   * `multiselectable`, `orientation`. All but the first five need a host
+   * whose `protocol` event says `accessRoles` (an older one refuses the
+   * tree), as `checked: "mixed"` does.
+   */
+  accessibilityState?: AccessibilityState;
+  /**
+   * A slider's, a progress bar's or a spin button's value: its range and
+   * where it stands (`min`, `max`, `now`), and the words for it (`text`,
+   * which is what is read: `"40%"`). React Native's name; needs
+   * `accessRoles`.
+   */
+  accessibilityValue?: AccessibilityValue;
   /** A change to it is announced as it happens (`polite` waits for a pause). */
   accessibilityLiveRegion?: "polite" | "assertive" | "none";
+  /**
+   * The nodes whose words name it, by their `nativeID` (a dialog by its
+   * title): its name when it has no `accessibilityLabel`. A name no mounted
+   * node has is left out. Needs `accessRoles`.
+   */
+  accessibilityLabelledBy?: string | readonly string[];
+  /** The nodes whose words describe it, by `nativeID` (a field by its hint or its error); `accessRoles`. */
+  accessibilityDescribedBy?: string | readonly string[];
+  /** The nodes it controls, by `nativeID` (a tab its panel, a combo box its list); `accessRoles`. */
+  accessibilityControls?: string | readonly string[];
+  /**
+   * The name other nodes' `accessibilityLabelledBy`, `accessibilityDescribedBy`
+   * and `accessibilityControls` call it by (React Native's name). A view
+   * with one is a node of the tree a screen reader never sees by itself, so
+   * it can be named. Needs `accessRoles`.
+   */
+  nativeID?: string;
+}
+
+/** `AccessibilityProps.accessibilityState`. */
+export interface AccessibilityState {
+  selected?: boolean;
+  checked?: boolean | "mixed";
+  pressed?: boolean | "mixed";
+  expanded?: boolean;
+  disabled?: boolean;
+  /** What was entered is not accepted. */
+  invalid?: boolean;
+  /** It must be filled. */
+  required?: boolean;
+  /** It can be read and not changed. */
+  readonly?: boolean;
+  /** More than one of its items can be selected. */
+  multiselectable?: boolean;
+  orientation?: "horizontal" | "vertical";
+}
+
+/** `AccessibilityProps.accessibilityValue`. */
+export interface AccessibilityValue {
+  min?: number;
+  max?: number;
+  now?: number;
+  text?: string;
 }
 
 export type AccessibilityRole =
@@ -429,7 +568,22 @@ export type AccessibilityRole =
   | "tab"
   | "tablist"
   | "dialog"
-  | "search";
+  | "search"
+  // The rest need a host whose `protocol` event says `accessRoles`.
+  | "radio"
+  | "radiogroup"
+  | "slider"
+  | "progressbar"
+  | "tabpanel"
+  | "separator"
+  | "tooltip"
+  | "toolbar"
+  | "menubar"
+  | "menuitemcheckbox"
+  | "menuitemradio"
+  | "spinbutton"
+  | "tree"
+  | "treeitem";
 
 export interface ViewProps extends AccessibilityProps {
   /**
@@ -479,6 +633,16 @@ export interface ViewProps extends AccessibilityProps {
    */
   focusRingShown?: boolean;
   /**
+   * A press inside this view leaves the keyboard where it is: the field or
+   * the focusable view that has it keeps it, as a web page's
+   * `onMouseDown={(e) => e.preventDefault()}` does (a combobox's list, whose
+   * field keeps typing while an option is pressed). A press anywhere else
+   * gives it back to the window, and a field there loses its focus border
+   * and caret. Needs a host whose `protocol` event says `keepsFocus` (an
+   * older one refuses the tree).
+   */
+  keepsFocus?: boolean;
+  /**
    * The keys no focused control takes: while no field or `onKeyDown` view
    * has the keyboard (the window has it, or a `focusable` view that doesn't
    * use the key: not Tab, Space, Enter, or an arrow in a group). Never takes
@@ -487,6 +651,21 @@ export interface ViewProps extends AccessibilityProps {
    * to type into gets its shortcuts this way.
    */
   onWindowKeyDown?: (event: WindowKeyInfo) => void;
+  /**
+   * A `focusable` view took the keyboard or let it go, or its ring came or
+   * went while it has it (`FocusChangeInfo`). Needs a host whose `protocol`
+   * event says `focusEvents`; an older one is not told of the handler, and
+   * never calls it.
+   */
+  onFocusChange?: (event: FocusChangeInfo) => void;
+  /**
+   * A screen reader asks this view (a `slider`, a `spinbutton`) to go one
+   * step up or down: AT-SPI's `increment` and `decrement`, and its
+   * `SetCurrentValue`, which goes one step toward the value asked. Needs a
+   * host whose `protocol` event says `accessRoles`; an older one is not told
+   * of the handler.
+   */
+  onAccessibilityAction?: (event: AccessibilityActionInfo) => void;
   /** Pointer entered (`true`) or left (`false`) the view. */
   onHoverChange?: (hovered: boolean, bounds?: Bounds) => void;
   /**
@@ -510,6 +689,14 @@ export interface ViewProps extends AccessibilityProps {
    * under the pointer captures it.
    */
   onPointer?: (event: PointerInfo) => void;
+  /**
+   * With `onPointer`: the pointer's moves over the window while no button is
+   * held come too, as `hover` phases with the modifiers held (a modifier
+   * pressed or let go sends one where the pointer is). The first such view
+   * in the tree hears them. For a picker that follows the pointer (a
+   * selection's loupe), not for every row of a list.
+   */
+  pointerHover?: boolean;
   /** Right-click, in window pixels, with the modifiers held. Only the innermost `onContextMenu` view fires. */
   onContextMenu?: (event: { x: number; y: number; modifiers: Modifiers }) => void;
   /**
@@ -543,6 +730,8 @@ export interface ViewProps extends AccessibilityProps {
   dragFiles?: DragFiles;
   /** Files dragged over this view or dropped on it. */
   onDrop?: (event: DropInfo) => void;
+  /** A drag this view's `dragFiles` started is over: `dropped` when a target took it, false when cancelled or refused. */
+  onDragEnd?: (event: { dropped: boolean }) => void;
   /**
    * The view's opacity in a loop (a tag that breathes), drawn by the host a
    * few steps a second, never every frame; it stands still at `to` under
@@ -562,6 +751,17 @@ export interface ViewProps extends AccessibilityProps {
    * refuses the tree).
    */
   material?: Material;
+  /**
+   * `false`: the compositor fills the view with its `material` without the
+   * material's tint or its contrast floor (the blur, the colour lift, the
+   * grain and the edges only), and the view's children lay their own tint
+   * and keep their own words' contrast (an app whose person picks its
+   * glass's colour). Only where the compositor can (`useWindowGlass().untinted`;
+   * Dashi's `dashi-chrome-v1` v5): elsewhere the pane keeps its tint. Needs
+   * a host whose `protocol` event says `materialTint` (an older one refuses
+   * the tree). `true`, or left out: tinted.
+   */
+  materialTint?: boolean;
   /** Stable handle for checks and tools (`root.nodeId(testID)`); never rendered. */
   testID?: string;
   children?: ReactNode;
@@ -609,12 +809,22 @@ export interface DotsProps {
 
 export interface TextProps {
   style?: TextStyle;
+  /** The name other nodes' accessibility relations call it by (`AccessibilityProps.nativeID`). */
+  nativeID?: string;
   /** Keep on one line and cut with an ellipsis instead of wrapping. */
   numberOfLines?: 1;
   children?: ReactNode;
 }
 
 export interface TextInputProps extends AccessibilityProps {
+  /** Receives a `TextInputHandle` (`focus`, `blur`). */
+  ref?: Ref<TextInputHandle>;
+  /**
+   * The field took the keyboard or let it go, or the keyboard or a press
+   * moved it there last (`FocusChangeInfo.visible`). Needs a host whose
+   * `protocol` event says `focusEvents`; an older one is not told of it.
+   */
+  onFocusChange?: (event: FocusChangeInfo) => void;
   /**
    * Controlled value. Setting the text the field last reported leaves the
    * native buffer alone; any other value replaces it. Keys typed before
@@ -705,6 +915,12 @@ export interface TextInputProps extends AccessibilityProps {
   /** Drawn behind selected text; defaults to the nearest `TextInputDefaults`, else a translucent blue. */
   selectionColor?: Color;
   /**
+   * The selected words' own colour, over the runs (a theme's white on a deep selection); defaults to the nearest
+   * `TextInputDefaults`, else the field's colour. Only a host whose `protocol` event says `selectedText` draws it
+   * (an older one refuses the tree): send it as `useHostProtocol()` says.
+   */
+  selectionTextColor?: Color;
+  /**
    * How parts of the text are drawn (a Markdown note formatted as it is typed):
    * the value stays plain text, and the caret, selection and edits work as in
    * plain text. Later runs win where they overlap. A host without
@@ -735,6 +951,12 @@ export interface TextHighlight {
   start: number;
   end: number;
   color: Color;
+  /**
+   * Its words' own colour, over the runs (a theme's white on a deep wash); the field's colour without it. Only a
+   * host whose `protocol` event says `highlightText` draws it (an older one refuses the tree): send it as
+   * `useHostProtocol()` says.
+   */
+  textColor?: Color;
 }
 
 /** A multiline field's line-number gutter (`TextInput`'s `lineNumbers`). */
@@ -786,6 +1008,7 @@ export interface TextSelection {
 /** What every `<TextInput>` below a `TextInputDefaults` provider takes unless it says otherwise. */
 export interface TextInputDefaultProps {
   selectionColor?: Color;
+  selectionTextColor?: Color;
 }
 
 export interface SvgProps {
@@ -831,6 +1054,39 @@ export interface ImageProps {
   };
 }
 
+/**
+ * What another process draws, shown in the box without a copy: a browser
+ * engine's page, a video. The producer listens on `socket` (a
+ * `SOCK_SEQPACKET` Unix socket) and sends its frames as GPU buffers
+ * (dmabufs); the host tells it the box's size and scale, and sends it the
+ * pointer, the wheel and the keys straight from the host (a press on the
+ * embed gives it the keyboard), not through the app. The protocol is in
+ * `docs/metal.md`, "Embedded surfaces (Linux)". The connection lasts while
+ * the element stays mounted, and connects again when the producer comes
+ * back. Linux only: elsewhere the box stays empty. Needs a host whose
+ * `protocol` event says `embed` (an older one refuses the tree).
+ */
+export interface EmbedProps {
+  /** The producer's socket: an absolute path. */
+  socket: string;
+  /**
+   * Shortcuts the window hears (`onWindowKey`) instead of the producer while
+   * the embed has the keyboard: "ctrl+l", "ctrl+shift+tab", "super+1". The
+   * modifiers (`ctrl`, `alt`, `shift`, `super`) must be exactly those named;
+   * the key is its name as `onWindowKey` gives it. Needs a host whose
+   * `protocol` event says `embedKeys` (an older one refuses the tree).
+   */
+  passKeys?: readonly string[];
+  style?: {
+    width?: number;
+    height?: number;
+    borderRadius?: number;
+    opacity?: number;
+    /** `1` or more fills the parent's free space. */
+    flex?: number;
+  };
+}
+
 /** Painted bounds of one node, in window pixels (from a `layout` query). */
 export interface LayoutNode {
   id: string;
@@ -839,6 +1095,9 @@ export interface LayoutNode {
   width: number;
   height: number;
 }
+
+/** A window's appearance, as the platform says it (`useWindowAppearance`). */
+export type WindowAppearance = "light" | "dark";
 
 /** An interaction event coming back from the native UI. */
 export type NativeEvent =
@@ -876,6 +1135,10 @@ export type NativeEvent =
    * `onKeyDown` is not typing. A host older than this never sends it.
    */
   | { type: "typing"; nodeId: "root"; typing: boolean }
+  /** A field or a view with `onFocusChange` took the keyboard or let it go, or its ring came or went. */
+  | ({ type: "focus"; nodeId: string } & FocusChangeInfo)
+  /** A screen reader asked a view with `onAccessibilityAction` for a step of its value. */
+  | ({ type: "accessaction"; nodeId: string } & AccessibilityActionInfo)
   /**
    * The host applies tree patches of protocol `patches` (sent once, as it
    * starts): `render` then sends only what each commit changed. A host older
@@ -905,6 +1168,7 @@ export type NativeEvent =
    * one that takes `fontFamily: "display"`, `dots` from one that draws
    * `<Dots>`, and `pulse` from one that takes a view's `pulse` and
    * `setReduceMotion`: an older host refuses a tree with any of them.
+   * Under Reduce Motion a caret also blinks twice, hard, then stays.
    */
   | {
       type: "protocol";
@@ -926,8 +1190,51 @@ export type NativeEvent =
       displayFont?: boolean;
       dots?: boolean;
       pulse?: boolean;
+      /**
+       * It blinks a field's caret (a fade on a 1,250 ms cycle, steady while
+       * typing, still after about 10 s) and takes `setCaretBlink`.
+       */
+      caretBlink?: boolean;
+      /** It eases a view's offsets and opacity (`transitionMs`; an older one refuses a tree with it). */
+      motion?: boolean;
       glass?: boolean;
+      /** It takes a view's `materialTint` (an older one refuses a tree with it). */
+      materialTint?: boolean;
+      /** It takes a view's `keepsFocus`, and a press outside a focused field blurs it (an older one refuses a tree with it). */
+      keepsFocus?: boolean;
       focusGap?: boolean;
+      /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
+      selectedText?: boolean;
+      /** It draws a highlight's words in its `textColor` (an older one refuses a tree with it). */
+      highlightText?: boolean;
+      /** It takes `focus()` and `blur()` (`ViewHandle`, `TextInputHandle`). */
+      focusCommands?: boolean;
+      /** It tells a field or a view with `onFocusChange` of the keyboard. */
+      focusEvents?: boolean;
+      /** Home and End move to a `focusGroup`'s first and last member. */
+      groupEnds?: boolean;
+      /**
+       * It takes the roles, states, `accessibilityValue`, relations by
+       * `nativeID` and `onAccessibilityAction` an older one refuses.
+       */
+      accessRoles?: boolean;
+      /**
+       * It draws `pressedBackgroundColor`, `hoverBorderColor`,
+       * `pressedBorderColor` and a text's `hoverColor` (an older one refuses them).
+       */
+      stateLooks?: boolean;
+      /** It draws a text's `fontVariant: ["tabular-nums"]` (an older one refuses a tree with it). */
+      tabularFigures?: boolean;
+      /** It takes `setExclusiveZone` (an older one refuses the line and keeps the zone it opened with). */
+      exclusiveZone?: boolean;
+      /** It draws `<Embed>` (an older one refuses a tree with it). */
+      embed?: boolean;
+      /** An `<Embed>` takes `passKeys` and shows the producer's cursor (an older one refuses a tree with `passKeys`). */
+      embedKeys?: boolean;
+      /** It takes the `windowControls` line (`useHideWindowControls`; an older one refuses it). */
+      windowControls?: boolean;
+      /** It takes the `windowControlsOrigin` line (`useWindowControlsOrigin`; an older one refuses it). */
+      windowControlsOrigin?: boolean;
     }
   /**
    * The answer to a `settle` simulation: the window has settled (`quiet`),
@@ -955,6 +1262,7 @@ export type NativeEvent =
   /** An image with `onError` could not be drawn: why. */
   | { type: "imageerror"; nodeId: string; error: string }
   | ({ type: "drop"; nodeId: string } & DropInfo)
+  | { type: "dragend"; nodeId: string; dropped: boolean }
   | { type: "resize"; nodeId: string; bounds: Bounds }
   | { type: "layout"; nodeId: "root"; nodes: LayoutNode[] }
   | ({ type: "chrome"; nodeId: "root" } & WindowChrome)
@@ -964,13 +1272,36 @@ export type NativeEvent =
    * (`#rrggbb`; null until it says). Sent when either changes; a host whose
    * `protocol` event says `focusGap` sends it.
    */
-  | { type: "glass"; nodeId: "root"; drawing: boolean; tone: string | null }
+  | {
+      type: "glass";
+      nodeId: "root";
+      drawing: boolean;
+      tone: string | null;
+      /**
+       * The compositor leaves the tint out of a `materialTint: false` view's
+       * pane (a host whose `protocol` line says `materialTint` says it; left
+       * out: it tints every pane).
+       */
+      untinted?: boolean;
+    }
   /**
    * The window became the active one or stopped being it (`useWindowActive`):
    * a selection in a window without focus turns neutral. A host whose
    * `protocol` event says `focusGap` sends it.
    */
   | { type: "active"; nodeId: "root"; active: boolean }
+  /**
+   * The window's appearance, light or dark, as the platform says it
+   * (`useWindowAppearance`): the desktop's colour scheme on Linux, the
+   * window's appearance on macOS, the app mode on Windows. Sent as the
+   * window opens and on each change.
+   */
+  | { type: "appearance"; nodeId: "root"; appearance: WindowAppearance }
+  /**
+   * The window's scale factor, device pixels per point (`useWindowScale`):
+   * sent with the window's first frame and on each change.
+   */
+  | { type: "scale"; nodeId: "root"; scale: number }
   /** A newly opened window painted its first frame (once per open). */
   | { type: "frame"; nodeId: "root" }
   /**
@@ -1021,8 +1352,7 @@ export type SimCommand =
    * answer, and what the app does in answer to the events before
    * `settled` is applied after it, so a check that presses
    * something sends `settle` again once its driver has answered, until a
-   * round brings nothing new (`bench/layout-check.tsx` in
-   * `@mirinjs/metal-ui`). Only a host whose `protocol` event says
+   * round brings nothing new (`bench/layout-check.tsx`). Only a host whose `protocol` event says
    * `settle: true` takes it; one from before refuses the line. With
    * `MIRIN_METAL_CHECK=1` in the host's environment the window hears no
    * input but simulated input, animations run to their end at once, and
@@ -1043,7 +1373,31 @@ export type SimCommand =
    * host whose `protocol` event says `activation: true` takes them; one
    * from before logs "unknown action" and stays as it was.
    */
-  | { kind: "window"; action: "activate" | "deactivate" };
+  | { kind: "window"; action: "activate" | "deactivate" }
+  /**
+   * Press the left button over node `id` (or at `x`, `y`) and let it go
+   * where the pointer is, through the host's real mouse dispatch: a view's
+   * `pressedBackgroundColor` shows between the two, and an `up` over the
+   * view pressed is a click. Only a host whose `protocol` event says
+   * `stateLooks` takes them.
+   */
+  | { kind: "down"; id: string }
+  | { kind: "down"; x: number; y: number }
+  | { kind: "up" }
+  /**
+   * A screen reader's step of view `id`'s value (`onAccessibilityAction`).
+   * Only a host whose `protocol` event says `accessRoles` takes it.
+   */
+  | { kind: "accessaction"; id: string; action: "increment" | "decrement" };
+
+/**
+ * How the host process ended: its exit code, or the signal that ended it
+ * (`code` null). A host that stopped on an error says why on its stderr.
+ */
+export interface HostExit {
+  code: number | null;
+  signal: string | null;
+}
 
 /**
  * The channel to the native renderer. `spawnNativeHost` provides the stdio
@@ -1054,6 +1408,11 @@ export type SimCommand =
  * capability (`spawnNativeHost(binary, { capabilities: ["shell.toplevels"] })`).
  */
 export interface NativeHostTransport extends NativeTransport {
+  /**
+   * The host process ended, and how; alongside `onClose`, for a driver that
+   * logs why its window went away. A listener added after it ended hears it now.
+   */
+  onExit(listener: (exit: HostExit) => void): void;
   /** Windows appearing, changing, and closing; replays nothing on attach. */
   onToplevel(listener: (event: ToplevelEvent) => void): void;
   /** Activate, minimize, maximize, or close another window. */
@@ -1086,6 +1445,16 @@ export interface NativeHostTransport extends NativeTransport {
    */
   setMinSize(width: number, height: number): void;
   /**
+   * Move a layer surface's exclusive zone, in px (-1 or more; the surface's
+   * `exclusiveZone` is the first): a panel whose row grew while it is open (a
+   * menu bar whose words grew), sent after its new `setSize`, which the host
+   * applies first, so the compositor moves windows out of its way as it
+   * grows. A window that is no layer surface ignores it. A host whose
+   * `protocol` event does not say `exclusiveZone` refuses the line (on
+   * stderr) and keeps the zone it opened with.
+   */
+  setExclusiveZone(zone: number): void;
+  /**
    * Open the window of a host spawned with `deferred: true`: once, or again
    * after `hide()` on a host that names `MIRIN_METAL_RESIDENT` (an open while
    * the window is shown is refused by the host).
@@ -1104,6 +1473,12 @@ export interface NativeHostTransport extends NativeTransport {
    * whose `protocol` event does not say `pulse` refuses the line (on stderr).
    */
   setReduceMotion(reduce: boolean): void;
+  /**
+   * Turn the caret's blink on or off for the host (on unless said): off,
+   * every field's caret is steady. Kept across `hide()` and `open()`. A host
+   * whose `protocol` event does not say `caretBlink` refuses the line (on stderr).
+   */
+  setCaretBlink(on: boolean): void;
 }
 
 /** What a window is: what `open()` takes for a host spawned deferred. */

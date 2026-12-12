@@ -18,8 +18,14 @@ use std::rc::Rc;
 
 use sumi::{fill, point, px, size, Bounds, Hsla, Pixels, Point, TextLayout, Window};
 
+pub(crate) mod blink;
+
 #[cfg(test)]
 mod tests;
+
+// The caret drawn through the host's `RootView` on sumi's test platform.
+#[cfg(test)]
+mod drawn_tests;
 
 /// Where a laid-out text's bytes are on screen: GPUI's `TextLayout` (after
 /// its prepaint), or a stand-in in tests.
@@ -111,8 +117,18 @@ pub(crate) fn placeholder_inset(scale: f32) -> Pixels {
 }
 
 /// Paint the caret before byte `index` of a laid-out text, in the ink the
-/// text is drawn in, on whole device pixels so it stays crisp.
-pub(crate) fn paint_caret(layout: &TextLayout, text: &str, index: usize, window: &mut Window) {
+/// text is drawn in at `opacity` (its blink, `blink.rs`), on whole device
+/// pixels so it stays crisp.
+pub(crate) fn paint_caret(
+    layout: &TextLayout,
+    text: &str,
+    index: usize,
+    opacity: f32,
+    window: &mut Window,
+) {
+    if opacity <= 0.0 {
+        return;
+    }
     let scale = window.scale_factor();
     let width = caret_width(scale);
     let Some(mut bar) = caret_bar(layout, text, index, width) else {
@@ -120,7 +136,7 @@ pub(crate) fn paint_caret(layout: &TextLayout, text: &str, index: usize, window:
     };
     bar.origin.x = px((f32::from(bar.origin.x) * scale).round() / scale);
     let ink = window.text_style().color;
-    window.paint_quad(fill(bar, ink));
+    window.paint_quad(fill(bar, ink.opacity(opacity.min(1.0))));
 }
 
 /// Paint the wash behind the selected bytes `range` of a laid-out text.

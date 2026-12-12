@@ -1269,6 +1269,12 @@ pub enum TextInputStateChange {
     ContentChanged,
 }
 
+// mirin: told once a file drag the app started ends.
+/// Called once when a drag [`crate::Window::start_file_drag`] began ends:
+/// `true` when a target took the drop, `false` when it was cancelled or
+/// refused.
+pub type FileDragEnded = Box<dyn FnOnce(bool)>;
+
 #[expect(missing_docs)]
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
@@ -1367,6 +1373,23 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     // mirin: Dashi's unified title bar.
     /// Called when `chrome_controls` changes.
     fn on_chrome_changed(&self, _callback: Box<dyn FnMut()>) {}
+    // mirin: Dashi's unified title bar.
+    /// Hides the window controls drawn over a window whose title bar appears
+    /// transparent (Dashi's unified window: presses there go to the window;
+    /// macOS's traffic lights), or shows them again. Nothing where the
+    /// platform can't, and nothing to a window with a standard title bar.
+    fn set_chrome_controls_visible(&self, _visible: bool) {}
+    // mirin: Dashi's unified title bar.
+    /// Whether the app can place the compositor-drawn window controls
+    /// (`set_chrome_controls_origin`): false where it can't.
+    fn chrome_controls_movable(&self) -> bool {
+        false
+    }
+    // mirin: Dashi's unified title bar.
+    /// Puts the compositor-drawn window controls' area at `origin` (window
+    /// coordinates), or back where the platform puts it (`None`); then
+    /// `chrome_controls` reports the new area. Nothing where it can't.
+    fn set_chrome_controls_origin(&self, _origin: Option<Point<Pixels>>) {}
     /// Whether the platform draws glass for this window now: the panes of a
     /// drawn scene (`Scene::glass`) reach a compositor that fills them. When
     /// it changes, the platform asks for the window to be drawn again.
@@ -1379,6 +1402,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// words on the glass can lean to it; `None` until it says.
     fn glass_tone(&self) -> Option<u32> {
         None
+    }
+    // mirin: Dashi's glass.
+    /// Whether a pane painted untinted (`GlassPane::tinted` false) is drawn
+    /// without the material's tint (Dashi's `dashi_glass_v1` version 5).
+    fn glass_untints(&self) -> bool {
+        false
     }
     // mirin: Dashi's glass.
     /// Called when `is_glass_available` or `glass_tone` changes.
@@ -1449,6 +1478,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         _paths: &[std::path::PathBuf],
         _icon: Option<&std::path::Path>,
         _icon_size: u32,
+        _ended: Option<FileDragEnded>,
     ) -> bool {
         false
     }
@@ -1879,10 +1909,71 @@ pub trait PlatformAtlas {
     ) -> Result<Option<AtlasTile>>;
     fn remove(&self, key: &AtlasKey);
 
+    /// mirin: the tile showing `image`, a buffer another process drew into,
+    /// imported on first use and kept by [`DmaBufImage::id`] until
+    /// [`PlatformAtlas::release_dmabuf`]. `None` where the renderer can't
+    /// import buffers (another backend, or a driver without the extensions).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn import_dmabuf(&self, _image: &DmaBufImage) -> Result<Option<AtlasTile>> {
+        Ok(None)
+    }
+
+    /// mirin: forgets the texture imported for the buffer `id`, once its
+    /// producer has retired the buffer. Unknown ids are ignored.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn release_dmabuf(&self, _id: u64) {}
+
+    /// mirin: the DRM format modifiers a buffer of `fourcc` can be imported
+    /// with, one plane each, so a producer allocates buffers the renderer
+    /// takes. Empty where the renderer can't import buffers.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn dmabuf_modifiers(&self, _fourcc: u32) -> Vec<u64> {
+        Vec::new()
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     fn contains(&self, _key: &AtlasKey) -> bool {
         false
     }
+}
+
+/// mirin: a single-plane GPU buffer (a Linux dmabuf) that another process
+/// drew into, such as a web page from a browser engine, shown by
+/// [`Window::paint_dmabuf`](crate::Window::paint_dmabuf) without a copy.
+///
+/// The producer must have finished drawing before the buffer is painted
+/// (wait on its fence first), and must not draw into it again until the
+/// consumer says it is done with it.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[derive(Debug)]
+pub struct DmaBufImage {
+    /// The producer's name for this buffer. A producer reuses a few buffers
+    /// in turn, and the renderer imports each one once, by this id.
+    pub id: u64,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The DRM fourcc of its pixels. `AR24` (ARGB8888) and `AB24`
+    /// (ABGR8888) are drawn; formats without alpha are refused, since the
+    /// renderer would read their padding as alpha.
+    pub fourcc: u32,
+    /// The DRM format modifier of its layout.
+    pub modifier: u64,
+    /// The plane's offset in bytes.
+    pub offset: u32,
+    /// The plane's row stride in bytes.
+    pub stride: u32,
+    /// The dmabuf. Importing duplicates it, so this one stays the caller's.
+    pub fd: std::os::fd::OwnedFd,
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+impl DmaBufImage {
+    /// DRM_FORMAT_ARGB8888: B, G, R, A bytes in memory.
+    pub const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+    /// DRM_FORMAT_ABGR8888: R, G, B, A bytes in memory.
+    pub const ABGR8888: u32 = u32::from_le_bytes(*b"AB24");
 }
 
 #[doc(hidden)]

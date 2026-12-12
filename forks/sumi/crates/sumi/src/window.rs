@@ -2922,6 +2922,35 @@ impl Window {
         self.platform_window.chrome_controls()
     }
 
+    // mirin: Dashi's unified title bar, and macOS's traffic lights.
+    /// Hides the window controls drawn over a window that asked for a
+    /// transparent title bar, or shows them again: Dashi's (where its
+    /// compositor can; `chrome_controls` keeps reporting their area) or, on
+    /// macOS, the native title bar's. A window with a standard title bar,
+    /// and every other platform, keeps them.
+    pub fn set_window_controls_visible(&self, visible: bool) {
+        self.platform_window.set_chrome_controls_visible(visible);
+    }
+
+    // mirin: Dashi's unified title bar.
+    /// Whether `set_window_controls_origin` places the window controls: on
+    /// Dashi from dashi-chrome-v1 version 6. False elsewhere, macOS
+    /// included (it reports no controls' area for an app to place them by;
+    /// its native lights move with `set_traffic_light_position`).
+    pub fn window_controls_movable(&self) -> bool {
+        self.platform_window.chrome_controls_movable()
+    }
+
+    // mirin: Dashi's unified title bar.
+    /// Puts the compositor-drawn window controls' area at `origin` (window
+    /// coordinates, top-left), or back where the platform puts them
+    /// (`None`). The compositor draws them and takes their presses there,
+    /// and `chrome_controls` then reports the area there. Nothing where
+    /// `window_controls_movable` is false.
+    pub fn set_window_controls_origin(&self, origin: Option<Point<Pixels>>) {
+        self.platform_window.set_chrome_controls_origin(origin);
+    }
+
     // mirin: see `chrome_controls`.
     /// Registers a callback to be invoked when `chrome_controls` changes.
     pub fn observe_window_chrome(
@@ -2939,6 +2968,13 @@ impl Window {
     /// last said it (`0xRRGGBB`), or `None` until it says.
     pub fn glass_tone(&self) -> Option<u32> {
         self.platform_window.glass_tone()
+    }
+
+    // mirin: Dashi's glass.
+    /// Whether the platform leaves the tint out of a pane painted untinted
+    /// ([`Self::paint_glass`]); where it can't, such a pane is tinted.
+    pub fn glass_untints(&self) -> bool {
+        self.platform_window.glass_untints()
     }
 
     // mirin: see `glass_tone`.
@@ -3649,14 +3685,17 @@ impl Window {
     /// gets them (as a file drop). Call it while the pressed button is still
     /// held. False where it can't start. (A gpui drag with an
     /// `external_drag_payload` hands itself to the platform as it leaves the
-    /// window instead.)
+    /// window instead.) One PNG file is offered as `image/png` too. `ended`
+    /// hears, once, whether a target took the drop.
     pub fn start_file_drag(
         &self,
         paths: &[std::path::PathBuf],
         icon: Option<&std::path::Path>,
         icon_size: u32,
+        ended: Option<crate::FileDragEnded>,
     ) -> bool {
-        self.platform_window.start_file_drag(paths, icon, icon_size)
+        self.platform_window
+            .start_file_drag(paths, icon, icon_size, ended)
     }
 
     // mirin: session-lock surfaces for a lock screen.
@@ -5156,12 +5195,15 @@ impl Window {
     /// behind the window, in the frame being painted (`glass.rs`). Paint
     /// nothing opaque under it. Panes go with the frame whether or not the
     /// platform draws them; check [`Self::is_glass_available`] to decide on a
-    /// fill instead. This method should only be called during the paint phase.
+    /// fill instead. Not `tinted`: the material without its tint, for an
+    /// element that paints its own ([`Self::glass_untints`]). This method
+    /// should only be called during the paint phase.
     pub fn paint_glass(
         &mut self,
         bounds: Bounds<Pixels>,
         corner_radius: Pixels,
         material: crate::GlassMaterial,
+        tinted: bool,
     ) {
         self.invalidator.debug_assert_paint();
         let shown = bounds.intersect(&self.content_mask().bounds);
@@ -5173,6 +5215,7 @@ impl Window {
             shape: bounds,
             corner_radius,
             material,
+            tinted,
         });
     }
 
@@ -5764,7 +5807,12 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let opacity = self.element_opacity();
-        let snapped_bounds = self.snap_bounds(quad.bounds);
+        let snapped_bounds = crate::util::snap_round_square(
+            quad.bounds,
+            &quad.corner_radii,
+            self.snap_bounds(quad.bounds),
+            self.scale_factor(),
+        );
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
             order: 0,
@@ -6404,6 +6452,59 @@ impl Window {
         });
     }
 
+    /// mirin: paints a buffer another process drew into (a dmabuf) over
+    /// `bounds`, stretched to fill them, with `corner_radii`, clipped like any
+    /// sprite. Returns `false` when this renderer can't import buffers, so the
+    /// caller can say so instead of showing nothing.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn paint_dmabuf(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        image: &crate::DmaBufImage,
+    ) -> Result<bool> {
+        self.invalidator.debug_assert_paint();
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO {
+            return Ok(true);
+        }
+        let Some(tile) = self.sprite_atlas.import_dmabuf(image)? else {
+            return Ok(false);
+        };
+        let content_mask = self.snapped_content_mask();
+        let corner_radii = corner_radii
+            .clamp_radii_for_quad_size(bounds.size)
+            .scale(self.scale_factor());
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            pad: 0,
+            grayscale: false.into(),
+            bounds: self.snap_bounds(bounds),
+            content_mask,
+            corner_radii,
+            tile,
+            opacity,
+        });
+        Ok(true)
+    }
+
+    /// mirin: the DRM format modifiers [`Window::paint_dmabuf`] takes for a
+    /// buffer of `fourcc` (one plane each), for a producer to allocate
+    /// with. Empty where the renderer can't import buffers.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn dmabuf_modifiers(&self, fourcc: u32) -> Vec<u64> {
+        self.sprite_atlas.dmabuf_modifiers(fourcc)
+    }
+
+    /// mirin: forgets the texture imported for the dmabuf `id`
+    /// ([`Window::paint_dmabuf`]), once its producer has retired the buffer.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn release_dmabuf(&self, id: u64) {
+        self.sprite_atlas.release_dmabuf(id);
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         for frame_index in 0..data.frame_count() {
@@ -6871,6 +6972,7 @@ impl Window {
                 keystroke: keystroke.clone(),
                 is_held: false,
                 prefer_character_input: false,
+                key_code: None,
             }),
             cx,
         );
@@ -7772,6 +7874,7 @@ impl Window {
                 keystroke: replay.keystroke.clone(),
                 is_held: false,
                 prefer_character_input: true,
+                key_code: None,
             };
 
             cx.propagate_event = true;
@@ -10413,6 +10516,7 @@ mod tests {
                     keystroke: Keystroke::parse("down").expect("valid keystroke"),
                     is_held: false,
                     prefer_character_input: false,
+                    key_code: None,
                 }),
                 cx,
             );

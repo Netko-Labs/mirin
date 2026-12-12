@@ -103,6 +103,14 @@ you want to be repeatable.
 
 See `reference/inspector.md` for auth and the full route list.
 
+## Building Metal UI
+
+In a Metal app (React drawn as native GPU UI by `@mirinjs/metal`, no webview),
+use `@mirinjs/metal-ui`'s parts and behaviors for anything interactive: menus,
+popovers, dialogs, selects, sliders, lists, forms. They own focus, keys,
+placement and accessibility; you own the look. Read `reference/metal-ui.md`
+before writing a Metal component.
+
 ## Rules
 
 - Prefer `mirin check` over `mirin dev`. `dev` never exits; backgrounding it and

@@ -59,4 +59,11 @@ pub struct GlassPane {
     pub corner_radius: Pixels,
     /// What it is made of.
     pub material: GlassMaterial,
+    // mirin: an app that tints its own glass.
+    /// Whether the compositor lays the material's tint (and its contrast
+    /// floor) over it. False: the material's blur, lift, grain and edges
+    /// only; the element paints its own tint over the pane. A platform that
+    /// can't leave the tint out ([`Window::glass_untints`](crate::Window::glass_untints)
+    /// is false) draws it tinted.
+    pub tinted: bool,
 }

@@ -10,10 +10,12 @@ import ReactReconciler from "react-reconciler";
 import { ConcurrentRoot } from "react-reconciler/constants";
 import {
   ActiveStore,
+  AppearanceStore,
   ChromeStore,
   chromeFromEvent,
   GlassStore,
   ProtocolStore,
+  withAppearance,
   withChrome,
   withGlass,
 } from "./chrome.ts";
@@ -22,7 +24,9 @@ import { announces, HOST_WORD_MS } from "./lib/handshake.ts";
 import { hostConfig } from "./lib/host-config.ts";
 import type { Container, HostInstance } from "./lib/instances.ts";
 import { TreeSync } from "./lib/tree-sync.ts";
+import { ScaleStore, withScale } from "./scale.ts";
 import type { Modifiers, NativeEvent, NativeRoot, NativeTransport } from "./types.ts";
+import { WindowControls, withWindowControls } from "./window-controls.ts";
 
 /** What a host older than `MIRIN_METAL_FOCUS` reports: no keys held. */
 const NO_MODIFIERS: Modifiers = { shift: false, control: false, alt: false, super: false };
@@ -43,6 +47,8 @@ const DISCRETE: ReadonlySet<NativeEvent["type"]> = new Set([
   "windowkey",
   "contextmenu",
   "drop",
+  "focus",
+  "accessaction",
 ]);
 
 function reportError(error: unknown): void {
@@ -72,15 +78,18 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   const chrome = new ChromeStore();
   const glass = new GlassStore();
   const active = new ActiveStore();
+  const appearance = new AppearanceStore();
+  const scale = new ScaleStore();
   const said = new ProtocolStore();
+  const controls = new WindowControls((line) => transport.send(line));
   const container: Container = {
     kind: "root",
     children: [],
     onCommit() {
       sync.commit();
     },
-    scroll(id, line) {
-      sync.command(id, line);
+    command(id, line, kind) {
+      sync.command(id, line, kind);
     },
   };
   // A host that says its protocol first gets the first tree once, after it has said it.
@@ -153,6 +162,15 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "hover":
         view(event.nodeId)?.onHoverChange?.(event.hovered, event.bounds);
         break;
+      case "focus": {
+        const info = { focused: event.focused, visible: event.visible };
+        const node = sync.instance(event.nodeId);
+        if (node?.kind === "view" || node?.kind === "input") node.props.onFocusChange?.(info);
+        break;
+      }
+      case "accessaction":
+        view(event.nodeId)?.onAccessibilityAction?.({ action: event.action });
+        break;
       case "pointer": {
         const { nodeId: _id, type: _type, ...info } = event;
         view(event.nodeId)?.onPointer?.(info);
@@ -198,6 +216,9 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
         view(event.nodeId)?.onDrop?.(info);
         break;
       }
+      case "dragend":
+        view(event.nodeId)?.onDragEnd?.({ dropped: event.dropped });
+        break;
       case "chrome":
         chrome.set(chromeFromEvent(event));
         break;
@@ -207,15 +228,25 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "active":
         active.hear(event);
         break;
+      case "appearance":
+        appearance.hear(event);
+        break;
+      case "scale":
+        scale.hear(event);
+        break;
       case "protocol":
         glass.hear(event);
         said.hear(event);
+        controls.hear(event);
         heard();
         sync.hostPatches(event.patches, {
           rebase: event.rebase === true,
           selectionHash: event.selectionHash === true,
           scroll: event.scroll === true,
           imageError: event.imageError === true,
+          focusCommands: event.focusCommands === true,
+          focusEvents: event.focusEvents === true,
+          accessRoles: event.accessRoles === true,
         });
         break;
       case "resync":
@@ -245,7 +276,15 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
     null,
   );
   reconciler.updateContainer(
-    withChrome(chrome, withGlass(glass, active, said, element)),
+    withChrome(
+      chrome,
+      withGlass(
+        glass,
+        active,
+        said,
+        withAppearance(appearance, withScale(scale, withWindowControls(controls, element))),
+      ),
+    ),
     root,
     null,
     null,

@@ -23,6 +23,9 @@ futures = "0.3"
 log = "0.4"
 # The accessibility tree (src/access/): AccessKit's tree types, everywhere.
 accesskit = "0.25"
+# The family names of the fonts an app bundles (src/app_fonts.rs); the
+# version the engine already builds.
+ttf-parser = "0.25"
 # Opt-in sampling profiler for the host (`--features profiling`); see
 # `MIRIN_METAL_PROFILE` in src/bin/host.rs. Not part of normal builds.
 pprof = { version = "0.15", optional = true }
@@ -38,6 +41,10 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # Probe that the chosen GPU's Vulkan driver has a device (src/gpu.rs); the
 # version wgpu already builds.
 ash = "0.38"
+# The embed's socket to its producer, with the dmabufs it passes (src/embed/);
+# the version sumi's tree already builds. `time` for the monotonic clock a
+# `presented` message carries.
+rustix = { version = "1", features = ["net", "time"] }
 # Publish the accessibility tree over AT-SPI (src/access/linux.rs), so Orca
 # reads Metal's UI; on zbus 5, which sumi's tree already builds.
 accesskit_unix = "0.24"

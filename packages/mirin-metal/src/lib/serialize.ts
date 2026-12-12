@@ -14,8 +14,10 @@ import type {
   TextRun,
   TextStyle,
 } from "../types.ts";
+import { type AccessNodeProps, accessOf } from "./access-props.ts";
 import type {
   DotsInstance,
+  EmbedInstance,
   HostInstance,
   HostNode,
   ImageInstance,
@@ -26,7 +28,7 @@ import type {
   ViewInstance,
 } from "./instances.ts";
 import { ownText } from "./instances.ts";
-import { type AccessNodeProps, accessOf, viewHeadJson } from "./view-props.ts";
+import { viewHeadJson } from "./view-props.ts";
 import { wireJson } from "./wire.ts";
 
 interface TextNodeProps {
@@ -37,6 +39,7 @@ interface TextNodeProps {
   weight?: FontWeightName;
   mono?: boolean;
   display?: boolean;
+  tabular?: boolean;
   truncate?: boolean;
   opacity?: number;
   align?: "left" | "center" | "right";
@@ -45,6 +48,8 @@ interface TextNodeProps {
   lineThrough?: boolean;
   lineHeight?: number;
   tabSize?: number;
+  hoverColor?: Color;
+  nativeId?: string;
 }
 
 interface InputNodeProps {
@@ -84,10 +89,13 @@ interface InputNodeProps {
   selection?: { start: number; end: number; textHash?: number };
   onSelection?: boolean;
   selectionColor?: Color;
+  selectionTextColor?: Color;
   runs?: InputRunProps[];
   highlights?: TextHighlight[];
   lineNumbers?: LineNumbers;
   access?: AccessNodeProps;
+  onFocusChange?: boolean;
+  nativeId?: string;
 }
 
 interface TextNode {
@@ -129,6 +137,20 @@ interface ImageNode {
   };
 }
 
+interface EmbedNode {
+  type: "embed";
+  props: {
+    id: string;
+    socket: string;
+    width?: number;
+    height?: number;
+    fill?: boolean;
+    cornerRadius?: number;
+    opacity?: number;
+    passKeys?: string[];
+  };
+}
+
 interface DotsNode {
   type: "dots";
   props: {
@@ -149,7 +171,7 @@ interface DotsNode {
 }
 
 /** Every node but a view, whose head `view-props.ts` writes as text. */
-type TreeNode = TextNode | InputNode | SvgNode | ImageNode | DotsNode;
+type TreeNode = TextNode | InputNode | SvgNode | ImageNode | DotsNode | EmbedNode;
 
 /** A weight as the host names it; `normal` (400) is left out of the node. */
 const WEIGHT: Record<NonNullable<TextStyle["fontWeight"]>, FontWeightName | "normal"> = {
@@ -176,14 +198,18 @@ const WEIGHT: Record<NonNullable<TextStyle["fontWeight"]>, FontWeightName | "nor
 /**
  * How heads are written: with an `id` on every node (a patching host), as
  * the root (which always fills the window), with `onScroll` said (a host
- * that reports scroll offsets), and with an image's `onError` said (a host
- * that tells of images it cannot draw).
+ * that reports scroll offsets), with an image's `onError` said (a host
+ * that tells of images it cannot draw), with `onFocusChange` said (a host
+ * that sends focus events) and with `onAccessibilityAction` said (a host
+ * that takes a screen reader's steps).
  */
 export interface HeadOptions {
   ids: boolean;
   root: boolean;
   scrolls?: boolean;
   imageErrors?: boolean;
+  focusEvents?: boolean;
+  accessActions?: boolean;
 }
 
 /**
@@ -198,7 +224,7 @@ export function headJson(
 ): string {
   // A view's head is written as text, from the fields it sets (`view-props.ts`).
   if (node.kind === "view") {
-    return viewHeadJson(node.key, node.props, options.root, options.scrolls);
+    return viewHeadJson(node.key, node.props, options.root, options);
   }
   // Never undefined: a head is an object.
   return wireJson(head(node, parent, options)) ?? "{}";
@@ -218,13 +244,15 @@ function head(
     case "text":
       return serializeText(node, id);
     case "input":
-      return { type: "input", props: inputProps(node) };
+      return { type: "input", props: inputProps(node, options.focusEvents === true) };
     case "svg":
       return serializeSvg(node, id);
     case "image":
       return serializeImage(node, id, options.imageErrors === true);
     case "dots":
       return serializeDots(node, id);
+    case "embed":
+      return serializeEmbed(node);
   }
 }
 
@@ -290,6 +318,22 @@ function serializeDots(instance: DotsInstance, id: string | undefined): DotsNode
   return { type: "dots", props };
 }
 
+/**
+ * An embed is always named, as a field is: the host keeps its connection by
+ * the id, for as long as the element stays mounted.
+ */
+function serializeEmbed(instance: EmbedInstance): EmbedNode {
+  const { socket, passKeys, style = {} } = instance.props;
+  const props: EmbedNode["props"] = { id: instance.key, socket };
+  if (style.width !== undefined) props.width = style.width;
+  if (style.height !== undefined) props.height = style.height;
+  if ((style.flex ?? 0) >= 1) props.fill = true;
+  if (style.borderRadius !== undefined) props.cornerRadius = style.borderRadius;
+  if (style.opacity !== undefined) props.opacity = style.opacity;
+  if (passKeys !== undefined && passKeys.length > 0) props.passKeys = [...passKeys];
+  return { type: "embed", props };
+}
+
 function serializeText(instance: TextInstance, id: string | undefined): TextNode {
   // One string is the text's own (`shouldSetTextContent`), several its nodes.
   const own = ownText(instance.props);
@@ -299,7 +343,10 @@ function serializeText(instance: TextInstance, id: string | undefined): TextNode
       : instance.children
           .filter((child): child is RawTextInstance => child.kind === "raw")
           .map((child) => child.text);
-  return textNode(instance.props.style ?? {}, instance.props.numberOfLines, children, id);
+  const node = textNode(instance.props.style ?? {}, instance.props.numberOfLines, children, id);
+  const { nativeID } = instance.props;
+  if (typeof nativeID === "string" && nativeID !== "") node.props.nativeId = nativeID;
+  return node;
 }
 
 /** A tab size as the renderer takes it: whole, from 1 to 64; none unless it is a number. */
@@ -321,6 +368,7 @@ function textNode(
   if (weight !== undefined && weight !== "normal") props.weight = weight;
   if (style.fontFamily === "monospace") props.mono = true;
   if (style.fontFamily === "display") props.display = true;
+  if (style.fontVariant?.includes("tabular-nums")) props.tabular = true;
   if (numberOfLines === 1) props.truncate = true;
   if (style.opacity !== undefined) props.opacity = style.opacity;
   if (style.textAlign && style.textAlign !== "left") props.align = style.textAlign;
@@ -330,6 +378,8 @@ function textNode(
   if (style.lineHeight !== undefined) props.lineHeight = style.lineHeight;
   const tabSize = tabStops(style.tabSize);
   if (tabSize !== undefined) props.tabSize = tabSize;
+  // It names the text, which only a patching host's ids do.
+  if (style.hoverColor && id !== undefined) props.hoverColor = style.hoverColor;
   return { type: "text", props, children };
 }
 
@@ -368,7 +418,7 @@ function offset(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
-function inputProps(instance: InputInstance): InputNodeProps {
+function inputProps(instance: InputInstance, focusEvents: boolean): InputNodeProps {
   const id = instance.key;
   const { props: input } = instance;
   const style: TextInputStyle = input.style ?? {};
@@ -412,12 +462,14 @@ function inputProps(instance: InputInstance): InputNodeProps {
   }
   if (input.onSelectionChange) props.onSelection = true;
   if (input.selectionColor) props.selectionColor = input.selectionColor;
+  if (input.selectionTextColor) props.selectionTextColor = input.selectionTextColor;
   if (input.runs && input.runs.length > 0) props.runs = input.runs.map(serializeRun);
   if (input.highlights && input.highlights.length > 0)
-    props.highlights = input.highlights.map(({ start, end, color }) => ({
+    props.highlights = input.highlights.map(({ start, end, color, textColor }) => ({
       start: offset(start),
       end: offset(end),
       color,
+      ...(textColor ? { textColor } : {}),
     }));
   if (input.lineNumbers)
     props.lineNumbers = {
@@ -426,5 +478,7 @@ function inputProps(instance: InputInstance): InputNodeProps {
     };
   const access = accessOf(input);
   if (access) props.access = access;
+  if (focusEvents && input.onFocusChange) props.onFocusChange = true;
+  if (typeof input.nativeID === "string" && input.nativeID !== "") props.nativeId = input.nativeID;
   return props;
 }

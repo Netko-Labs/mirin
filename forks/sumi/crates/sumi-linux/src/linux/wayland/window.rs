@@ -1182,6 +1182,8 @@ impl WaylandWindowStatePtr {
                     state.pending_frame_callback = Some(callback);
                 }
                 state.surface.commit();
+                // mirin: the commit applies the glass sent with the failed frame.
+                state.glass.committed();
                 self.frame_loop.set(FrameLoop::AwaitingCallback);
                 return;
             }
@@ -2353,9 +2355,46 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().chrome_changed = Some(callback);
     }
 
+    // mirin: Dashi's unified title bar: its lights hidden or shown again.
+    fn set_chrome_controls_visible(&self, visible: bool) {
+        if let WaylandSurfaceState::Xdg(xdg) = &self.borrow().surface_state
+            && let Some(chrome) = &xdg.chrome
+        {
+            chrome.set_controls_visible(visible);
+        }
+    }
+
+    // mirin: Dashi's unified title bar: whether its lights can be placed.
+    fn chrome_controls_movable(&self) -> bool {
+        match &self.borrow().surface_state {
+            WaylandSurfaceState::Xdg(xdg) => xdg.chrome.as_ref().is_some_and(|c| c.movable()),
+            _ => false,
+        }
+    }
+
+    // mirin: Dashi's unified title bar: its lights placed, or back at the top-left.
+    fn set_chrome_controls_origin(&self, origin: Option<Point<Pixels>>) {
+        if let WaylandSurfaceState::Xdg(xdg) = &self.borrow().surface_state
+            && let Some(chrome) = &xdg.chrome
+        {
+            let (x, y) = origin.map_or((0, 0), |at| {
+                (
+                    f32::from(at.x).round() as i32,
+                    f32::from(at.y).round() as i32,
+                )
+            });
+            chrome.set_controls_origin(x, y);
+        }
+    }
+
     // mirin: Dashi's glass.
     fn glass_tone(&self) -> Option<u32> {
         self.borrow().glass.tone()
+    }
+
+    // mirin: Dashi's glass.
+    fn glass_untints(&self) -> bool {
+        super::glass::untints(&self.borrow().globals)
     }
 
     fn on_glass_changed(&self, callback: Box<dyn FnMut()>) {
@@ -2430,6 +2469,8 @@ impl PlatformWindow for WaylandWindow {
             }
         }
         if renderer.draw(scene) {
+            // mirin: the present committed the frame's glass (`glass.rs`).
+            state.glass.committed();
             state.presentation = PresentationState::Presented;
             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
         } else {
@@ -2491,12 +2532,13 @@ impl PlatformWindow for WaylandWindow {
         paths: &[std::path::PathBuf],
         icon: Option<&std::path::Path>,
         icon_size: u32,
+        ended: Option<sumi::FileDragEnded>,
     ) -> bool {
         let state = self.borrow();
         let scale = state.scale.ceil() as i32;
         state
             .client
-            .start_file_drag(&state.surface, paths, icon, icon_size, scale)
+            .start_file_drag(&state.surface, paths, icon, (icon_size, scale), ended)
     }
 
     fn start_window_resize(&self, edge: sumi::ResizeEdge) {

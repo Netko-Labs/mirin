@@ -7,8 +7,10 @@
 
 import { markAnnounces } from "./lib/handshake.ts";
 import { parseToplevelEvent, toplevelCommand } from "./lib/toplevels.ts";
+import { exclusiveZoneLine } from "./lib/wire.ts";
 import type {
   Bounds,
+  HostExit,
   LayoutNode,
   Modifiers,
   NativeEvent,
@@ -60,11 +62,32 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
       ? { type: "active", nodeId: "root", active: record.active }
       : null;
   }
+  if (record.type === "scale") {
+    const { scale } = record;
+    return record.nodeId === "root" &&
+      typeof scale === "number" &&
+      Number.isFinite(scale) &&
+      scale > 0
+      ? { type: "scale", nodeId: "root", scale }
+      : null;
+  }
+  if (record.type === "appearance") {
+    const { appearance } = record;
+    return record.nodeId === "root" && (appearance === "light" || appearance === "dark")
+      ? { type: "appearance", nodeId: "root", appearance }
+      : null;
+  }
   if (record.type === "glass") {
     const { drawing, tone } = record;
     if (record.nodeId !== "root" || typeof drawing !== "boolean") return null;
     const said = typeof tone === "string" && /^#[0-9a-f]{6}$/i.test(tone) ? tone : null;
-    return { type: "glass", nodeId: "root", drawing, tone: said };
+    return {
+      type: "glass",
+      nodeId: "root",
+      drawing,
+      tone: said,
+      ...(record.untinted === true ? { untinted: true } : {}),
+    };
   }
   if (record.type === "frame" || record.type === "close-request") {
     return record.nodeId === "root" ? { type: record.type, nodeId: "root" } : null;
@@ -103,8 +126,24 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.displayFont === true ? { displayFont: true } : {}),
             ...(record.dots === true ? { dots: true } : {}),
             ...(record.pulse === true ? { pulse: true } : {}),
+            ...(record.caretBlink === true ? { caretBlink: true } : {}),
+            ...(record.motion === true ? { motion: true } : {}),
             ...(record.glass === true ? { glass: true } : {}),
+            ...(record.materialTint === true ? { materialTint: true } : {}),
             ...(record.focusGap === true ? { focusGap: true } : {}),
+            ...(record.selectedText === true ? { selectedText: true } : {}),
+            ...(record.highlightText === true ? { highlightText: true } : {}),
+            ...(record.focusCommands === true ? { focusCommands: true } : {}),
+            ...(record.focusEvents === true ? { focusEvents: true } : {}),
+            ...(record.groupEnds === true ? { groupEnds: true } : {}),
+            ...(record.accessRoles === true ? { accessRoles: true } : {}),
+            ...(record.stateLooks === true ? { stateLooks: true } : {}),
+            ...(record.tabularFigures === true ? { tabularFigures: true } : {}),
+            ...(record.exclusiveZone === true ? { exclusiveZone: true } : {}),
+            ...(record.embed === true ? { embed: true } : {}),
+            ...(record.embedKeys === true ? { embedKeys: true } : {}),
+            ...(record.windowControls === true ? { windowControls: true } : {}),
+            ...(record.windowControlsOrigin === true ? { windowControlsOrigin: true } : {}),
           }
         : null;
     case "settled":
@@ -129,13 +168,26 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
       return nodeId === "root" && typeof record.typing === "boolean"
         ? { type: "typing", nodeId: "root", typing: record.typing }
         : null;
+    case "focus":
+      return typeof record.focused === "boolean" && typeof record.visible === "boolean"
+        ? {
+            type: "focus",
+            nodeId,
+            focused: record.focused,
+            visible: record.focused && record.visible,
+          }
+        : null;
+    case "accessaction":
+      return record.value === "increment" || record.value === "decrement"
+        ? { type: "accessaction", nodeId, action: record.value }
+        : null;
     case "hover":
       return typeof record.hovered === "boolean"
         ? { type: "hover", nodeId, hovered: record.hovered, ...withBounds }
         : null;
     case "pointer": {
       const { phase, x, y } = record;
-      if (phase !== "down" && phase !== "move" && phase !== "up") return null;
+      if (phase !== "down" && phase !== "move" && phase !== "up" && phase !== "hover") return null;
       if (typeof x !== "number" || typeof y !== "number") return null;
       const modifiers = parseModifiers(record);
       return {
@@ -268,6 +320,10 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
         shift: shift === true,
       };
     }
+    case "dragend":
+      return typeof record.dropped === "boolean"
+        ? { type: "dragend", nodeId, dropped: record.dropped }
+        : null;
     case "key":
       return isTextInputKey(record.value) ? { type: "key", nodeId, value: record.value } : null;
     default:
@@ -287,7 +343,9 @@ function parseChromeEvent(record: Record<string, unknown>): NativeEvent | null {
   if (titleBar !== "standard" && titleBar !== "unified") return null;
   if (record.controls === null) return { type: "chrome", nodeId: "root", titleBar, controls: null };
   const controls = parseBounds(record.controls);
-  return controls ? { type: "chrome", nodeId: "root", titleBar, controls } : null;
+  if (!controls) return null;
+  const movable = record.movable === true ? { movable: true } : {};
+  return { type: "chrome", nodeId: "root", titleBar, controls, ...movable };
 }
 
 function parseBounds(value: unknown): Bounds | undefined {
@@ -414,6 +472,12 @@ export interface NativeHostOptions {
    */
   reduceMotion?: boolean;
   /**
+   * Whether fields' carets blink (`MIRIN_METAL_CARET_BLINK=0` when false):
+   * on unless said; off, every caret is steady until `setCaretBlink(true)`.
+   * A host from before it ignores it.
+   */
+  caretBlink?: boolean;
+  /**
    * Answer closes from outside (the compositor's close control, a shell's
    * close or quit) yourself (`MIRIN_METAL_CLOSE=ask`): the window stays and
    * a `close-request` event arrives; `close()` closes it, or the app asks
@@ -433,6 +497,18 @@ export interface NativeHostOptions {
    * grays either way.
    */
   textAntialiasing?: "grayscale" | "subpixel";
+  /**
+   * Font files the app bundles, as absolute paths (`MIRIN_METAL_FONT_FILES`):
+   * the host registers them as it starts, so a family no one installed can
+   * be named, as `displayFont` does. A file that is missing or not a font is
+   * passed over, said on stderr. A host from before it ignores them.
+   */
+  fonts?: string[];
+  /**
+   * The family `fontFamily: "display"` is set in (`MIRIN_METAL_DISPLAY_FONT`):
+   * one of `fonts`, or an installed family; else the words' own display cut.
+   */
+  displayFont?: string;
   /** Extra environment for the host process. */
   env?: Record<string, string>;
   /**
@@ -475,8 +551,13 @@ export function spawnNativeHost(
   if (options.surface !== undefined) env.MIRIN_METAL_SURFACE = JSON.stringify(options.surface);
   if (options.titleBar !== undefined) env.MIRIN_METAL_TITLEBAR = options.titleBar;
   if (options.reduceMotion === true) env.MIRIN_METAL_REDUCE_MOTION = "1";
+  if (options.caretBlink === false) env.MIRIN_METAL_CARET_BLINK = "0";
   if (options.askToClose) env.MIRIN_METAL_CLOSE = "ask";
   if (options.textAntialiasing !== undefined) env.MIRIN_METAL_TEXT = options.textAntialiasing;
+  if (options.fonts !== undefined && options.fonts.length > 0) {
+    env.MIRIN_METAL_FONT_FILES = options.fonts.join(process.platform === "win32" ? ";" : ":");
+  }
+  if (options.displayFont !== undefined) env.MIRIN_METAL_DISPLAY_FONT = options.displayFont;
   Object.assign(env, options.env);
   const child = Bun.spawn([binaryPath], {
     stdin: "pipe",
@@ -505,7 +586,17 @@ export function spawnNativeHost(
       }
     }
   };
-  void child.exited.then(() => tell(closeListeners, undefined));
+  const exitListeners: Array<(exit: HostExit) => void> = [];
+  let exit: HostExit | null = null;
+  void child.exited.then(() => {
+    exit = {
+      code: child.signalCode ? null : child.exitCode,
+      // Typed as a number by some Bun versions' types; at run time it's a name ("SIGSEGV").
+      signal: child.signalCode ? String(child.signalCode) : null,
+    };
+    tell(exitListeners, exit);
+    tell(closeListeners, undefined);
+  });
 
   void (async () => {
     const decoder = new TextDecoder();
@@ -552,6 +643,10 @@ export function spawnNativeHost(
     onClose(listener) {
       closeListeners.push(listener);
     },
+    onExit(listener) {
+      if (exit) listener(exit);
+      else exitListeners.push(listener);
+    },
     simulate(command) {
       child.stdin.write(`${JSON.stringify({ sim: command })}\n`);
       void child.stdin.flush();
@@ -587,6 +682,10 @@ export function spawnNativeHost(
       child.stdin.write(`${JSON.stringify({ minSize })}\n`);
       void child.stdin.flush();
     },
+    setExclusiveZone(zone) {
+      child.stdin.write(`${exclusiveZoneLine(zone)}\n`);
+      void child.stdin.flush();
+    },
     open(window) {
       child.stdin.write(`${JSON.stringify({ open: window })}\n`);
       void child.stdin.flush();
@@ -597,6 +696,10 @@ export function spawnNativeHost(
     },
     setReduceMotion(reduce) {
       child.stdin.write(`${JSON.stringify({ reduceMotion: reduce === true })}\n`);
+      void child.stdin.flush();
+    },
+    setCaretBlink(on) {
+      child.stdin.write(`${JSON.stringify({ caretBlink: on === true })}\n`);
       void child.stdin.flush();
     },
     close() {

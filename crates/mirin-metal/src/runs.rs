@@ -179,6 +179,55 @@ fn merge(base: HighlightStyle, top: HighlightStyle) -> HighlightStyle {
     }
 }
 
+/// `highlights` (sorted, apart) with the words in `selected` drawn in
+/// `color` on top of everything else there: a field's `selectionTextColor`.
+pub(crate) fn with_selected_words(
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    selected: Range<usize>,
+    color: Hsla,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if selected.is_empty() {
+        return highlights;
+    }
+    let mut layers = highlights;
+    layers.push((
+        selected,
+        HighlightStyle {
+            color: Some(color),
+            ..HighlightStyle::default()
+        },
+    ));
+    flatten(&layers)
+}
+
+/// `highlights` (sorted, apart) with each of `words` drawn in its color on
+/// top of the runs there, later ones on top: the words of a field's
+/// highlights that have a `textColor` (find's matches on a deep wash).
+pub(crate) fn with_words(
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    words: &[(Range<usize>, Hsla)],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if words.iter().all(|(range, _)| range.is_empty()) {
+        return highlights;
+    }
+    let mut layers = highlights;
+    layers.extend(
+        words
+            .iter()
+            .filter(|(range, _)| !range.is_empty())
+            .map(|(range, color)| {
+                (
+                    range.clone(),
+                    HighlightStyle {
+                        color: Some(*color),
+                        ..HighlightStyle::default()
+                    },
+                )
+            }),
+    );
+    flatten(&layers)
+}
+
 /// Overlapping layers as GPUI takes highlights: sorted ranges that don't
 /// overlap, each the layers over it merged in order (a later one on top).
 pub(crate) fn flatten(

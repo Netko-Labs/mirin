@@ -1715,6 +1715,18 @@ impl PlatformWindow for MacWindow {
         state.update_native_titlebar_visibility();
     }
 
+    // mirin: the traffic lights over a window whose title bar appears
+    // transparent (`Window::set_window_controls_visible`), hidden or shown
+    // again; a window with a standard title bar keeps it whole.
+    fn set_chrome_controls_visible(&self, visible: bool) {
+        let mut state = self.0.lock();
+        if !state.transparent_titlebar {
+            return;
+        }
+        state.native_titlebar_visible = visible;
+        state.update_native_titlebar_visibility();
+    }
+
     fn set_traffic_light_position(&self, position: Point<Pixels>) {
         let mut state = self.0.lock();
         state.traffic_light_position = Some(position);
@@ -3728,6 +3740,8 @@ extern "C" fn do_command_by_selector(this: &AnyObject, _: Sel, _: Sel) {
             keystroke,
             is_held: false,
             prefer_character_input: false,
+            // mirin: no evdev code here.
+            key_code: None,
         }));
         state.as_ref().lock().do_command_handled = Some(!handled.propagate);
     }

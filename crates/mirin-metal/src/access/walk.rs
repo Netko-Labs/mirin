@@ -18,6 +18,7 @@ use accesskit::{Node, NodeId, Role};
 use super::follow::Frames;
 use super::fragment::{Fragment, Making, Place};
 use super::published::{Field, Kept};
+use super::relations::{Relations, Said};
 use super::tree::{self, node_id, Facts, ROOT};
 use crate::layout::scroll_group;
 use crate::patch::Document;
@@ -33,6 +34,8 @@ pub(super) struct Walk<'a> {
     pub(super) frames: &'a mut HashMap<u64, NodeId>,
     pub(super) around: &'a mut HashMap<u64, Option<u64>>,
     pub(super) loose: &'a mut HashSet<NodeId>,
+    /// Names and the relations by them (`relations.rs`).
+    relations: &'a mut Relations,
     pub(super) stamp: u64,
     /// The frame the nodes being made are placed in.
     space: Option<u64>,
@@ -52,6 +55,7 @@ impl<'a> Walk<'a> {
         facts: &'a Facts<'a>,
         kept: &'a mut HashMap<NodeId, Kept>,
         frames: Frames<'a>,
+        relations: &'a mut Relations,
         stamp: u64,
     ) -> Self {
         Self {
@@ -61,6 +65,7 @@ impl<'a> Walk<'a> {
             frames: frames.frames,
             around: frames.around,
             loose: frames.loose,
+            relations,
             stamp,
             space: None,
             changed: Vec::new(),
@@ -142,6 +147,7 @@ impl<'a> Walk<'a> {
         }
         self.loose.remove(&id);
         self.kept.remove(&id);
+        self.relations.forget(id);
         self.gone.push(id);
     }
 
@@ -208,13 +214,14 @@ impl<'a> Walk<'a> {
                 making.placed |= fragment.placed;
                 making.children.push(fragment);
             }
-            NodeSpec::Text { children, .. } => {
+            NodeSpec::Text { props, children } => {
                 let words = children.concat();
                 if words.trim().is_empty() {
                     return;
                 }
                 let id = node_id(&place.key());
                 self.keep(id, tree::text_node(words), None, Field::None, None);
+                self.relations.note(id, props.native_id.as_deref(), None);
                 making.own.push(id);
                 out.push(id);
             }
@@ -226,11 +233,16 @@ impl<'a> Walk<'a> {
                     Field::Plain
                 };
                 self.keep(id, tree::field_node(props), Some(&props.id), field, None);
+                let said = Said::of(props.access.as_deref());
+                self.relations.note(id, props.native_id.as_deref(), said);
                 making.placed = true;
                 making.own.push(id);
                 out.push(id);
             }
-            NodeSpec::Svg { .. } | NodeSpec::Image { .. } | NodeSpec::Dots { .. } => {}
+            NodeSpec::Svg { .. }
+            | NodeSpec::Image { .. }
+            | NodeSpec::Dots { .. }
+            | NodeSpec::Embed { .. } => {}
         }
     }
 
@@ -295,18 +307,25 @@ impl<'a> Walk<'a> {
                     node.set_children(inner);
                 }
                 self.keep(node_id, node, Some(id), Field::None, frame_used);
+                let said = Said::of(props.access.as_ref());
+                self.relations
+                    .note(node_id, props.native_id.as_deref(), said);
                 making.own.push(node_id);
                 making.out.push(node_id);
                 true
             }
-            // Only layout, and a frame: a node for that alone.
-            None if frame_used.is_some() => {
+            // Only layout, and a frame, or a name another node's relations
+            // may call it by: a node for that alone, which a screen reader
+            // never sees (its children are the node above's).
+            None if frame_used.is_some() || props.native_id.is_some() => {
                 let mut node = Node::new(Role::GenericContainer);
                 node.set_children(inner);
                 self.keep(node_id, node, None, Field::None, frame_used);
+                self.relations
+                    .note(node_id, props.native_id.as_deref(), None);
                 making.own.push(node_id);
                 making.out.push(node_id);
-                true
+                frame_used.is_some() || within
             }
             // Only layout: its children join the node above.
             None => {

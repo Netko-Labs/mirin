@@ -9,6 +9,10 @@ use sumi::{
 
 use crate::WgpuContext;
 
+// mirin: buffers other processes drew into, shown without a copy.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod dmabuf;
+
 fn device_size_to_etagere(size: Size<DevicePixels>) -> etagere::Size {
     size2(size.width.0, size.height.0)
 }
@@ -36,6 +40,9 @@ struct WgpuAtlasTextures {
     storage: WgpuAtlasStorage,
     pending_uploads: Vec<PendingUpload>,
     next_texture_generation: u64,
+    /// mirin: the dmabufs imported so far, by their producer's id.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    dmabufs: collections::FxHashMap<u64, dmabuf::Imported>,
 }
 
 pub struct WgpuTextureInfo {
@@ -59,6 +66,8 @@ impl WgpuAtlas {
             storage: WgpuAtlasStorage::default(),
             pending_uploads: Vec::new(),
             next_texture_generation: 0,
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            dmabufs: collections::FxHashMap::default(),
         })))
     }
 
@@ -94,6 +103,8 @@ impl WgpuAtlas {
         self.0.lock().clear(|textures| {
             textures.storage = WgpuAtlasStorage::default();
             textures.pending_uploads.clear();
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            textures.dmabufs.clear();
         });
     }
 
@@ -106,6 +117,8 @@ impl WgpuAtlas {
             textures.color_texture_format = context.color_texture_format();
             textures.storage = WgpuAtlasStorage::default();
             textures.pending_uploads.clear();
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            textures.dmabufs.clear();
         });
     }
 }
@@ -121,6 +134,21 @@ impl PlatformAtlas for WgpuAtlas {
 
     fn remove(&self, key: &AtlasKey) {
         self.0.lock().remove(key);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn import_dmabuf(&self, image: &sumi::DmaBufImage) -> Result<Option<AtlasTile>> {
+        self.0.lock().backend.import_dmabuf(image)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn release_dmabuf(&self, id: u64) {
+        self.0.lock().backend.release_dmabuf(id);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn dmabuf_modifiers(&self, fourcc: u32) -> Vec<u64> {
+        self.0.lock().backend.dmabuf_modifiers(fourcc)
     }
 }
 
@@ -167,9 +195,11 @@ impl WgpuAtlasTextures {
         {
             let textures = &mut self.storage[texture_kind];
 
+            // mirin: an imported buffer's texture is all its own.
             if let Some(tile) = textures
                 .iter_mut()
                 .rev()
+                .filter(|texture| !texture.external)
                 .find_map(|texture| texture.allocate(size))
             {
                 return Some(tile);
@@ -251,6 +281,7 @@ impl WgpuAtlasTextures {
             texture,
             view,
             live_atlas_keys: 0,
+            external: false,
         };
 
         if let Some(ix) = index {
@@ -360,6 +391,9 @@ struct WgpuAtlasTexture {
     view: wgpu::TextureView,
     format: wgpu::TextureFormat,
     live_atlas_keys: u32,
+    /// mirin: an imported buffer (`dmabuf.rs`): never allocated into or
+    /// uploaded to, and released by its id rather than by tiles.
+    external: bool,
 }
 
 impl WgpuAtlasTexture {

@@ -18,6 +18,16 @@ export function wireJson(value: unknown): string | undefined {
   return JSON.stringify(value, wireSafe);
 }
 
+/**
+ * The line that moves a layer surface's exclusive zone (`setExclusiveZone`), as
+ * the host reads it: a whole number of px, -1 or more (the host refuses a
+ * fraction, and anything under -1); a zone that is no number gives it up (0).
+ */
+export function exclusiveZoneLine(zone: number): string {
+  const whole = Number.isFinite(zone) ? Math.max(-1, Math.round(zone)) : 0;
+  return JSON.stringify({ exclusiveZone: whole });
+}
+
 /** One number, as its JSON; undefined for one the host cannot read. */
 export function wireNumber(value: number): string | undefined {
   return Number.isFinite(value) ? String(value) : undefined;

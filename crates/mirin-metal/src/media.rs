@@ -136,7 +136,23 @@ pub(crate) fn render_image(props: &ImageProps, view: &RootView) -> AnyElement {
     if props.src.is_empty() {
         return div().into_any_element();
     }
-    let mut element = img(PathBuf::from(&props.src)).object_fit(if props.cover {
+    let image = img(PathBuf::from(&props.src));
+    // An image with an identity (every node of a patching tree has one)
+    // keeps the picture it drew while a new `src` is read and decoded
+    // (sumi's `img`), so one whose file changes never blinks out.
+    match props.id.as_deref() {
+        Some(id) => styled_image(image.id(SharedString::from(id.to_owned())), props, view),
+        None => styled_image(image, props, view),
+    }
+}
+
+/// An image element with `props`' fit, size, corners and opacity, telling a
+/// driver that listens when its file cannot be drawn.
+fn styled_image<E>(image: E, props: &ImageProps, view: &RootView) -> AnyElement
+where
+    E: StyledImage + Styled + IntoElement,
+{
+    let mut element = image.object_fit(if props.cover {
         ObjectFit::Cover
     } else {
         ObjectFit::Contain

@@ -14,13 +14,14 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 
 use sumi::{
-    prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowOptions,
+    point, prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions,
 };
 
 use crate::access::Accessibility;
+use crate::appearance::{AppearanceWord, FIRST_WORD_WAIT, FIRST_WORD_WAITS};
 use crate::events::{EventSender, NativeUiEvent};
-use crate::focus::FOCUS_MARKER;
+use crate::focus::{FocusCommand, FOCUS_MARKER};
 use crate::media::MetalAssets;
 use crate::patch::{Document, PatchError, PatchOp};
 use crate::scroll::ScrollCommand;
@@ -91,6 +92,7 @@ pub fn run(
         .with_assets(MetalAssets)
         .run(move |cx: &mut App| {
             crate::text_mode::apply(cx);
+            crate::app_fonts::register(cx);
             crate::render::warm_fonts(cx);
             let (access, asked) = futures::channel::mpsc::unbounded();
             let mut messages = bridge(updates, HostMessage::Driver);
@@ -331,6 +333,7 @@ fn open_window(
     let chrome_events = event_sender.clone();
     let glass_events = event_sender.clone();
     let active_events = event_sender.clone();
+    let appearance_events = event_sender.clone();
     let close_events = event_sender.clone();
     let visibility_events = event_sender.clone();
     let opened = cx.open_window(window_options, |_window, cx| {
@@ -399,7 +402,8 @@ fn open_window(
                     width: f32::from(bounds.size.width),
                     height: f32::from(bounds.size.height),
                 });
-                chrome_events.chrome(Chrome::effective(requested, controls));
+                let movable = window.window_controls_movable();
+                chrome_events.chrome(Chrome::effective(requested, controls, movable));
             })
             .detach();
     });
@@ -407,13 +411,17 @@ fn open_window(
     // or says another colour is behind it (on Dashi; elsewhere never, and
     // the driver keeps its fills and neutral inks).
     let _ = window.update(cx, |_view, window, _cx| {
-        let mut said: Option<(bool, Option<u32>)> = None;
+        let mut said: Option<(bool, Option<u32>, bool)> = None;
         window
             .observe_glass(move |window, _cx| {
-                let now = (window.is_glass_available(), window.glass_tone());
+                let now = (
+                    window.is_glass_available(),
+                    window.glass_tone(),
+                    window.glass_untints(),
+                );
                 if said != Some(now) {
                     said = Some(now);
-                    glass_events.glass(now.0, now.1);
+                    glass_events.glass(now.0, now.1, now.2);
                 }
             })
             .detach();
@@ -431,6 +439,41 @@ fn open_window(
         })
         .detach();
     });
+    // Report the window's appearance (light or dark): as it opens, or on
+    // Linux once the portal has said (`appearance.rs`), then each change.
+    let appearance_word = window
+        .update(cx, |_view, window, _cx| {
+            let (word, now) = AppearanceWord::new(window.appearance(), FIRST_WORD_WAITS);
+            if let Some(now) = now {
+                appearance_events.appearance(now);
+            }
+            Rc::new(RefCell::new(word))
+        })
+        .ok();
+    if let Some(word) = appearance_word {
+        let heard = word.clone();
+        let told = appearance_events.clone();
+        let _ = window.update(cx, |_view, window, _cx| {
+            window
+                .observe_window_appearance(move |window, _cx| {
+                    if let Some(now) = heard.borrow_mut().changed(window.appearance()) {
+                        told.appearance(now);
+                    }
+                })
+                .detach();
+        });
+        if FIRST_WORD_WAITS {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(FIRST_WORD_WAIT).await;
+                let _ = window.update(cx, |_view, window, _cx| {
+                    if let Some(now) = word.borrow_mut().waited(window.appearance()) {
+                        appearance_events.appearance(now);
+                    }
+                });
+            })
+            .detach();
+        }
+    }
     // A driver that answers closes itself: the window stays, and the
     // driver hears of it (it ends the host to close, or asks first).
     if options.ask_to_close && !is_layer {
@@ -562,9 +605,45 @@ struct Turn {
     title: Option<String>,
     size: Option<(f32, f32)>,
     min_size: Option<(f32, f32)>,
+    /// A layer surface's new exclusive zone, after the turn's size.
+    exclusive_zone: Option<i32>,
     /// What the driver asked of scroll views, in order, after the turn's trees.
     scrolls: Vec<ScrollCommand>,
+    /// Where the driver moved the keyboard, in order, after the scrolls.
+    focus: Vec<FocusCommand>,
     unlock: bool,
+}
+
+/// What the driver asked of the window besides its tree, in order: scroll
+/// views moved, then the keyboard.
+struct Asked {
+    scrolls: Vec<ScrollCommand>,
+    focus: Vec<FocusCommand>,
+}
+
+impl Asked {
+    fn is_empty(&self) -> bool {
+        self.scrolls.is_empty() && self.focus.is_empty()
+    }
+}
+
+/// What a turn asks of the window itself, in the order it is done.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum WindowCommand {
+    MinSize(f32, f32),
+    Size(f32, f32),
+    ExclusiveZone(i32),
+}
+
+/// A turn's window commands in order: the least size first (a window grown
+/// to show a sidebar is never under it), then the size, then a layer
+/// surface's zone, whose commit (sumi commits it at once) carries the new
+/// height with it, so windows move out of a grown panel's way as it grows.
+fn window_commands(turn: &Turn) -> Vec<WindowCommand> {
+    let least = turn.min_size.map(|(w, h)| WindowCommand::MinSize(w, h));
+    let size = turn.size.map(|(w, h)| WindowCommand::Size(w, h));
+    let zone = turn.exclusive_zone.map(WindowCommand::ExclusiveZone);
+    [least, size, zone].into_iter().flatten().collect()
 }
 
 /// How many scroll commands are kept for a window that is not shown: an
@@ -582,6 +661,15 @@ struct Drive {
     /// What the driver asked of scroll views while no window is shown, in
     /// order: the next open scrolls its window so (`HELD_SCROLLS` at most).
     held_scrolls: Vec<ScrollCommand>,
+    /// Where the driver last moved the keyboard while no window is shown:
+    /// the next open moves it so.
+    held_focus: Option<FocusCommand>,
+    /// The driver's word on the window's controls (`windowControls`): shown
+    /// unless it hid them, kept for the window the next open makes.
+    controls_visible: bool,
+    /// Where the driver placed the window's controls (`windowControlsOrigin`;
+    /// `None`: the platform's place), kept for the window the next open makes.
+    controls_origin: Option<(f32, f32)>,
     /// A patch failed and the driver was asked for the whole tree: patches
     /// are dropped until it comes (they would apply to a tree it doesn't
     /// have).
@@ -719,6 +807,9 @@ impl Drive {
             resident,
             held: None,
             held_scrolls: Vec::new(),
+            held_focus: None,
+            controls_visible: true,
+            controls_origin: None,
             desynced: false,
             pending: VecDeque::new(),
             access,
@@ -809,7 +900,39 @@ impl Drive {
                 HostMessage::Driver(DriverMessage::MinSize(width, height)) => {
                     turn.min_size = Some((width, height));
                 }
+                HostMessage::Driver(DriverMessage::ExclusiveZone(zone)) => {
+                    turn.exclusive_zone = Some(zone);
+                }
                 HostMessage::Driver(DriverMessage::Scroll(command)) => turn.scrolls.push(command),
+                HostMessage::Driver(DriverMessage::Focus(command)) => turn.focus.push(command),
+                HostMessage::Driver(DriverMessage::WindowControls(visible)) => {
+                    // The host's, kept across hides: the next window opens so.
+                    self.controls_visible = visible;
+                    if let Some(window) = self.window {
+                        let _ = window.update(cx, |_view, window, _cx| {
+                            window.set_window_controls_visible(visible);
+                        });
+                    }
+                }
+                HostMessage::Driver(DriverMessage::WindowControlsOrigin(origin)) => {
+                    // The host's, kept across hides: the next window opens so.
+                    self.controls_origin = origin;
+                    if let Some(window) = self.window {
+                        let _ = window.update(cx, |_view, window, _cx| {
+                            window.set_window_controls_origin(
+                                origin.map(|(x, y)| point(px(x), px(y))),
+                            );
+                        });
+                    }
+                }
+                HostMessage::Driver(DriverMessage::CaretBlink(on)) => {
+                    // The host's, as Reduce Motion is: a window drawn later blinks so too.
+                    if crate::caret::blink::set_caret_blink(on) {
+                        if let Some(window) = self.window {
+                            let _ = window.update(cx, |_view, _window, cx| cx.notify());
+                        }
+                    }
+                }
                 HostMessage::Driver(DriverMessage::ReduceMotion(reduce)) => {
                     // The host's, kept across hides: a window drawn later stands still too.
                     if crate::pulse::set_reduce_motion(reduce) {
@@ -867,10 +990,18 @@ impl Drive {
         turn.title = None;
         turn.size = None;
         turn.min_size = None;
+        // The next open's surface says its zone.
+        turn.exclusive_zone = None;
         // For the window the next open makes: it opens scrolled as asked.
         self.held_scrolls.append(&mut turn.scrolls);
         let over = self.held_scrolls.len().saturating_sub(HELD_SCROLLS);
         self.held_scrolls.drain(..over);
+        // The keyboard of a window that is not there: the newest word stands
+        // for the next open.
+        if let Some(command) = turn.focus.pop() {
+            self.held_focus = Some(command);
+        }
+        turn.focus.clear();
         if !self.pending.is_empty() {
             eprintln!("[mirin-metal-host] dropped simulated input: no window is shown");
             self.drop_pending();
@@ -884,6 +1015,8 @@ impl Drive {
             self.hold(&mut turn);
             return true;
         };
+        // What it asks of the window itself, before its title is taken.
+        let commands = window_commands(&turn);
         if let Some(title) = turn.title {
             let _ = window.update(cx, |view, window, _cx| {
                 window.set_window_title(&title);
@@ -893,22 +1026,24 @@ impl Drive {
             });
         }
         // Whether this turn does anything to the window.
-        let mut touched = turn.size.is_some() || turn.min_size.is_some();
-        // The least size first: a window grown to show a sidebar is never under it.
-        if let Some((width, height)) = turn.min_size {
-            let _ = window.update(cx, |_view, window, _cx| {
-                window.set_window_min_size(size(px(width), px(height)));
-            });
-        }
-        if let Some((width, height)) = turn.size {
-            let _ = window.update(cx, |_view, window, _cx| {
-                window.resize(size(px(width), px(height)));
+        let mut touched = !commands.is_empty();
+        for command in commands {
+            let _ = window.update(cx, |_view, window, _cx| match command {
+                WindowCommand::MinSize(width, height) => {
+                    window.set_window_min_size(size(px(width), px(height)));
+                }
+                WindowCommand::Size(width, height) => window.resize(size(px(width), px(height))),
+                WindowCommand::ExclusiveZone(zone) => window.set_exclusive_zone(px(zone as f32)),
             });
         }
         let (sims, settle) = take_due(&mut self.pending);
-        if !turn.trees.is_empty() || !sims.is_empty() || !turn.scrolls.is_empty() {
+        let asked = Asked {
+            scrolls: turn.scrolls,
+            focus: turn.focus,
+        };
+        if !turn.trees.is_empty() || !sims.is_empty() || !asked.is_empty() {
             touched = true;
-            if !self.perform(window, turn.trees, turn.scrolls, sims, cx) {
+            if !self.perform(window, turn.trees, asked, sims, cx) {
                 return false;
             }
         }
@@ -928,7 +1063,7 @@ impl Drive {
         &mut self,
         window: WindowHandle<RootView>,
         trees: Trees,
-        scrolls: Vec<ScrollCommand>,
+        asked: Asked,
         sims: Vec<SimCommand>,
         cx: &mut AsyncApp,
     ) -> bool {
@@ -944,8 +1079,11 @@ impl Drive {
                 view.apply_pending_focus(window, cx);
                 cx.notify();
             }
-            for command in scrolls {
+            for command in asked.scrolls {
                 view.scroll(command, cx);
+            }
+            for command in asked.focus {
+                view.focus_command(command, window, cx);
             }
             let actions: Vec<_> = sims
                 .iter()
@@ -1090,10 +1228,26 @@ impl Drive {
                 self.window = Some(window);
                 // What was asked of its scroll views before it was there.
                 let scrolls = std::mem::take(&mut self.held_scrolls);
-                if !scrolls.is_empty() {
-                    let _ = window.update(cx, |view, _window, cx| {
+                let focus = self.held_focus.take();
+                // Controls the driver hid stay hidden in the new window.
+                if !self.controls_visible {
+                    let _ = window.update(cx, |_view, window, _cx| {
+                        window.set_window_controls_visible(false);
+                    });
+                }
+                // And controls it placed stay placed.
+                if let Some((x, y)) = self.controls_origin {
+                    let _ = window.update(cx, |_view, window, _cx| {
+                        window.set_window_controls_origin(Some(point(px(x), px(y))));
+                    });
+                }
+                if !scrolls.is_empty() || focus.is_some() {
+                    let _ = window.update(cx, |view, window, cx| {
                         for command in scrolls {
                             view.scroll(command, cx);
+                        }
+                        if let Some(command) = focus {
+                            view.focus_command(command, window, cx);
                         }
                     });
                 }
@@ -1164,6 +1318,47 @@ mod tests {
         );
         assert_eq!(first.title.as_deref(), Some("Software"));
         assert!(first.rest.is_empty());
+    }
+
+    #[test]
+    fn a_panel_moves_its_zone_after_its_size() {
+        use super::{window_commands, Turn, WindowCommand};
+        let turn = Turn {
+            exclusive_zone: Some(42),
+            size: Some((1.0, 42.0)),
+            min_size: Some((1.0, 28.0)),
+            ..Turn::default()
+        };
+        assert_eq!(
+            window_commands(&turn),
+            [
+                WindowCommand::MinSize(1.0, 28.0),
+                WindowCommand::Size(1.0, 42.0),
+                WindowCommand::ExclusiveZone(42),
+            ]
+        );
+        // A zone alone (the height already right) is a command too.
+        let zone = Turn {
+            exclusive_zone: Some(28),
+            ..Turn::default()
+        };
+        assert_eq!(window_commands(&zone), [WindowCommand::ExclusiveZone(28)]);
+        assert!(window_commands(&Turn::default()).is_empty());
+    }
+
+    #[test]
+    fn a_zone_sent_before_the_window_opens_waits_for_it() {
+        let mut first = FirstTree::default();
+        first.take(HostMessage::Driver(DriverMessage::Size(1.0, 42.0)));
+        first.take(HostMessage::Driver(DriverMessage::ExclusiveZone(42)));
+        first.take(tree("#ffffff"));
+        assert!(matches!(
+            first.rest.as_slice(),
+            [
+                HostMessage::Driver(DriverMessage::Size(..)),
+                HostMessage::Driver(DriverMessage::ExclusiveZone(42))
+            ]
+        ));
     }
 
     #[test]

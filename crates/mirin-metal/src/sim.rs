@@ -4,122 +4,20 @@
 //! paths a person does without touching the desktop. The layout query reports
 //! the painted bounds of every id'd node so a driver can target nodes by id.
 
-use serde::Deserialize;
 use sumi::{
     point, px, App, Entity, FocusHandle, Keystroke, ListState, Modifiers, Pixels, Point,
     ScrollHandle, Window,
 };
 
+mod command;
+
+pub use command::{SimCommand, Step, ACTIVATION_MARKER};
+
 use crate::edit::FieldEdit;
-use crate::events::{EventSender, Modifiers as Held, PointerPhase};
+use crate::events::{AccessAction, EventSender, Modifiers as Held, PointerPhase};
 pub(crate) use crate::layout::LayoutMap;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
-
-/// What a driver may ask the window to simulate.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub enum SimCommand {
-    /// Click the centre of node `id`, or the point (`x`, `y`) in window pixels.
-    Click {
-        #[serde(default)]
-        id: Option<String>,
-        #[serde(default)]
-        x: Option<f32>,
-        #[serde(default)]
-        y: Option<f32>,
-    },
-    /// One keystroke in GPUI's syntax: `enter`, `ctrl-enter`, `shift-tab`, `a`.
-    Key { keystroke: String },
-    /// Type printable text into whatever has focus.
-    Type { text: String },
-    /// Report the painted bounds of every id'd node as a `layout` event.
-    Layout,
-    /// Press node `id` at fraction (`fromX`, `fromY`) of its bounds, move to
-    /// (`toX`, `toY`), and release: the `pointer` events a drag produces.
-    Drag {
-        id: String,
-        #[serde(rename = "fromX", default = "half")]
-        from_x: f32,
-        #[serde(rename = "fromY", default = "half")]
-        from_y: f32,
-        #[serde(rename = "toX", default = "half")]
-        to_x: f32,
-        #[serde(rename = "toY", default = "half")]
-        to_y: f32,
-    },
-    /// Right-click the centre of node `id`.
-    #[serde(rename = "contextmenu")]
-    ContextMenu { id: String },
-    /// Pointer enters (`true`) or leaves (`false`) node `id`.
-    Hover { id: String, hovered: bool },
-    /// Move the pointer to the centre of node `id`, or to the point (`x`,
-    /// `y`) in window pixels, as a real pointer move: GPUI's hover styles
-    /// (`hoverBackground`) and `onHover` respond to it.
-    Move {
-        #[serde(default)]
-        id: Option<String>,
-        #[serde(default)]
-        x: Option<f32>,
-        #[serde(default)]
-        y: Option<f32>,
-    },
-    /// Window management the user would do with the title bar: `zoom`
-    /// toggles maximized, `minimize` minimizes. And what the compositor
-    /// would do: `deactivate` makes the window count as not the active one
-    /// (another window took the keyboard) and `activate` as active again,
-    /// so a check, whose window is otherwise always active, can see how an
-    /// inactive one draws. A host that takes those two names
-    /// `ACTIVATION_MARKER`.
-    Window { action: String },
-    /// Scroll the scrollable node `id` down by `dy` pixels (negative scrolls
-    /// up) and right by `dx` (negative scrolls left; a virtualized list
-    /// scrolls down only), clamped to its content, as a wheel turn over it
-    /// would.
-    Scroll {
-        id: String,
-        #[serde(default)]
-        dy: f32,
-        #[serde(default)]
-        dx: f32,
-    },
-    /// Give the keyboard to field or `focusable` view `id`, pressing nothing
-    /// (a screen reader's focus).
-    Focus { id: String },
-    /// Put `text` in field `id` in place of all it holds, as typing it
-    /// would (`edit.rs`): the driver hears a `change`, the caret goes to the
-    /// end, and the keyboard stays where it is. An agent's or a screen
-    /// reader's `SetTextContents`. A host that takes it names
-    /// `FIELD_TEXT_MARKER`.
-    SetText { id: String, text: String },
-    /// Put `text` in field `id` in place of its selection (at the caret
-    /// when nothing is selected), as typing it would.
-    InsertText { id: String, text: String },
-    /// Select field `id`'s chars from `anchor` to `focus` (the caret): a
-    /// screen reader's caret or selection, asked for in the field's text
-    /// runs. Never a driver's (its selections are UTF-16, `selection` on
-    /// the input).
-    #[serde(skip)]
-    SelectChars {
-        id: String,
-        anchor: usize,
-        focus: usize,
-    },
-    /// Answer with a `settled` event once the window has settled: every
-    /// tree, patch and simulation sent before this is applied, a frame with
-    /// them is drawn, and the window waits for no other (no view is dirty,
-    /// no animation asked for a frame). The window's driver handles it
-    /// (`drive.rs`); a host that takes it names `SETTLE_MARKER`.
-    Settle,
-}
-
-fn half() -> f32 {
-    0.5
-}
-
-/// Named by a host binary that takes the `activate` and `deactivate` window
-/// simulations; its `protocol` line says `"activation": true` too.
-pub const ACTIVATION_MARKER: &str = "MIRIN_METAL_ACTIVATION";
 
 /// Painted bounds of one id'd node, in window pixels.
 #[derive(Debug, Clone, PartialEq)]
@@ -153,6 +51,11 @@ pub(crate) enum SimAction {
     Scroll(ScrollTarget, (f32, f32)),
     /// A field's text or selection set (`edit.rs`).
     Edit(String, FieldEdit),
+    /// The left button pressed at a point (`true`), or let go where the
+    /// pointer is (`false`), through GPUI's mouse dispatch.
+    Button(Option<Point<Pixels>>),
+    /// A screen reader's step of view `id`'s value.
+    AccessAction(String, AccessAction),
 }
 
 /// What a simulated scroll moves: a plain scroll view or a virtualized list.
@@ -310,6 +213,33 @@ pub(crate) fn resolve(command: &SimCommand, view: &RootView) -> Option<SimAction
         }
         // Never performed: the window's driver waits it out (`drive.rs`).
         SimCommand::Settle => None,
+        SimCommand::AccessAction { id, action } => {
+            if !adjustable(&view.tree, id) {
+                eprintln!(
+                    "[mirin-metal] sim accessaction: no view with onAccessAction and id {id:?}"
+                );
+                return None;
+            }
+            Some(SimAction::AccessAction(id.clone(), (*action).into()))
+        }
+        SimCommand::Down { id, x, y } => match (id, x, y) {
+            (Some(id), _, _) => {
+                let Some(bounds) = view.layout.node(id) else {
+                    eprintln!("[mirin-metal] sim down: no painted node with id {id:?}");
+                    return None;
+                };
+                Some(SimAction::Button(Some(point(
+                    px(bounds.x + bounds.width / 2.0),
+                    px(bounds.y + bounds.height / 2.0),
+                ))))
+            }
+            (None, Some(x), Some(y)) => Some(SimAction::Button(Some(point(px(*x), px(*y))))),
+            _ => {
+                eprintln!("[mirin-metal] sim down needs an id or x/y");
+                None
+            }
+        },
+        SimCommand::Up => Some(SimAction::Button(None)),
         SimCommand::Window { action } => match action.as_str() {
             "zoom" => Some(SimAction::Zoom),
             "minimize" => Some(SimAction::Minimize),
@@ -373,6 +303,40 @@ pub(crate) fn perform(
                 cx,
             );
         }
+        SimAction::Button(Some(position)) => {
+            // Where it goes down, as a real press: the pointer is there first.
+            let held = Modifiers::default();
+            let _ = window.dispatch_event(
+                sumi::PlatformInput::MouseMove(sumi::MouseMoveEvent {
+                    position,
+                    pressed_button: None,
+                    modifiers: held,
+                }),
+                cx,
+            );
+            let _ = window.dispatch_event(
+                sumi::PlatformInput::MouseDown(sumi::MouseDownEvent {
+                    button: sumi::MouseButton::Left,
+                    position,
+                    modifiers: held,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+        }
+        SimAction::Button(None) => {
+            let _ = window.dispatch_event(
+                sumi::PlatformInput::MouseUp(sumi::MouseUpEvent {
+                    button: sumi::MouseButton::Left,
+                    position: window.mouse_position(),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
+        }
+        SimAction::AccessAction(id, action) => events.access_action(&id, action),
         SimAction::Zoom => {
             crate::trace::log(format_args!("zoom requested"));
             window.zoom_window();
@@ -419,7 +383,8 @@ fn describe(node: &NodeSpec, id: &str) -> String {
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => "absent".to_string(),
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => "absent".to_string(),
         NodeSpec::Input { props } => {
             if props.id == id {
                 "input".to_string()
@@ -427,6 +392,17 @@ fn describe(node: &NodeSpec, id: &str) -> String {
                 "absent".to_string()
             }
         }
+    }
+}
+
+/// Whether the node with `id` is a view with `onAccessAction`.
+fn adjustable(node: &NodeSpec, id: &str) -> bool {
+    match node {
+        NodeSpec::View { props, children } => {
+            (props.id.as_deref() == Some(id) && props.on_access_action)
+                || children.iter().any(|child| adjustable(child, id))
+        }
+        _ => false,
     }
 }
 
@@ -441,7 +417,8 @@ fn pressable(node: &NodeSpec, id: &str) -> bool {
         | NodeSpec::Input { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => false,
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => false,
     }
 }
 
@@ -456,54 +433,4 @@ fn parse_keystroke(source: &str) -> Result<sumi::Keystroke, impl std::fmt::Debug
         sumi::OperatingSystem::Linux
     };
     sumi::Keystroke::parse_with_os(source, os)
-}
-
-#[cfg(test)]
-mod command_tests {
-    use super::SimCommand;
-
-    #[test]
-    fn a_window_is_made_inactive_and_active_by_name() {
-        for action in ["deactivate", "activate"] {
-            let command: SimCommand =
-                serde_json::from_str(&format!(r#"{{"kind":"window","action":"{action}"}}"#))
-                    .unwrap();
-            assert_eq!(
-                command,
-                SimCommand::Window {
-                    action: action.into()
-                }
-            );
-        }
-    }
-
-    #[test]
-    fn a_focus_names_its_element() {
-        let command: SimCommand = serde_json::from_str(r#"{"kind":"focus","id":"save"}"#).unwrap();
-        assert_eq!(command, SimCommand::Focus { id: "save".into() });
-    }
-
-    #[test]
-    fn a_field_is_set_or_inserted_into_by_name_but_never_selected_in_chars() {
-        let set: SimCommand =
-            serde_json::from_str(r#"{"kind":"settext","id":"name","text":"Alex"}"#).unwrap();
-        assert_eq!(
-            set,
-            SimCommand::SetText {
-                id: "name".into(),
-                text: "Alex".into()
-            }
-        );
-        let insert: SimCommand =
-            serde_json::from_str(r#"{"kind":"inserttext","id":"name","text":" Kim"}"#).unwrap();
-        assert!(matches!(insert, SimCommand::InsertText { .. }));
-        let chars = r#"{"kind":"selectchars","id":"name","anchor":0,"focus":1}"#;
-        assert!(serde_json::from_str::<SimCommand>(chars).is_err());
-    }
-
-    #[test]
-    fn a_settle_is_a_command_of_its_own() {
-        let command: SimCommand = serde_json::from_str(r#"{"kind":"settle"}"#).unwrap();
-        assert_eq!(command, SimCommand::Settle);
-    }
 }

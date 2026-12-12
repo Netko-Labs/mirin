@@ -95,12 +95,37 @@ pub enum DriverMessage {
     /// an app that needs more room while it shows more (a sidebar). It does
     /// not resize the window; send a size too.
     MinSize(f32, f32),
+    /// Move a layer surface's exclusive zone (`{"exclusiveZone": N}`,
+    /// logical px, -1 or more; the surface's `exclusiveZone` is the first):
+    /// a panel whose row grew (a menu bar whose words grew), sent with its
+    /// new `size`, which the host applies first. A window that is no layer
+    /// surface has no zone and ignores it.
+    ExclusiveZone(i32),
     /// Scroll a view to an offset, or a node into view (`{"scrollTo": …}`,
     /// `{"scrollIntoView": …}`; `scroll.rs`), after the trees sent before it.
     Scroll(ScrollCommand),
+    /// Move the keyboard (`{"focus": …}`, `{"blur": …}`; `focus/driver.rs`),
+    /// after the trees sent before it.
+    Focus(crate::focus::FocusCommand),
     /// Turn Reduce Motion on or off for the host (`{"reduceMotion": true}`):
-    /// pulsing views stand still while it is on (`pulse.rs`).
+    /// pulsing views stand still while it is on (`pulse.rs`), and a caret
+    /// blinks twice, hard, then stays (`caret/blink.rs`).
     ReduceMotion(bool),
+    /// Turn the caret's blink on or off for the host (`{"caretBlink":
+    /// false}`): off, every caret is steady (`caret/blink.rs`).
+    CaretBlink(bool),
+    /// Hide the window controls a unified title bar shows over the window,
+    /// or show them again (`{"windowControls": false}`): an app whose
+    /// sidebar, with the controls in its top row, hides. Kept across a
+    /// resident host's hides; a window that is not unified ignores it.
+    WindowControls(bool),
+    /// Put the window controls' area at (x, y), window pixels from its
+    /// top-left, or back where the platform puts it (`None`):
+    /// `{"windowControlsOrigin": {"x": 12, "y": 8}}` or `null`. An app whose
+    /// sidebar holds the controls in its first row, on the right or floating
+    /// in. Kept across a resident host's hides; nothing where the platform
+    /// can't (`Chrome::movable`).
+    WindowControlsOrigin(Option<(f32, f32)>),
 }
 
 /// Renderer-owned editing state of one `input` node.
@@ -148,6 +173,10 @@ pub(crate) struct RootView {
     /// an input), so the region must not start moving the window. Reset on
     /// every press before it dispatches; deeper nodes handle it first.
     pub(crate) press_claimed: bool,
+    /// The current press landed in a `keepsFocus` view or in the focused
+    /// field: whatever has the keyboard keeps it. Set in the capture phase,
+    /// before the window's own capture listener reads it (`focus/`).
+    pub(crate) press_keeps_focus: bool,
     /// The views the current presses belong to: the innermost with the
     /// handler (`press.rs`).
     pub(crate) claims: crate::press::Claims,
@@ -166,6 +195,9 @@ pub(crate) struct RootView {
     /// Set while rendering a child of a view that scrolls along its
     /// direction: the child keeps its length there (render.rs).
     pub(crate) keeps_length: bool,
+    /// While a view's children are rendered: the group its texts' hover
+    /// color follows, when it is theirs (`render/looks.rs`).
+    pub(crate) text_group: Option<sumi::SharedString>,
     /// Virtualized long lists, by id (`list.rs`).
     pub(crate) lists: HashMap<String, VirtualList>,
     /// Views that take raw keys (`onKeyDown`), by id.
@@ -175,10 +207,17 @@ pub(crate) struct RootView {
     pub(crate) drag_candidate: Option<(String, sumi::Point<sumi::Pixels>)>,
     /// The `onDrop` view files are being dragged over.
     pub(crate) drop_target: Option<String>,
+    /// The `pointerHover` view, as of a tree generation (`pointer.rs`): found
+    /// once per tree, not on every move.
+    pub(crate) hover_view: (u64, Option<String>),
     /// Views with `heightTransitionMs`: the height each is painted at (`height.rs`).
     pub(crate) heights: Heights,
+    /// Views with `transitionMs`: where each is drawn (`motion.rs`).
+    pub(crate) motions: crate::motion::Motions,
     /// Until this window's first paint, which is reported (`frame`).
     first_frame: bool,
+    /// The scale factor last told to the driver (`scale`), so only a new one is said.
+    said_scale: Option<f32>,
     /// The tree shown is the host's placeholder, not one the driver sent.
     placeholder: bool,
     /// A driver's tree has been painted (traced once: an open's time to content).
@@ -195,6 +234,12 @@ pub(crate) struct RootView {
     pub(crate) group: Option<u64>,
     /// Views whose opacity loops, and the timer for their next step (`pulse.rs`).
     pub(crate) pulses: crate::pulse::Pulses,
+    /// What other processes draw into this window, by node id (`embed.rs`).
+    pub(crate) embeds: crate::embed::Embeds,
+    /// The caret's blink (`caret/blink.rs`), and the timer for its next
+    /// change while it holds shown or hidden.
+    pub(crate) caret_blink: crate::caret::blink::Blink,
+    pub(crate) caret_timer: Option<sumi::Task<()>>,
 }
 
 /// A view with `onKeyDown`: its focus, and whether it still has to take it.
@@ -220,6 +265,7 @@ impl RootView {
             layout,
             dragging: None,
             press_claimed: false,
+            press_keeps_focus: false,
             claims: crate::press::Claims::default(),
             scrolls: HashMap::new(),
             scroll_activity: HashMap::new(),
@@ -227,13 +273,18 @@ impl RootView {
             reveals: Vec::new(),
             drawn_generation: u64::MAX,
             image_errors: crate::media::ImageErrors::default(),
+            embeds: crate::embed::Embeds::default(),
             keeps_length: false,
+            text_group: None,
             lists: HashMap::new(),
             key_targets: HashMap::new(),
             drag_candidate: None,
             drop_target: None,
+            hover_view: (0, None),
             heights: Heights::default(),
+            motions: crate::motion::Motions::default(),
             first_frame: true,
+            said_scale: None,
             placeholder,
             content_painted: false,
             access: None,
@@ -242,6 +293,8 @@ impl RootView {
             boundaries: crate::retain::Boundaries::default(),
             group: None,
             pulses: crate::pulse::Pulses::default(),
+            caret_blink: crate::caret::blink::Blink::default(),
+            caret_timer: None,
         };
         view.boundaries.sync(None, &view.tree, false, cx);
         view.focus.sync(&view.tree, cx);
@@ -249,6 +302,7 @@ impl RootView {
         view.sync_key_targets(cx);
         crate::list::sync(&mut view.lists, &view.tree);
         view.heights.sync(&view.tree);
+        view.motions.sync(&view.tree);
         view
     }
 
@@ -322,6 +376,7 @@ impl RootView {
         }
         if touched.contains(Touched::HEIGHTS) {
             self.heights.sync(&self.tree);
+            self.motions.sync(&self.tree);
         }
         if touched.contains(Touched::SCROLLS) {
             let mut ids = HashSet::new();
@@ -463,6 +518,41 @@ impl RootView {
     }
 }
 
+impl RootView {
+    /// Tell the driver the window's scale factor (device pixels per point) when it is new: at
+    /// the first frame, and when the window moves to a screen of another scale or the screen's
+    /// scale changes. A frame is drawn after each, so checking at each frame costs a compare.
+    fn say_scale(&mut self, scale: f32) {
+        if self.said_scale != Some(scale) {
+            self.said_scale = Some(scale);
+            self.events.scale(scale);
+        }
+    }
+}
+
+impl RootView {
+    /// The frame is built: the caret's next change, on the display's next
+    /// frame while it fades, a timer away while it holds, or never at rest.
+    fn schedule_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::caret::blink::Next;
+        match self.caret_blink.end() {
+            Next::Frame => {
+                self.caret_timer = None;
+                window.request_animation_frame();
+            }
+            Next::At(delay) => {
+                // A new timer drops (cancels) the one before it.
+                self.caret_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    // The window may be gone by then: nothing to render.
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }));
+            }
+            Next::Rest => self.caret_timer = None,
+        }
+    }
+}
+
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The tree is immutable per frame; hold a reference so input state can
@@ -474,17 +564,23 @@ impl Render for RootView {
         self.reveal_pending(window);
         self.layout.begin_frame();
         self.layout.set_scale(window.scale_factor());
+        self.say_scale(window.scale_factor());
         if self.drop_target.is_some() && !cx.has_active_drag() {
             self.files_gone(window);
         }
         let tree = Rc::clone(self.tree.tree());
-        self.pulses.begin();
+        self.text_group = None;
+        self.pulses.begin(cx.background_executor().now());
+        self.caret_blink.begin();
         let content = render_node(&tree, self, window, cx);
+        self.embeds.keep(&tree);
         self.pulses.schedule(cx);
+        self.schedule_caret(window, cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);
         self.report_typing(window);
+        self.report_focus(window);
         let first = std::mem::take(&mut self.first_frame);
         // The first frame with the driver's tree in it: what a person
         // opening the app first sees of it (traced).

@@ -11,10 +11,13 @@ use std::sync::mpsc;
 use mirin_metal::toplevels::{self, ToplevelCommand, ToplevelUpdate, Toplevels};
 use mirin_metal::{
     parse_patch, parse_surface, parse_tree, run, run_deferred, DriverMessage, EventKind,
-    HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface, TitleBar,
-    ACTIVATION_MARKER, DISPLAY_FONT_MARKER, DOTS_MARKER, FIELD_TEXT_MARKER, FONT_WEIGHTS_MARKER,
-    GLASS_MARKER, IMAGE_ERROR_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER,
-    PATCH_PROTOCOL, PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER,
+    FocusCommand, HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface,
+    TitleBar, ACCESS_ROLES_MARKER, ACTIVATION_MARKER, CARET_BLINK_MARKER, DISPLAY_FONT_MARKER,
+    DOTS_MARKER, EMBED_MARKER, EXCLUSIVE_ZONE_MARKER, FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER,
+    FOCUS_EVENTS_MARKER, FONT_WEIGHTS_MARKER, GLASS_MARKER, GROUP_ENDS_MARKER, IMAGE_ERROR_MARKER,
+    MOTION_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL,
+    PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
+    TABULAR_FIGURES_MARKER,
 };
 
 /// Privileged APIs a driver can ask for (`MIRIN_METAL_CAPABILITIES`, comma
@@ -173,6 +176,62 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             parsed.reduce_motion,
         )));
     }
+    // The caret's blink turned on or off: off, carets are steady (`caret/blink.rs`).
+    if line.trim_start().starts_with("{\"caretBlink\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct CaretBlinkLine {
+            caret_blink: bool,
+        }
+        let parsed: CaretBlinkLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        return Ok(HostLine::Window(DriverMessage::CaretBlink(
+            parsed.caret_blink,
+        )));
+    }
+    // The app hides its window's controls, or shows them again (a sidebar
+    // with the controls in its top row hidden or shown).
+    if line.trim_start().starts_with("{\"windowControls\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct ControlsLine {
+            window_controls: bool,
+        }
+        let parsed: ControlsLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        return Ok(HostLine::Window(DriverMessage::WindowControls(
+            parsed.window_controls,
+        )));
+    }
+    // The app places its window's controls (a sidebar on the right, or
+    // floating in), or puts them back where the platform does (`null`).
+    if line.trim_start().starts_with("{\"windowControlsOrigin\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Origin {
+            x: f32,
+            y: f32,
+        }
+        // An object only (serde would take `[x, y]` for the struct too).
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct OriginLine {
+            window_controls_origin: Option<serde_json::Map<String, serde_json::Value>>,
+        }
+        let parsed: OriginLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let origin = match parsed.window_controls_origin {
+            None => None,
+            Some(map) => {
+                let at: Origin = serde_json::from_value(serde_json::Value::Object(map))
+                    .map_err(|e| e.to_string())?;
+                Some((at.x, at.y))
+            }
+        };
+        if origin.is_some_and(|(x, y)| !x.is_finite() || !y.is_finite()) {
+            return Err("\"windowControlsOrigin\" must be finite".into());
+        }
+        return Ok(HostLine::Window(DriverMessage::WindowControlsOrigin(
+            origin,
+        )));
+    }
     if line.trim_start().starts_with("{\"title\"") {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -209,6 +268,24 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
             return Err("\"minSize\" needs a width and a height of at least 1".into());
         }
         return Ok(HostLine::Window(DriverMessage::MinSize(width, height)));
+    }
+    // A panel's exclusive zone moves with its new height (a bar whose words grew).
+    if line.trim_start().starts_with("{\"exclusiveZone\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct ExclusiveZoneLine {
+            exclusive_zone: i32,
+        }
+        let parsed: ExclusiveZoneLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        if parsed.exclusive_zone < -1 {
+            return Err(format!(
+                "\"exclusiveZone\" must be -1 or more, got {}",
+                parsed.exclusive_zone
+            ));
+        }
+        return Ok(HostLine::Window(DriverMessage::ExclusiveZone(
+            parsed.exclusive_zone,
+        )));
     }
     // The app scrolls a view to an offset; an axis it leaves out stays.
     if line.trim_start().starts_with("{\"scrollTo\"") {
@@ -252,6 +329,42 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
         return Ok(HostLine::Window(DriverMessage::Scroll(
             ScrollCommand::IntoView { id },
         )));
+    }
+    // The app moves the keyboard (`ViewHandle.focus()`, `focus/driver.rs`).
+    if line.trim_start().starts_with("{\"focus\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            id: String,
+            visible: Option<bool>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FocusLine {
+            focus: Request,
+        }
+        let parsed: FocusLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let Request { id, visible } = parsed.focus;
+        return Ok(HostLine::Window(DriverMessage::Focus(
+            FocusCommand::Focus { id, visible },
+        )));
+    }
+    // The app gives the keyboard back to the window (`ViewHandle.blur()`).
+    if line.trim_start().starts_with("{\"blur\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            id: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct BlurLine {
+            blur: Request,
+        }
+        let parsed: BlurLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        return Ok(HostLine::Window(DriverMessage::Focus(FocusCommand::Blur {
+            id: parsed.blur.id,
+        })));
     }
     #[cfg(target_os = "linux")]
     if line.trim_start().starts_with("{\"toplevel\"") {
@@ -357,6 +470,10 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
     if let EventKind::Typing { typing } = &event.kind {
         line["typing"] = serde_json::json!(typing);
     }
+    if let EventKind::Focus { focused, visible } = &event.kind {
+        line["focused"] = serde_json::json!(focused);
+        line["visible"] = serde_json::json!(visible);
+    }
     if let EventKind::Drop(drop) = &event.kind {
         line["phase"] = serde_json::json!(drop.phase.name());
         line["x"] = serde_json::json!(drop.x);
@@ -365,6 +482,9 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
         line["ctrl"] = serde_json::json!(drop.ctrl);
         line["alt"] = serde_json::json!(drop.alt);
         line["shift"] = serde_json::json!(drop.shift);
+    }
+    if let EventKind::DragEnd { dropped } = &event.kind {
+        line["dropped"] = serde_json::json!(dropped);
     }
     if let EventKind::Wheel { dx, dy } = &event.kind {
         line["dx"] = serde_json::json!(dx);
@@ -386,13 +506,28 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
             }),
             None => serde_json::Value::Null,
         };
+        if chrome.movable {
+            line["movable"] = serde_json::json!(true);
+        }
     }
     if let EventKind::Active { active } = &event.kind {
         line["active"] = serde_json::json!(active);
     }
-    if let EventKind::Glass { drawing, tone } = &event.kind {
+    if let EventKind::Scale { scale } = &event.kind {
+        line["scale"] = serde_json::json!(scale);
+    }
+    if let EventKind::Appearance { dark } = &event.kind {
+        line["appearance"] = serde_json::json!(if *dark { "dark" } else { "light" });
+    }
+    if let EventKind::Glass {
+        drawing,
+        tone,
+        untinted,
+    } = &event.kind
+    {
         line["drawing"] = serde_json::json!(drawing);
         line["tone"] = serde_json::json!(tone);
+        line["untinted"] = serde_json::json!(untinted);
     }
     if let EventKind::Settled {
         quiet,
@@ -604,19 +739,42 @@ fn main() {
         "{OPAQUE_SURFACE_MARKER}: a surface opened opaque when the driver says it is"
     ));
     mirin_metal::trace::log(format_args!(
+        "{EXCLUSIVE_ZONE_MARKER}: a layer surface's exclusive zone moved while it is open"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{FIELD_TEXT_MARKER}: a field's text over AT-SPI, and the settext and inserttext simulations"
     ));
     mirin_metal::trace::log(format_args!(
         "{FONT_WEIGHTS_MARKER}: texts in all nine weights; {DISPLAY_FONT_MARKER}: a text's display cut"
     ));
     mirin_metal::trace::log(format_args!(
+        "{TABULAR_FIGURES_MARKER}: a text's figures of one width"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{DOTS_MARKER}: a row or field of dots in one paint"
+    ));
+    mirin_metal::trace::log(format_args!(
+        "{EMBED_MARKER}: what another process draws, shown without a copy"
     ));
     mirin_metal::trace::log(format_args!(
         "{PULSE_MARKER}: a view's opacity in a loop, still under reduceMotion"
     ));
     mirin_metal::trace::log(format_args!(
+        "{MOTION_MARKER}: a view's offsets and opacity eased to new ones (transitionMs)"
+    ));
+    mirin_metal::trace::log(format_args!(
+        "{CARET_BLINK_MARKER}: a field's caret fades on a cycle, steady while typing, still at rest"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{GLASS_MARKER}: a view's material, glass the compositor draws with its frame"
+    ));
+    mirin_metal::trace::log(format_args!(
+        "{FOCUS_COMMANDS_MARKER}: the focus and blur lines; {FOCUS_EVENTS_MARKER}: focus events; \
+         {GROUP_ENDS_MARKER}: Home and End in a focus group"
+    ));
+    mirin_metal::trace::log(format_args!(
+        "{ACCESS_ROLES_MARKER}: roles, states, values, relations and actions for screen readers; \
+         {STATE_LOOKS_MARKER}: pressed and hovered looks the host draws"
     ));
     write_line(&serde_json::json!({
         "type": "protocol",
@@ -646,6 +804,9 @@ fn main() {
         // This host opens a surface that says `"opaque":true` opaque
         // (`surface.rs`); one from before refuses that surface.
         "opaqueSurface": true,
+        // This host takes the `exclusiveZone` line: a layer surface's zone
+        // moves while it is open (`surface.rs`); one from before refuses it.
+        "exclusiveZone": true,
         // This host publishes a field's text to screen readers and agents
         // (AT-SPI `Text`, `EditableText`) and takes the `settext` and
         // `inserttext` simulations (`edit.rs`).
@@ -661,15 +822,67 @@ fn main() {
         "displayFont": true,
         // This host draws `dots` nodes in one paint (`dots.rs`).
         "dots": true,
+        // This host shows `embed` nodes: another process's buffers, on
+        // Linux (`embed.rs`).
+        "embed": true,
+        // An embed takes `passKeys` (shortcuts the window hears instead of
+        // the producer) and shows the producer's `cursor`; one from before
+        // refuses a tree with `passKeys`.
+        "embedKeys": true,
         // This host loops a view's opacity (`pulse`) a few steps a second and
         // takes the `reduceMotion` line (`pulse.rs`).
         "pulse": true,
+        // This host blinks a field's caret (Phase) and takes the
+        // `caretBlink` line (`caret/blink.rs`).
+        "caretBlink": true,
+        // This host eases a view's offsets and opacity (`transitionMs`,
+        // `motion.rs`); one from before refuses a tree with it.
+        "motion": true,
         // This host takes a view's `material` (glass, `glass.rs`); one from
         // before refuses a tree with it.
         "glass": true,
+        // This host takes a view's `materialTint` (false: the compositor
+        // leaves the tint out where it can, the `glass` event's `untinted`);
+        // one from before refuses a tree with it.
+        "materialTint": true,
+        // This host takes a view's `keepsFocus` (a press inside it leaves the
+        // keyboard where it is), and a press anywhere else gives a focused
+        // field's keyboard back to the window; one from before refuses it.
+        "keepsFocus": true,
         // This host draws a ring's `focusRingGapColor` and reports the
         // window's glass (`glass`: drawn or not, and the backdrop's tone).
         "focusGap": true,
+        // This host draws a field's selected words in `selectionTextColor`;
+        // one from before refuses a tree with it.
+        "selectedText": true,
+        // This host draws a highlight's words in its `textColor`; one from
+        // before refuses a tree with it.
+        "highlightText": true,
+        // This host takes the `focus` and `blur` lines (`focus/driver.rs`).
+        "focusCommands": true,
+        // This host sends `focus` events to a view or field with
+        // `onFocusChange` (`focus/report.rs`); one from before refuses it.
+        "focusEvents": true,
+        // Home and End move to a focus group's first and last member.
+        "groupEnds": true,
+        // This host takes the roles, states (`checked: "mixed"`, `pressed`,
+        // `invalid`, …), `value`, relations by `nativeId` and
+        // `onAccessAction` of `access/roles.rs` and `access/relations.rs`;
+        // one from before refuses a tree with any of them.
+        "accessRoles": true,
+        // This host draws `pressedBackground`, `hoverBorderColor`,
+        // `pressedBorderColor` and a text's `hoverColor` itself (`render/looks.rs`).
+        "stateLooks": true,
+        // This host draws a text's `tabular` figures (`tnum`, `fonts.rs`);
+        // one from before refuses a tree with it.
+        "tabularFigures": true,
+        // This host takes the `windowControls` line: a unified window's
+        // controls hidden or shown again (`Window::set_window_controls_visible`).
+        "windowControls": true,
+        // This host takes the `windowControlsOrigin` line: the controls
+        // placed by the app (`Window::set_window_controls_origin`); the
+        // `chrome` event says `movable` where the platform does it.
+        "windowControlsOrigin": true,
     }));
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
@@ -890,6 +1103,58 @@ mod line_tests {
     }
 
     #[test]
+    fn the_driver_moves_the_keyboard_and_hears_where_it_went() {
+        use mirin_metal::{DriverMessage, EventKind, FocusCommand, NativeUiEvent};
+        let focus = |line: &str| match parse_host_line(line) {
+            Ok(HostLine::Window(DriverMessage::Focus(command))) => Some(command),
+            _ => None,
+        };
+        assert_eq!(
+            focus(r#"{"focus":{"id":"12","visible":true}}"#),
+            Some(FocusCommand::Focus {
+                id: "12".into(),
+                visible: Some(true),
+            })
+        );
+        assert_eq!(
+            focus(r#"{"focus":{"id":"12"}}"#),
+            Some(FocusCommand::Focus {
+                id: "12".into(),
+                visible: None,
+            })
+        );
+        assert_eq!(
+            focus(r#"{"blur":{"id":"12"}}"#),
+            Some(FocusCommand::Blur { id: "12".into() })
+        );
+        assert!(parse_host_line(r#"{"focus":{"id":"12","preventScroll":true}}"#).is_err());
+        assert!(parse_host_line(r#"{"blur":{}}"#).is_err());
+        let line = super::event_line(&NativeUiEvent {
+            node_id: "12".into(),
+            kind: EventKind::Focus {
+                focused: true,
+                visible: false,
+            },
+            bounds: None,
+        });
+        assert_eq!(
+            line,
+            serde_json::json!({"type":"focus","nodeId":"12","focused":true,"visible":false})
+        );
+        let line = super::event_line(&NativeUiEvent {
+            node_id: "7".into(),
+            kind: EventKind::AccessAction {
+                action: mirin_metal::AccessAction::Decrement,
+            },
+            bounds: None,
+        });
+        assert_eq!(
+            line,
+            serde_json::json!({"type":"accessaction","nodeId":"7","value":"decrement"})
+        );
+    }
+
+    #[test]
     fn the_driver_scrolls_a_view_to_an_offset_and_a_node_into_view() {
         use mirin_metal::{DriverMessage, EventKind, NativeUiEvent, ScrollCommand, ScrollPosition};
         let scroll = |line: &str| match parse_host_line(line) {
@@ -1042,6 +1307,27 @@ mod window_size_tests {
     }
 
     #[test]
+    fn a_panel_can_move_its_exclusive_zone() {
+        assert!(matches!(
+            parse_host_line(r#"{"exclusiveZone":42}"#),
+            Ok(HostLine::Window(DriverMessage::ExclusiveZone(42)))
+        ));
+        // -1 asks not to be moved for other panels' zones; 0 gives the zone up.
+        assert!(matches!(
+            parse_host_line(r#"{"exclusiveZone":-1}"#),
+            Ok(HostLine::Window(DriverMessage::ExclusiveZone(-1)))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"exclusiveZone":0}"#),
+            Ok(HostLine::Window(DriverMessage::ExclusiveZone(0)))
+        ));
+        assert!(parse_host_line(r#"{"exclusiveZone":-2}"#).is_err());
+        assert!(parse_host_line(r#"{"exclusiveZone":28.5}"#).is_err());
+        assert!(parse_host_line(r#"{"exclusiveZone":"42"}"#).is_err());
+        assert!(parse_host_line(r#"{"exclusiveZone":42,"edge":"top"}"#).is_err());
+    }
+
+    #[test]
     fn the_driver_turns_reduce_motion_on_and_off() {
         assert!(matches!(
             parse_host_line(r#"{"reduceMotion":true}"#),
@@ -1053,6 +1339,56 @@ mod window_size_tests {
         ));
         assert!(parse_host_line(r#"{"reduceMotion":1}"#).is_err());
         assert!(parse_host_line(r#"{"reduceMotion":true,"fps":2}"#).is_err());
+    }
+
+    #[test]
+    fn the_driver_turns_the_caret_blink_on_and_off() {
+        assert!(matches!(
+            parse_host_line(r#"{"caretBlink":false}"#),
+            Ok(HostLine::Window(DriverMessage::CaretBlink(false)))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"caretBlink":true}"#),
+            Ok(HostLine::Window(DriverMessage::CaretBlink(true)))
+        ));
+        assert!(parse_host_line(r#"{"caretBlink":"off"}"#).is_err());
+        assert!(parse_host_line(r#"{"caretBlink":true,"periodMs":900}"#).is_err());
+    }
+
+    #[test]
+    fn the_driver_places_the_window_controls() {
+        assert!(matches!(
+            parse_host_line(r#"{"windowControlsOrigin":{"x":556,"y":8.5}}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControlsOrigin(Some(
+                (556.0, 8.5)
+            ))))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"windowControlsOrigin":null}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControlsOrigin(None)))
+        ));
+        assert!(parse_host_line(r#"{"windowControlsOrigin":{"x":1}}"#).is_err());
+        assert!(parse_host_line(r#"{"windowControlsOrigin":{"x":1,"y":2,"z":3}}"#).is_err());
+        assert!(parse_host_line(r#"{"windowControlsOrigin":[1,2]}"#).is_err());
+        // The controls line is still its own.
+        assert!(matches!(
+            parse_host_line(r#"{"windowControls":false}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControls(false)))
+        ));
+    }
+
+    #[test]
+    fn the_driver_hides_and_shows_the_window_controls() {
+        assert!(matches!(
+            parse_host_line(r#"{"windowControls":false}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControls(false)))
+        ));
+        assert!(matches!(
+            parse_host_line(r#"{"windowControls":true}"#),
+            Ok(HostLine::Window(DriverMessage::WindowControls(true)))
+        ));
+        assert!(parse_host_line(r#"{"windowControls":0}"#).is_err());
+        assert!(parse_host_line(r#"{"windowControls":false,"fade":1}"#).is_err());
     }
 
     #[test]

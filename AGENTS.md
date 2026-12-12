@@ -13,8 +13,8 @@ the same change.
 - Native core: Rust (`crates/mirin-core`) compiled as `libmirin_core`.
 - Renderer/runtime: CEF, with a Bun Worker owning user main-process code.
 - Metal (alpha): the CEF-free flavor; React rendered as GPU UI through sumi
-  (`crates/mirin-metal`, `@mirinjs/metal`, `@mirinjs/metal-ui`). See
-  `docs/metal.md`.
+  (`crates/mirin-metal`, `@mirinjs/metal`; `@mirinjs/metal-ui`, behaviors
+  without a look). See `docs/metal.md`.
 - CLI: `@mirinjs/cli` drives `mirin dev`, `mirin check`, `mirin doctor`,
   `mirin build`, `mirin release`, `mirin init`, and `mirin skill`.
 - Reference: electrobun is useful for proven approaches, but do not copy from it
@@ -73,9 +73,9 @@ the same change.
 - `packages/create-mirin` - project scaffold package.
 - `packages/mirin-metal` - `@mirinjs/metal`, the React renderer for Metal (write
   normal JSX, rendered as GPU UI through `crates/mirin-metal`).
-- `packages/mirin-metal-ui` - `@mirinjs/metal-ui`, shadcn/ui ported 1:1 onto
-  Metal (same component names, props, variants, theme tokens; `className`
-  strings translated from Tailwind).
+- `packages/mirin-metal-ui` - `@mirinjs/metal-ui`, behaviors without a look
+  for Metal: unstyled parts (menus, dialogs, selects, forms, …) styled with
+  style objects or Tailwind classes, on UI SDK's model (`docs/metal.md` §2b).
 - `packages/native-*` - prebuilt native packages.
 - `examples/*` - real apps used for behavior checks and feature demos.
 - `docs/*` - architecture, API, platform, getting-started, and convention docs.
@@ -106,7 +106,10 @@ the same change.
 - Metal crate (outside the workspace), from `crates/mirin-metal`: `cargo fmt
   --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and
   `cargo build --release --bin mirin-metal-host` for the host
-- Metal UI tests alone: `cd packages/mirin-metal-ui && bun test`
+- Metal UI tests alone: `bun test packages/mirin-metal-ui/test`
+- Metal engine gates (a host against the one before a change), from
+  `packages/mirin-metal`: `bun bench/gates.ts <host> --reference=<host>`
+  (`docs/metal.md` section 6, "Validate an engine change")
 
 ## Verification
 

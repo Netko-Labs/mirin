@@ -1,0 +1,111 @@
+//! Embedded surfaces (`embed`): a box showing what another process draws,
+//! such as a browser engine's web page, as GPU buffers (dmabufs) the
+//! renderer samples without a copy (`Window::paint_dmabuf`). Metal draws
+//! everything around and over it in the same frame: corners, clipping,
+//! opacity, whatever overlaps it.
+//!
+//! The producer listens on a Unix socket (`socket`); the embed connects to
+//! it, and again whenever it goes away (`embed/link.rs`). Frames come in with
+//! their buffers. The embed tells the producer its size and scale, the keys,
+//! pointer and the wheel, and when it is done reading a buffer
+//! (`embed/protocol.rs`; the specification is `docs/metal.md`, "Embedded
+//! surfaces"). Linux only: elsewhere the box stays empty.
+//!
+//! A buffer is released one paint after a newer one was first painted, so
+//! the frame that last sampled it has been submitted. A producer that keeps
+//! three buffers never waits on that; with two it waits about a frame.
+//! A host that takes `embed` says `"embed":true` in its `protocol` line.
+
+use serde::Deserialize;
+use sumi::{div, prelude::*, px, AnyElement, Context};
+
+use crate::window::RootView;
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod compose;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod keys;
+#[cfg(target_os = "linux")]
+mod link;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod protocol;
+
+/// In the host binary while it draws `embed` nodes.
+pub const EMBED_MARKER: &str = "MIRIN_METAL_EMBED";
+
+/// Props for an `embed` node.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct EmbedProps {
+    /// Stable identity: the connection is kept by it across frames.
+    pub id: String,
+    /// The producer's socket (an absolute path).
+    pub socket: String,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    pub fill: bool,
+    pub corner_radius: f32,
+    pub opacity: Option<f32>,
+    /// Shortcuts the window hears instead of the producer while the embed
+    /// has the keyboard ("ctrl+l", "ctrl+shift+tab"; `keys::passes`).
+    pub pass_keys: Vec<String>,
+}
+
+/// The embeds of a window, by id, with their connections (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Embeds;
+
+/// Elsewhere there is nothing to connect: an embed is an empty box.
+#[cfg(not(target_os = "linux"))]
+#[derive(Default)]
+pub(crate) struct Embeds {}
+
+#[cfg(not(target_os = "linux"))]
+impl Embeds {
+    pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
+}
+
+/// The box an embed takes, without its content.
+fn sized(props: &EmbedProps) -> sumi::Stateful<sumi::Div> {
+    let mut element = div()
+        .id(sumi::SharedString::from(props.id.clone()))
+        .relative()
+        .overflow_hidden();
+    if let Some(width) = props.width {
+        element = element.w(px(width));
+    }
+    if let Some(height) = props.height {
+        element = element.h(px(height));
+    }
+    if props.fill {
+        element = element.size_full();
+    }
+    if props.corner_radius > 0.0 {
+        element = element.rounded(px(props.corner_radius));
+    }
+    if let Some(opacity) = props.opacity {
+        element = element.opacity(opacity);
+    }
+    element
+}
+
+pub(crate) fn render_embed(
+    props: &EmbedProps,
+    view: &mut RootView,
+    cx: &mut Context<RootView>,
+) -> AnyElement {
+    if props.id.is_empty() || props.socket.is_empty() {
+        return div().into_any_element();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::render(props, sized(props), view, cx)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (view, cx);
+        sized(props).into_any_element()
+    }
+}

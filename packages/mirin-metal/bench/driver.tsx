@@ -18,7 +18,7 @@
  * `--stress` times the stress bench's dashboard instead (`lib/stress-standin.tsx`):
  * typing, growing the banner and selecting a card, as the app is written
  * (every card rendered again) and with its cards memoized.
- * `packages/mirin-metal-ui/bench/driver.tsx` times a whole app's driver.
+ * `bench/app-driver.tsx` times a whole app's driver.
  */
 
 import { memo, useState } from "react";

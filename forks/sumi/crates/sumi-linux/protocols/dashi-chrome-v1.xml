@@ -23,11 +23,16 @@
     them (dashi_glass_v1). The blur region of ext-background-effect-v1 says
     where for every compositor; these panes add what it can't: each pane's
     corner radius and its material. Version 3 cuts a pane to what clips it
-    on the surface (a list scrolled past it), its shape kept. Dashi owns this file (Dashi's
+    on the surface (a list scrolled past it), its shape kept. Version 4 lets
+    a unified window hide its traffic lights for a while (a sidebar that
+    hides, with the lights in its top row). Version 5 lets a pane go
+    untinted, for an app that lays its own tint over it. Version 6 lets a
+    unified window place its traffic lights (a sidebar on the right, or one
+    floating in, with the lights in its top row). Dashi owns this file (Dashi's
     crates/dashi-comp/protocols/, PROTOCOL.md beside it); mirin keeps a copy.
   </description>
 
-  <interface name="dashi_chrome_manager_v1" version="3">
+  <interface name="dashi_chrome_manager_v1" version="6">
     <description summary="creates window chrome controls and glass">
       A global that makes a dashi_chrome_v1 for an xdg_toplevel and, from
       version 2, a dashi_glass_v1 for any wl_surface.
@@ -68,7 +73,7 @@
     </request>
   </interface>
 
-  <interface name="dashi_chrome_v1" version="1">
+  <interface name="dashi_chrome_v1" version="6">
     <description summary="chrome style of one toplevel">
       Sets how the compositor frames one toplevel. Destroying the object puts
       the toplevel back to the standard style.
@@ -105,6 +110,42 @@
       <arg name="style" type="uint" enum="style"/>
     </request>
 
+    <request name="set_controls_visible" since="4">
+      <description summary="show or hide the traffic lights">
+        With 0, a unified window's traffic lights go (a short fade): the
+        compositor draws none and takes no presses there, which go to the
+        surface. With 1 they come back. They show until asked, and come back
+        when the style goes standard or the object is destroyed; a window
+        that goes unified again starts with them shown.
+
+        The controls event keeps reporting the rectangle the lights take
+        while they are hidden, so the app can lay out for when they come
+        back. Asked of a window that is not unified, it changes nothing
+        until it is.
+      </description>
+      <arg name="visible" type="uint"/>
+    </request>
+
+    <request name="set_controls_origin" since="6">
+      <description summary="place the traffic lights">
+        Put the top-left of a unified window's controls area (the rectangle
+        the controls event reports) at x, y in surface-local logical
+        coordinates. The compositor draws the lights there and takes their
+        presses there, at once (not on the next commit), and sends the
+        controls event with the new rectangle. Negative values count as 0,
+        and the area is kept inside the window: an origin past its right or
+        bottom edge is drawn at that edge.
+
+        The lights start at 0, 0 (the top-left). Going standard or
+        destroying the object puts them back there; a window that goes
+        unified again starts with them at the top-left. Asked of a window
+        that is not unified, it is kept for when it is. Hidden lights
+        (set_controls_visible) move too, and show at their new place.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </request>
+
     <event name="controls">
       <description summary="the area of the traffic lights">
         The rectangle, in surface-local logical coordinates, that the
@@ -124,13 +165,14 @@
     </event>
   </interface>
 
-  <interface name="dashi_glass_v1" version="3">
+  <interface name="dashi_glass_v1" version="6">
     <description summary="the panes of glass of one surface">
       A surface's panes of glass. Each pane is a rectangle in surface-local
       logical coordinates, its corners rounded to a radius, and a material
       level. The compositor draws each pane under the surface: what is behind
       it blurred, its colours lifted, the level's tint (raised where the
-      words on it need it to keep their contrast), a grain, a light rim just
+      words on it need it to keep their contrast; none on a pane the
+      surface untints, version 5), a grain, a light rim just
       inside its edge and a dark keel just outside. The surface paints no fill
       where its glass is; its translucent parts show the glass.
 
@@ -179,7 +221,7 @@
       <entry name="invalid_pane" value="2"
              summary="a negative size, or a radius over 512"/>
       <entry name="no_pane" value="3" since="3"
-             summary="cut_pane with no pane added since the last commit"/>
+             summary="cut_pane or untint_pane with no pane added since the last commit"/>
     </enum>
 
     <request name="destroy" type="destructor">
@@ -223,6 +265,19 @@
       <description summary="no panes">
         The pending list becomes empty: the next commit removes the
         surface's glass.
+      </description>
+    </request>
+
+    <request name="untint_pane" since="5">
+      <description summary="draw the pane added last without the level's tint">
+        The pane added last keeps its level's blur, its colours lifted, the
+        grain, the rim and the keel, but has no tint and no contrast floor:
+        the surface lays its own tint over it, and keeps its own words'
+        contrast (the way a blur region alone is drawn, with the level's
+        blur). Where glass is drawn solid (Reduce Transparency, too deep
+        under other glass), the pane is the level's solid twin as before. A
+        pane not untinted keeps its tint. With no pane added since the last
+        commit, a no_pane protocol error.
       </description>
     </request>
 

@@ -62,7 +62,9 @@ impl RootView {
             return;
         }
         let icon = files.icon.as_deref().map(Path::new);
-        if !window.start_file_drag(&paths, icon, icon_size(files.icon_size)) {
+        let events = self.events.clone();
+        let ended: sumi::FileDragEnded = Box::new(move |dropped| events.drag_end(&id, dropped));
+        if !window.start_file_drag(&paths, icon, icon_size(files.icon_size), Some(ended)) {
             eprintln!("[mirin-metal] dragFiles: this platform can't start a drag");
         }
     }

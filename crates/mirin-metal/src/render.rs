@@ -7,8 +7,8 @@ use std::sync::{mpsc, Mutex, OnceLock};
 
 use sumi::{
     div, prelude::*, px, relative, rgba, AlignItems, AnyElement, App, ClickEvent, Context, Div,
-    ElementId, FontWeight, HitboxBehavior, KeyDownEvent, MouseButton, MouseDownEvent, ScrollDelta,
-    SharedString, Stateful, StyledText, Window,
+    ElementId, FontWeight, HitboxBehavior, HoverListenerMode, KeyDownEvent, MouseButton,
+    MouseDownEvent, ScrollDelta, SharedString, Stateful, StyledText, Window,
 };
 
 use crate::edges::{apply_box_edges, shadow_preset};
@@ -33,6 +33,10 @@ pub(crate) fn hitbox_behavior(props: &ViewProps) -> HitboxBehavior {
     }
 }
 
+mod looks;
+
+pub use looks::STATE_LOOKS_MARKER;
+
 /// Render one node (and its subtree) into a GPUI element.
 pub(crate) fn render_node(
     node: &NodeSpec,
@@ -46,11 +50,16 @@ pub(crate) fn render_node(
             Some(element) => element,
             None => render_view(props, children, view, window, cx),
         },
-        NodeSpec::Text { props, children } => render_text(props, children),
+        NodeSpec::Text { props, children } => looks::text_hover(
+            render_text(props, children),
+            props,
+            view.text_group.as_ref(),
+        ),
         NodeSpec::Input { props } => render_input(props, view, window, cx),
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
+        NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }
 
@@ -202,6 +211,23 @@ fn styled_view(props: &ViewProps, paints_background: bool) -> Div {
     element
 }
 
+/// A moving view's offsets and opacity, as drawn this frame (`motion.rs`).
+fn place_view(mut element: Div, place: &crate::motion::Place) -> Div {
+    if let Some(top) = place.top {
+        element = element.top(px(top));
+    }
+    if let Some(left) = place.left {
+        element = element.left(px(left));
+    }
+    if let Some(right) = place.right {
+        element = element.right(px(right));
+    }
+    if let Some(bottom) = place.bottom {
+        element = element.bottom(px(bottom));
+    }
+    element.opacity(place.opacity)
+}
+
 pub(crate) fn render_view(
     props: &ViewProps,
     children: &[NodeSpec],
@@ -224,9 +250,22 @@ fn render_view_content(
     cx: &mut Context<RootView>,
 ) -> AnyElement {
     let mut element = styled_view(props, crate::glass::paints_background(props, window));
+    // Where a moving view is drawn this frame: its eased offsets and opacity
+    // take the place of its props' (`motion.rs`).
+    let mut opacity = props.opacity;
+    if let (Some(id), Some(ms)) = (props.id.as_deref(), crate::motion::transition_ms(props)) {
+        let to = crate::motion::Place::of(props);
+        let jump = crate::pulse::reduced();
+        let (place, moving) = view.motions.place(id, to, ms, crate::check::now(), jump);
+        if moving {
+            window.request_animation_frame();
+        }
+        element = place_view(element, &place);
+        opacity = Some(place.opacity);
+    }
     if let Some(pulse) = &props.pulse {
         let reduce = crate::pulse::reduced();
-        element = element.opacity(view.pulses.opacity(pulse, props.opacity, reduce));
+        element = element.opacity(view.pulses.opacity(pulse, opacity, reduce));
     }
     if std::mem::take(&mut view.keeps_length) && keeps_length_in_scroll(props) {
         element = element.flex_shrink_0();
@@ -267,12 +306,25 @@ fn render_view_content(
         element = element.child(pane);
         markers += 1;
     }
+    // The nearest view with an id is its texts' group (`looks.rs`).
+    let hover_group = props
+        .id
+        .as_deref()
+        .and_then(|id| looks::hovers_texts(children).then(|| SharedString::from(id.to_owned())));
+    if let Some(group) = &hover_group {
+        element = element.group(group.clone());
+    }
+    let texts_around = match props.id {
+        Some(_) => std::mem::replace(&mut view.text_group, hover_group),
+        None => view.text_group.clone(),
+    };
     let mut element = element.children(children.iter().map(|child| {
         view.keeps_length = scrolls_along;
         let element = render_node(child, view, window, cx);
         view.keeps_length = false;
         element
     }));
+    view.text_group = texts_around;
     view.group = around;
     if child_ids.iter().any(Option::is_some) {
         let layout = view.layout.clone();
@@ -304,7 +356,7 @@ fn render_view_content(
     let Some(id) = props.id.as_deref().filter(|_| interactive) else {
         if interactive {
             eprintln!(
-                "[mirin-metal] onPress/dragRegion/scroll/hoverBackground require an id; ignoring"
+                "[mirin-metal] onPress/dragRegion/scroll/hover and pressed looks require an id; ignoring"
             );
         }
         return element.into_any_element();
@@ -340,15 +392,28 @@ fn render_view_content(
             reporter,
         ));
     }
-    if let Some(color) = props.hover_background.as_deref().and_then(parse_color) {
-        element = element.hover(move |style| style.bg(rgba(color)));
-    }
+    element = looks::apply(element, props);
     if props.on_hover {
         let events = view.events.clone();
         let hover_id = node_id.clone();
-        element = element.on_hover(move |hovered: &bool, _window: &mut Window, _cx: &mut App| {
-            events.hover(hover_id.as_ref(), *hovered);
-        });
+        // Only the pointer moves the hover, as CSS's `:hover`: GPUI's default
+        // counts a key as the pointer leaving until it moves again, so typing
+        // in a panel that stays while hovered (a sidebar floating out) put it
+        // away.
+        element = element
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_hover(move |hovered: &bool, _window: &mut Window, _cx: &mut App| {
+                events.hover(hover_id.as_ref(), *hovered);
+            });
+    }
+    if props.keeps_focus {
+        // Capture listeners run back to front, the window's own last
+        // (`pointer.rs`): it reads this before it moves the keyboard.
+        element = element.capture_any_mouse_down(cx.listener(
+            |view, _event: &MouseDownEvent, _window, _cx| {
+                view.press_keeps_focus = true;
+            },
+        ));
     }
     if props.drag_files.is_some() {
         let drag_id = id.to_string();
@@ -504,10 +569,11 @@ fn interactive(props: &ViewProps) -> bool {
         || props.drag_files.is_some()
         || props.drag_region
         || props.focusable
+        || props.keeps_focus
         || props.on_window_key
         || props.scroll
         || props.scroll_x
-        || props.hover_background.is_some()
+        || looks::has_looks(props)
 }
 
 /// Whether a view draws nothing from its own size: no fill, border, shadow
@@ -610,11 +676,12 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. } => None,
+        NodeSpec::Embed { props } => Some(props.id.clone()),
         NodeSpec::Input { props } => Some(props.id.clone()),
     }
 }
 
-fn render_text(props: &TextProps, children: &[String]) -> AnyElement {
+fn render_text(props: &TextProps, children: &[String]) -> Div {
     let text = SharedString::from(children.concat());
     let mut element = match props.tab_size {
         // Its own tab stops (a text that mirrors a field's: docs/metal.md, "Tab stops").
@@ -634,6 +701,9 @@ fn render_text(props: &TextProps, children: &[String]) -> AnyElement {
         element = element.font_family(mono_family());
     } else if props.display {
         element = element.font_family(crate::fonts::display_family());
+    }
+    if props.tabular {
+        element = element.font_features(crate::fonts::tabular_figures());
     }
     if props.truncate {
         element = one_line(element);
@@ -658,7 +728,7 @@ fn render_text(props: &TextProps, children: &[String]) -> AnyElement {
     if let Some(height) = props.line_height {
         element = element.line_height(px(height));
     }
-    element.into_any_element()
+    element
 }
 
 // A one-line text (and a centered box) laid out by GPUI itself, on its test platform.
@@ -681,6 +751,10 @@ mod wrap_tests;
 #[cfg(test)]
 mod tab_tests;
 
+// Pressed and hovered looks, drawn by GPUI on its test platform.
+#[cfg(test)]
+mod looks_tests;
+
 // Scroll views laid out and driven by GPUI, on its test platform.
 #[cfg(test)]
 mod scroll_tests;
@@ -700,19 +774,19 @@ pub(crate) fn one_line<E: Styled>(element: E) -> E {
 }
 
 /// The system UI sans family (Tailwind's `font-sans` is the system stack),
-/// resolved once through fontconfig; `MIRIN_METAL_FONT` overrides it. GPUI's
+/// resolved once through fontconfig: the family `MIRIN_METAL_FONT` names
+/// when fontconfig has it (a desktop names its UI face so: Dashi's session
+/// names Inter), else fontconfig's `sans-serif` (`fonts::pick_sans`). GPUI's
 /// own default (IBM Plex Sans) is rarely installed, and its fallback face has
 /// no weights, so `font-semibold`/`font-bold` would not render.
 pub(crate) fn sans_family() -> SharedString {
     static FAMILY: OnceLock<SharedString> = OnceLock::new();
     FAMILY
         .get_or_init(|| {
-            if let Ok(family) = std::env::var("MIRIN_METAL_FONT") {
-                if !family.trim().is_empty() {
-                    return family.trim().to_string().into();
-                }
-            }
-            fontconfig_family("sans-serif").unwrap_or_else(|| ".SystemUIFont".into())
+            let named = std::env::var("MIRIN_METAL_FONT").ok();
+            crate::fonts::pick_sans(named.as_deref(), fontconfig_families)
+                .map(SharedString::from)
+                .unwrap_or_else(|| ".SystemUIFont".into())
         })
         .clone()
 }
@@ -791,27 +865,33 @@ fn text_weights(node: &NodeSpec, found: &mut Vec<FontWeight>) {
                 .filter_map(|run| run.weight)
                 .for_each(note);
         }
-        NodeSpec::Svg { .. } | NodeSpec::Image { .. } | NodeSpec::Dots { .. } => {}
+        NodeSpec::Svg { .. }
+        | NodeSpec::Image { .. }
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Embed { .. } => {}
     }
 }
 
-pub(crate) fn fontconfig_family(pattern: &str) -> Option<SharedString> {
+/// Every family name of fontconfig's best match for `pattern` (a face is
+/// often listed under two: "Inter,Inter Light"), its main name first; none
+/// when `fc-match` is missing or fails. fontconfig always matches something,
+/// so a name is installed only when it is among these.
+pub(crate) fn fontconfig_families(pattern: &str) -> Vec<String> {
     std::process::Command::new("fc-match")
         .args(["-f", "%{family}", pattern])
         .output()
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|family| {
-            family
+        .map(|families| {
+            families
                 .split(',')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_string()
+                .map(str::trim)
+                .filter(|family| !family.is_empty())
+                .map(str::to_owned)
+                .collect()
         })
-        .filter(|family| !family.is_empty())
-        .map(SharedString::from)
+        .unwrap_or_default()
 }
 
 /// The system monospace family, resolved once through fontconfig so `mono`

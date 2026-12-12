@@ -49,19 +49,25 @@ impl<W: Fn() + Send> ActivationHandler for Activation<W> {
 
 struct Actions<F>(F);
 
+/// The actions a screen reader's request is passed on for: a press (and
+/// a disclosure's expand or collapse, which press it), moving the keyboard,
+/// a field's text or selection, a value set or stepped; the targets decide
+/// what each one does to which node (`tree::Targets::request`).
+const HANDLED: [Action; 9] = [
+    Action::Click,
+    Action::Expand,
+    Action::Collapse,
+    Action::Focus,
+    Action::SetValue,
+    Action::ReplaceSelectedText,
+    Action::SetTextSelection,
+    Action::Increment,
+    Action::Decrement,
+];
+
 impl<F: Fn(ActionRequest) + Send> ActionHandler for Actions<F> {
     fn do_action(&mut self, request: ActionRequest) {
-        // A press, moving the keyboard, or a field's text or selection; the
-        // targets decide what each one does to which node
-        // (`tree::Targets::request`).
-        let handled = [
-            Action::Click,
-            Action::Focus,
-            Action::SetValue,
-            Action::ReplaceSelectedText,
-            Action::SetTextSelection,
-        ];
-        if handled.contains(&request.action) {
+        if HANDLED.contains(&request.action) {
             (self.0)(request);
         }
     }
@@ -145,5 +151,43 @@ impl Publisher {
         self.adapter
             .update_if_active(|| build(listening.whole.swap(false, Ordering::AcqRel)));
         self.adapter.update_window_focus_state(active);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use accesskit::{Action, ActionHandler, ActionRequest, NodeId, TreeId};
+
+    use super::Actions;
+
+    #[test]
+    fn every_action_a_node_takes_is_passed_on() {
+        let passed = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&passed);
+        let mut actions = Actions(move |request: ActionRequest| {
+            seen.lock().unwrap().push(request.action);
+        });
+        let asked = [
+            Action::Click,
+            Action::Expand,
+            Action::Collapse,
+            Action::Focus,
+            Action::Increment,
+            Action::Decrement,
+            Action::SetValue,
+            Action::ScrollIntoView,
+        ];
+        for action in asked {
+            actions.do_action(ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: NodeId(1),
+                data: None,
+            });
+        }
+        // What no node takes (a scroll into view) is left alone.
+        assert_eq!(*passed.lock().unwrap(), &asked[..7]);
     }
 }

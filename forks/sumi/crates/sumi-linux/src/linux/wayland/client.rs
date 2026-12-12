@@ -585,6 +585,10 @@ pub(crate) struct ExternalDrag {
     // gpui drag never began (as `../gpui`'s).
     icon: Option<(wl_surface::WlSurface, wl_buffer::WlBuffer)>,
     gpui_drag: bool,
+    // mirin: one PNG file dragged, offered as `image/png` too, and who hears
+    // that the drag ended (`start_file_drag`).
+    image: Option<std::path::PathBuf>,
+    ended: Option<sumi::FileDragEnded>,
 }
 
 impl ExternalDrag {
@@ -596,6 +600,21 @@ impl ExternalDrag {
             buffer.destroy();
         }
     }
+}
+
+// mirin: a PNG file's bytes, for a target that takes a picture, not a file.
+const PNG_MIME_TYPE: &str = "image/png";
+
+// mirin: the one file dragged, when it is a PNG.
+fn single_png(paths: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    let [path] = paths else {
+        return None;
+    };
+    let png = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
+    (png && path.is_file()).then(|| path.clone())
 }
 
 fn file_uri_list(paths: &FileDragPaths) -> String {
@@ -779,13 +798,26 @@ impl WaylandClientStatePtr {
         surface: &wl_surface::WlSurface,
         paths: &[std::path::PathBuf],
         icon: Option<&std::path::Path>,
-        icon_size: u32,
-        scale: i32,
+        (icon_size, scale): (u32, i32),
+        ended: Option<sumi::FileDragEnded>,
     ) -> bool {
         let entries = paths.iter().map(|path| (path.clone(), path.is_dir()));
         let payload = ExternalDragPayload::Files(FileDragPaths::new(entries));
         let icon = icon.map(|path| (path, icon_size, scale.max(1)));
-        self.start_drag_out(surface, &payload, DndAction::Copy, icon, false)
+        let image = single_png(paths);
+        let started = self.start_drag_out(surface, &payload, DndAction::Copy, icon, false);
+        if started {
+            let client = self.get_client();
+            let mut state = client.borrow_mut();
+            if let Some(drag) = state.external_drag.as_mut() {
+                if let Some(image) = image {
+                    drag.source.offer(PNG_MIME_TYPE.to_string());
+                    drag.image = Some(image);
+                }
+                drag.ended = ended;
+            }
+        }
+        started
     }
 
     fn start_drag_out(
@@ -867,6 +899,8 @@ impl WaylandClientStatePtr {
             window,
             icon,
             gpui_drag,
+            image: None,
+            ended: None,
         });
         true
     }
@@ -1379,10 +1413,25 @@ impl WaylandConnection {
             .context("failed to receive initial Wayland state")
             .log_err();
 
+        // mirin: a protocol error ends the loop. wayland-client's
+        // dispatch_pending drops the backend's error (it reads as 0 events),
+        // and the source drops it on reads and flushes: the compositor's
+        // closed socket stayed readable, and the loop spun on it, logging
+        // the error each time (35 million lines, Toasti, 2026-12-11). The
+        // source logs it once; the platform exits non-zero (`platform.rs`).
+        let display = conn.clone();
         client.register_source(
             handle.insert_source(WaylandSource::new(conn, event_queue), {
                 let mut client = pointer;
-                move |_, queue, _| queue.dispatch_pending(&mut client)
+                move |_, queue, _| {
+                    let dispatched = queue.dispatch_pending(&mut client)?;
+                    match display.protocol_error() {
+                        Some(error) => Err(wayland_client::DispatchError::Backend(
+                            wayland_backend::client::WaylandError::Protocol(error),
+                        )),
+                        None => Ok(dispatched),
+                    }
+                }
             }),
             "failed to register Wayland connection source",
         )?;
@@ -2418,6 +2467,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                             keystroke: keystroke.clone(),
                             is_held: false,
                             prefer_character_input: false,
+                            // mirin: wl_keyboard's key is the evdev code.
+                            key_code: Some(key),
                         });
 
                         state.repeat.current_id += 1;
@@ -2433,6 +2484,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                     keystroke,
                                     is_held: true,
                                     prefer_character_input: false,
+                                    // mirin: wl_keyboard's key is the evdev code.
+                                    key_code: Some(key),
                                 });
                                 let this = this.clone();
                                 move |event_timestamp, _metadata, _| {
@@ -2466,6 +2519,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     wl_keyboard::KeyState::Released if !keysym.is_modifier_key() => {
                         let input = PlatformInput::KeyUp(KeyUpEvent {
                             keystroke: keystroke_from_xkb(keymap_state, state.modifiers, keycode),
+                            // mirin: wl_keyboard's key is the evdev code.
+                            key_code: Some(key),
                         });
 
                         if state.repeat.current_keycode == Some(keycode) {
@@ -2522,6 +2577,8 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                             },
                             is_held: false,
                             prefer_character_input: false,
+                            // mirin: text from the input method has no key.
+                            key_code: None,
                         }));
                     } else {
                         window.handle_ime(ImeInput::InsertText(commit_text));
@@ -3317,9 +3374,14 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                 let Some(external_drag) = state.external_drag.as_ref() else {
                     return;
                 };
-                // mirin: the list, or the paths as text when text is asked.
+                // mirin: the list, the paths as text when text is asked, or the picture.
                 let bytes = if TEXT_MIME_TYPES.contains(&mime_type.as_str()) {
                     external_drag.text.clone()
+                } else if mime_type == PNG_MIME_TYPE {
+                    match external_drag.image.as_deref().map(std::fs::read) {
+                        Some(Ok(bytes)) => bytes,
+                        _ => Vec::new(),
+                    }
                 } else {
                     external_drag.bytes.clone()
                 };
@@ -3327,12 +3389,18 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
             }
             (
                 DataSourceKind::Drag,
-                wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled,
+                event @ (wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled),
             ) => {
-                let Some(external_drag) = state.external_drag.take() else {
+                let Some(mut external_drag) = state.external_drag.take() else {
                     return;
                 };
                 external_drag.destroy(); // mirin: and its icon
+                // mirin: an app's own drag hears whether a target took it.
+                if let Some(ended) = external_drag.ended.take() {
+                    drop(state);
+                    ended(matches!(event, wl_data_source::Event::DndFinished));
+                    return;
+                }
                 // mirin: only a drag gpui handed over hears that it ended.
                 if !external_drag.gpui_drag {
                     return;

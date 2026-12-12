@@ -14,7 +14,7 @@ test and pick into it.
 | Track upstream GPUI or own the code? | **Own it.** One last sync with Zed, then a hard fork. Fixes from upstream are picked by hand, not merged. |
 | Upstream PRs to Zed | **None.** Nothing in the roadmap waits on Zed. |
 | Platforms | **Linux (Wayland, Dashi first), macOS, Windows.** iOS, Android and the web are out. |
-| Native components | **Later, macOS only**, on NativeGPUI's model (section 5), after the core is ours. On Dashi and Windows the drawn `@mirinjs/metal-ui` components are the native ones. |
+| Native components | **Later, macOS only**, on NativeGPUI's model (section 5), after the core is ours. On Dashi and Windows the drawn components are the native ones (`@mirinjs/metal-ui`, being rebuilt as unstyled behaviors since its shadcn port was removed). |
 | Shape of the engine | **Minimal and retained.** It keeps only what Metal calls, and the frame is built around what changed (section 3). |
 
 ## 1. Where we are
@@ -170,8 +170,8 @@ shows the model: **the engine owns layout; the OS owns the pixels.**
   and its seven `gpui_macos` patches are ones `sumi-macos` takes as its
   own.
 - **React:** a `native` node kind in the patch protocol. Components such
-  as `<NativeButton>` in `@mirinjs/metal` fall back to the drawn
-  metal-ui component wherever there is no host, so the same app gets
+  as `<NativeButton>` in `@mirinjs/metal` fall back to a drawn
+  component wherever there is no host, so the same app gets
   AppKit controls on macOS and Dashi's on Dashi. The API needs the
   owner's sign-off (`docs/api-design.md`) before step 5.
 - **Limits:** a native view above the GPU view isn't clipped by drawn

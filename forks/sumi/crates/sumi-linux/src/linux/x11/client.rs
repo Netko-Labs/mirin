@@ -1203,6 +1203,8 @@ impl X11Client {
                     keystroke,
                     is_held: false,
                     prefer_character_input: false,
+                    // mirin: an X keycode is the evdev code plus 8.
+                    key_code: u32::from(event.detail).checked_sub(8),
                 }));
             }
             Event::KeyRelease(event) => {
@@ -1225,7 +1227,11 @@ impl X11Client {
                     keystroke
                 };
                 drop(state);
-                window.handle_input(PlatformInput::KeyUp(sumi::KeyUpEvent { keystroke }));
+                window.handle_input(PlatformInput::KeyUp(sumi::KeyUpEvent {
+                    keystroke,
+                    // mirin: an X keycode is the evdev code plus 8.
+                    key_code: u32::from(event.detail).checked_sub(8),
+                }));
             }
             Event::XinputButtonPress(event) => {
                 let window = self.get_window(event.event)?;

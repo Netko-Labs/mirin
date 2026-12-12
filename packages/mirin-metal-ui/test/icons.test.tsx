@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import { View } from "@mirinjs/metal";
 import * as lucide from "lucide";
 import * as core from "../src/icons/core.generated.ts";
 import * as icons from "../src/icons/index.ts";
 import { createLucideIcon, type IconNode, type LucideIcon } from "../src/icons/index.ts";
+import { defaultTokens, ThemeProvider } from "../src/styling/theme.ts";
 import { mount, type TreeNode } from "./harness.ts";
 
 /** lucide's data for an icon as the markup Metal draws, written out independently of `create.tsx`. */
@@ -46,12 +48,12 @@ test("every icon draws lucide's data for its name, under its three names", async
     expect(all[`Lucide${name}`]).toBe(all[name]);
   }
   const h = await mount(
-    <div>
+    <View>
       {names.map((name) => {
         const Icon = all[name] as LucideIcon;
         return <Icon key={name} />;
       })}
-    </div>,
+    </View>,
   );
   const drawn = svgMarkups(h.tree());
   expect(drawn.length).toBe(names.length);
@@ -74,12 +76,47 @@ test("an icon's data is loaded by its first render, once", async () => {
   });
   expect(loads).toBe(0);
   const h = await mount(
-    <div>
+    <View>
       <Lazy />
       <Lazy />
-    </div>,
+    </View>,
   );
   expect(loads).toBe(1);
   expect(svgMarkups(h.tree())[0]).toContain('<path d="M1 1h2" stroke-width="3"/>');
+  h.unmount();
+});
+
+test("an icon is 16 px in the theme's foreground unless its props or className say otherwise", async () => {
+  const Dot = createLucideIcon("Dot", [["circle", { cx: 12, cy: 12, r: 2, key: "k" }]]);
+  const svgs = (tree: TreeNode): Array<Record<string, unknown>> => {
+    const out: Array<Record<string, unknown>> = [];
+    const visit = (node: TreeNode | string): void => {
+      if (typeof node === "string") return;
+      if (node.type === "svg") out.push(node.props);
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(tree);
+    return out;
+  };
+  const dark = defaultTokens.dark.color;
+  const light = defaultTokens.light.color;
+  const h = await mount(
+    <View>
+      <Dot />
+      <Dot size={24} color="#ff0000" />
+      <Dot className="size-5 text-muted-foreground" />
+      <ThemeProvider mode="dark">
+        <Dot />
+        <Dot className="text-muted-foreground" />
+      </ThemeProvider>
+    </View>,
+  );
+  expect(svgs(h.tree()).map((props) => [props.width, props.height, props.color])).toEqual([
+    [16, 16, light.foreground],
+    [24, 24, "#ff0000"],
+    [20, 20, light.mutedForeground],
+    [16, 16, dark.foreground],
+    [16, 16, dark.mutedForeground],
+  ]);
   h.unmount();
 });

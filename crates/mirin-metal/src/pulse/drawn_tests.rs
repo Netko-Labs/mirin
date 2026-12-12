@@ -37,6 +37,9 @@ fn tag_alpha(drawn: &[String]) -> f32 {
 
 #[sumi::test]
 fn a_pulse_asks_for_its_next_step_and_stands_still_under_reduce_motion(cx: &mut TestAppContext) {
+    let _reduce = super::REDUCE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let tree = parse_tree(TAG).expect("the tag parses");
     let (tx, _rx) = mpsc::channel();
     let layout = LayoutMap::default();
