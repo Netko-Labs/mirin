@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use futures::StreamExt as _;
 use sumi::{
@@ -14,7 +15,7 @@ use sumi::{
 
 use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
-use super::link::Link;
+use super::link::{FrameImage, Link};
 use super::protocol::{
     modifiers, KeyAction, KeyValue, ModifierList, Pointer, PointerAction, ToProducer,
     MODIFIERS_PER_MESSAGE,
@@ -42,6 +43,8 @@ struct Embed {
     /// The buffer painted last, and one to release on the next paint.
     painted: Cell<Option<u64>>,
     releasing: Cell<Option<u64>>,
+    // Only one software frame needs an atlas tile across repaints.
+    software: RefCell<Option<Arc<sumi::RenderImage>>>,
     /// The renderer couldn't import a buffer (said once).
     refused: Cell<bool>,
     /// Errors said once each.
@@ -87,6 +90,7 @@ impl Embeds {
             bounds: Cell::new(Bounds::default()),
             painted: Cell::new(None),
             releasing: Cell::new(None),
+            software: RefCell::new(None),
             refused: Cell::new(false),
             said: RefCell::new(None),
             held: Cell::new(0),
@@ -299,6 +303,17 @@ impl Embed {
         for id in gone {
             window.release_dmabuf(id);
         }
+        let next = match frame.as_ref().map(|f| &f.image) {
+            Some(FrameImage::Software(image)) => Some(Arc::clone(image)),
+            _ => None,
+        };
+        let previous = self.software.replace(next.clone());
+        let previous_was_software = previous.is_some();
+        if let Some(previous) = previous {
+            if !next.is_some_and(|current| Arc::ptr_eq(&current, &previous)) {
+                let _ = window.drop_image(previous);
+            }
+        }
         let Some(frame) = frame else {
             return;
         };
@@ -307,12 +322,17 @@ impl Embed {
         // a resize, or a slide, is drawn at its own size from the top left,
         // clipped to the box, until the producer's frame for this size comes.
         let draw = frame_bounds(bounds, scale, frame.info.width, frame.info.height);
+        let corners = Corners::all(px(radius));
+        let paint = |window: &mut Window| match &frame.image {
+            FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
+            FrameImage::Software(image) => window
+                .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
+                .map(|()| true),
+        };
         let painted = if draw == bounds {
-            window.paint_dmabuf(bounds, Corners::all(px(radius)), &frame.image)
+            paint(window)
         } else {
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                window.paint_dmabuf(draw, Corners::all(px(radius)), &frame.image)
-            })
+            window.with_content_mask(Some(ContentMask { bounds }), paint)
         };
         match painted {
             Ok(true) => {}
@@ -346,6 +366,11 @@ impl Embed {
             });
         }
         match self.painted.replace(Some(buffer)) {
+            Some(previous) if previous != buffer && previous_was_software => {
+                // The host owns a snapshot. No GPU submission reads the
+                // producer's memory, so there's no extra paint to wait for.
+                self.link.send(&ToProducer::Release { buffer: previous });
+            }
             Some(previous) if previous != buffer => {
                 // Released on the next paint, once this frame has gone to
                 // the GPU; asked for now, so an idle window still sends it.

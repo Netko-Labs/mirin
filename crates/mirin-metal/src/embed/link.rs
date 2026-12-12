@@ -4,9 +4,11 @@
 //! input and releases through.
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::IoSliceMut;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -15,7 +17,7 @@ use rustix::net::{
     AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendFlags, Shutdown,
     SocketAddrUnix, SocketFlags, SocketType,
 };
-use sumi::DmaBufImage;
+use sumi::{DmaBufImage, RenderImage};
 
 use super::protocol::{self, FrameInfo, FromProducer, TextInput, ToProducer, MAX_MESSAGE, VERSION};
 
@@ -26,7 +28,45 @@ const RETRY: Duration = Duration::from_millis(250);
 #[derive(Clone)]
 pub(crate) struct Frame {
     pub(crate) info: FrameInfo,
-    pub(crate) image: Arc<DmaBufImage>,
+    pub(crate) image: FrameImage,
+}
+
+#[derive(Clone)]
+pub(crate) enum FrameImage {
+    Gpu(Arc<DmaBufImage>),
+    Software(Arc<RenderImage>),
+}
+
+enum Buffer {
+    Gpu(Arc<DmaBufImage>),
+    Software(File),
+}
+
+const SHM_BGRA: u32 = u32::from_le_bytes(*b"SHM1");
+
+// Software viz sends tightly packed BGRA, already in sumi's byte order.
+// Read a snapshot on this link's thread, never mmap a peer-sized file.
+// Buffers are reused, so every frame (even on a known fd) gets fresh pixels.
+fn software_image(file: &File, info: FrameInfo) -> Option<Arc<RenderImage>> {
+    if info.fourcc != SHM_BGRA
+        || info.width == 0
+        || info.height == 0
+        || info.width > 16384
+        || info.height > 16384
+        || info.stride != info.width * 4
+        || info.offset != 0
+        || info.modifier != 0
+    {
+        return None;
+    }
+    let bytes = (info.stride as usize).checked_mul(info.height as usize)?;
+    if bytes > 128 * 1024 * 1024 || file.metadata().ok()?.len() != bytes as u64 {
+        return None;
+    }
+    let mut pixels = vec![0; bytes];
+    file.read_exact_at(&mut pixels, 0).ok()?;
+    let rgba = image::RgbaImage::from_raw(info.width, info.height, pixels)?;
+    Some(Arc::new(RenderImage::new([image::Frame::new(rgba)])))
 }
 
 #[derive(Default)]
@@ -37,7 +77,7 @@ struct State {
     /// before that was never read: its buffer goes straight back.
     newest_taken: bool,
     /// Every buffer of this connection, by the producer's id.
-    buffers: HashMap<u64, Arc<DmaBufImage>>,
+    buffers: HashMap<u64, Buffer>,
     /// Atlas ids of buffers gone (retired, or their connection closed), for
     /// the window to release on its next paint.
     gone: Vec<u64>,
@@ -181,7 +221,9 @@ fn run(path: &str, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) {
         let gone: Vec<u64> = locked
             .buffers
             .drain()
-            .map(|(buffer, _)| atlas_id(serial, buffer))
+            .filter_map(|(id, buffer)| {
+                matches!(buffer, Buffer::Gpu(_)).then_some(atlas_id(serial, id))
+            })
             .collect();
         locked.gone.extend(gone);
         drop(locked);
@@ -257,15 +299,18 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
             false
         }
         FromProducer::Frame(info) => {
-            let image = match state.buffers.get(&info.buffer) {
-                // A buffer seen before: its dmabuf is the one we hold.
-                Some(image) => Arc::clone(image),
-                None => {
-                    let Some(fd) = fds.into_iter().next() else {
-                        eprintln!("[mirin-metal] embed: frame without its dmabuf");
-                        return false;
-                    };
-                    let image = Arc::new(DmaBufImage {
+            if let std::collections::hash_map::Entry::Vacant(slot) =
+                state.buffers.entry(info.buffer)
+            {
+                let Some(fd) = fds.into_iter().next() else {
+                    eprintln!("[mirin-metal] embed: first frame without its descriptor");
+                    release(state, info.buffer);
+                    return false;
+                };
+                slot.insert(if info.fourcc == SHM_BGRA {
+                    Buffer::Software(File::from(fd))
+                } else {
+                    Buffer::Gpu(Arc::new(DmaBufImage {
                         id: atlas_id(serial, info.buffer),
                         width: info.width,
                         height: info.height,
@@ -274,9 +319,17 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
                         offset: info.offset,
                         stride: info.stride,
                         fd,
-                    });
-                    state.buffers.insert(info.buffer, Arc::clone(&image));
-                    image
+                    }))
+                });
+            }
+            let image = match &state.buffers[&info.buffer] {
+                Buffer::Gpu(image) => FrameImage::Gpu(Arc::clone(image)),
+                Buffer::Software(file) => {
+                    let Some(pixels) = software_image(file, info) else {
+                        release(state, info.buffer);
+                        return false;
+                    };
+                    FrameImage::Software(pixels)
                 }
             };
             crate::trace::log(format_args!(
@@ -299,7 +352,7 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
             std::mem::replace(&mut state.text_input, now) != now
         }
         FromProducer::Retire { buffer } => {
-            if state.buffers.remove(&buffer).is_some() {
+            if let Some(Buffer::Gpu(_)) = state.buffers.remove(&buffer) {
                 state.gone.push(atlas_id(serial, buffer));
             }
             if state
@@ -311,5 +364,90 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
             }
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> FrameInfo {
+        FrameInfo {
+            buffer: 8,
+            width: 2,
+            height: 1,
+            fourcc: SHM_BGRA,
+            stride: 8,
+            offset: 0,
+            modifier: 0,
+            sequence: 1,
+        }
+    }
+
+    #[test]
+    fn software_frames_snapshot_reused_buffers_and_retire() {
+        let file = tempfile::tempfile().unwrap();
+        let mut state = State::default();
+        let mut info = sample();
+        let pixels = [32, 64, 96, 255, 17, 18, 19, 255];
+        file.write_all_at(&pixels, 0).unwrap();
+        let first = FromProducer::Frame(info);
+        assert!(receive(
+            &mut state,
+            first,
+            vec![file.try_clone().unwrap().into()],
+            1
+        ));
+        let FrameImage::Software(old) = state.newest.as_ref().unwrap().image.clone() else {
+            panic!("software buffer sent to the GPU import path")
+        };
+        file.write_all_at(&[255; 8], 0).unwrap();
+        info.sequence += 1;
+        assert!(receive(&mut state, FromProducer::Frame(info), vec![], 1));
+        let FrameImage::Software(new) = &state.newest.as_ref().unwrap().image else {
+            panic!("lost the software buffer")
+        };
+        assert_eq!(old.as_bytes(0).unwrap(), pixels);
+        assert_eq!(new.as_bytes(0).unwrap(), &[255; 8]);
+        assert!(receive(
+            &mut state,
+            FromProducer::Retire {
+                buffer: info.buffer
+            },
+            vec![],
+            1
+        ));
+        assert!(state.newest.is_none() && state.gone.is_empty() && state.buffers.is_empty());
+        assert!(!receive(&mut state, first, vec![], 1));
+    }
+
+    #[test]
+    fn software_frames_require_packed_bgra_and_exact_size() {
+        let file = tempfile::tempfile().unwrap();
+        let valid = sample();
+        assert!(software_image(&file, valid).is_none());
+        file.set_len(8).unwrap();
+        assert!(software_image(&file, valid).is_some());
+        for invalid in [
+            FrameInfo {
+                width: u32::MAX,
+                ..valid
+            },
+            FrameInfo { height: 0, ..valid },
+            FrameInfo { stride: 4, ..valid },
+            FrameInfo { offset: 4, ..valid },
+            FrameInfo {
+                modifier: 1,
+                ..valid
+            },
+            FrameInfo {
+                fourcc: DmaBufImage::ARGB8888,
+                ..valid
+            },
+        ] {
+            assert!(software_image(&file, invalid).is_none());
+        }
+        file.set_len(9).unwrap();
+        assert!(software_image(&file, valid).is_none());
     }
 }
