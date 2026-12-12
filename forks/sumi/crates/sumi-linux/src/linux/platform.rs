@@ -34,6 +34,10 @@ use sumi::{Pixels, Point, px};
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
 
+/// mirin: the exit status of an app whose display connection broke (a
+/// protocol error, or the compositor went away).
+const DISPLAY_LOST: i32 = 3;
+
 // Values match the defaults on GTK.
 // Taken from https://github.com/GNOME/gtk/blob/main/gtk/gtksettings.c#L320
 #[cfg(any(feature = "wayland", feature = "x11"))]
@@ -675,9 +679,9 @@ impl Platform for LinuxPlatform {
             .borrow_mut()
             .take()
             .expect("App is already running");
-        event_loop
-            .run(None, &mut (), |_| self.apply_pending_mode())
-            .log_err();
+        // mirin: the loop stops on `quit`; it fails only when the display
+        // connection is gone (a protocol error, the compositor's end).
+        let ended = event_loop.run(None, &mut (), |_| self.apply_pending_mode());
 
         let quit = self.with_common(|common| common.callbacks.quit.take());
         if let Some(mut fun) = quit {
@@ -685,6 +689,13 @@ impl Platform for LinuxPlatform {
         }
         #[cfg(feature = "x11")]
         crate::linux::wait_for_clipboard_handovers();
+        if let Err(error) = ended {
+            // Once, and not 0: whoever started the app hears it ended badly.
+            log::error!(
+                "the display connection is gone ({error}); exiting with status {DISPLAY_LOST}"
+            );
+            std::process::exit(DISPLAY_LOST);
+        }
     }
 
     fn quit(&self) {

@@ -13,6 +13,16 @@
 //! its own glass) is sent with `untint_pane` (version 5); an older Dashi
 //! tints it, as before.
 //!
+//! The protocol's rules are kept on this side, since breaking one ends the
+//! connection ([`PaneSender`]): a cut or an untint goes only right after the
+//! add_pane of its pane, at most 16 panes go between two commits, and a list
+//! that was never committed is not added to. A window never sends `clear`:
+//! Dashi's builds with version 5 shipped `untint_pane` at its opcode (3) and
+//! read a `clear` as an `untint_pane`, a protocol error (Toasti's window
+//! closed, 2026-12-11). Its glass object is destroyed instead (opcode 0 in
+//! every version), which empties the list the same way, and a new one is
+//! made when panes come back.
+//!
 //! Panes are sent only where both protocols are and the compositor says it
 //! blurs; otherwise nothing is bound or sent. The app leaves its fills out
 //! (`Window::is_glass_available`) only once the compositor said it draws this
@@ -179,10 +189,122 @@ fn dashi_untints(manager: &super::dashi::ChromeManager) -> bool {
     match *manager {}
 }
 
+/// One `dashi_glass_v1` request a window sends (`GlassPanes::send` puts it
+/// on the wire, each at the opcode the compositor's version has it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GlassRequest {
+    AddPane(WirePane),
+    /// Cuts the pane added last (version 3).
+    CutPane(Bounds<i32>),
+    /// Leaves the level's tint off the pane added last (version 5).
+    UntintPane,
+}
+
+/// The requests that send `panes` as a list: each pane's `add_pane`, then,
+/// while it is the pane added last, its `cut_pane` and its `untint_pane`.
+pub(super) fn requests(panes: &[WirePane]) -> Vec<GlassRequest> {
+    let mut requests = Vec::with_capacity(panes.len());
+    for pane in panes {
+        requests.push(GlassRequest::AddPane(*pane));
+        if let Some(cut) = pane.cut {
+            requests.push(GlassRequest::CutPane(cut));
+        }
+        if !pane.tinted {
+            requests.push(GlassRequest::UntintPane);
+        }
+    }
+    requests
+}
+
+/// A surface's glass object, as [`PaneSender`] uses it (`GlassPanes`; a
+/// recording one in the tests).
+pub(super) trait GlassObject {
+    fn send(&self, request: GlassRequest);
+    /// Its panes go on the surface's next commit.
+    fn destroy(&self);
+}
+
+/// A window's glass object and what the compositor holds pending of it,
+/// kept so that no request breaks the protocol: a broken rule is a protocol
+/// error, and the compositor ends the connection (the window is gone).
+pub(super) struct PaneSender<O> {
+    object: Option<O>,
+    /// Panes added since the surface's last commit: the compositor's
+    /// pending list, which the next add_pane appends to.
+    added: usize,
+    /// The last pane's add_pane went out (its cut and untint may follow).
+    last_added: bool,
+}
+
+impl<O> Default for PaneSender<O> {
+    fn default() -> Self {
+        Self {
+            object: None,
+            added: 0,
+            last_added: false,
+        }
+    }
+}
+
+impl<O: GlassObject> PaneSender<O> {
+    /// Sends `panes` as the list the surface's next commit applies; none
+    /// destroys the object (never `clear`, module docs). A list sent since
+    /// the last commit is still pending, and adding to it would draw both
+    /// (more than 16 is a protocol error): the object goes, and its list
+    /// with it, and a new one takes the panes. The object is made with
+    /// `make` when there is none; false when it can't be (an older Dashi).
+    pub(super) fn set(&mut self, panes: &[WirePane], make: impl FnOnce() -> Option<O>) -> bool {
+        if self.added > 0 || panes.is_empty() {
+            self.drop_object();
+        }
+        if panes.is_empty() {
+            return true;
+        }
+        if self.object.is_none() {
+            self.object = make();
+        }
+        let Some(object) = self.object.as_ref() else {
+            return false;
+        };
+        for request in requests(panes) {
+            let allowed = match request {
+                GlassRequest::AddPane(_) => {
+                    self.last_added = self.added < MOST_PANES;
+                    self.added += usize::from(self.last_added);
+                    self.last_added
+                }
+                // They change the pane added last: there must be one, and its own.
+                GlassRequest::CutPane(_) | GlassRequest::UntintPane => self.last_added,
+            };
+            if allowed {
+                object.send(request);
+            }
+        }
+        true
+    }
+
+    /// The surface committed: its pending list was applied, and the next
+    /// add_pane starts a new one.
+    pub(super) fn committed(&mut self) {
+        self.added = 0;
+        self.last_added = false;
+    }
+
+    /// The object goes; its panes go on the next commit.
+    pub(super) fn drop_object(&mut self) {
+        if let Some(object) = self.object.take() {
+            object.destroy();
+        }
+        // A destroyed object's list is empty; a new object's adds start it.
+        self.added = 0;
+        self.last_added = false;
+    }
+}
+
 /// What a window has sent of its glass, and the object that sends the panes.
 #[derive(Default)]
 pub(super) struct WindowGlass {
-    panes: Option<GlassPanes>,
+    panes: PaneSender<GlassPanes>,
     sent: Vec<WirePane>,
     /// The compositor said it draws this surface's panes (`drawing`).
     drawn: bool,
@@ -230,9 +352,7 @@ impl WindowGlass {
             if let Some(effects) = effects.as_ref() {
                 effects.set_blur_region(None);
             }
-            if let Some(glass) = &self.panes {
-                glass.set(&[]);
-            }
+            self.panes.set(&[], || None);
             self.sent = panes;
             return;
         }
@@ -242,12 +362,11 @@ impl WindowGlass {
         ) else {
             return;
         };
-        if self.panes.is_none() {
-            self.panes = GlassPanes::get(chrome_manager, surface, &globals.qh);
-        }
-        let Some(glass) = &self.panes else {
+        if !self.panes.set(&panes, || {
+            GlassPanes::get(chrome_manager, surface, &globals.qh)
+        }) {
             return;
-        };
+        }
         let effects = effects
             .get_or_insert_with(|| effects_manager.get_background_effect(surface, &globals.qh, ()));
         let region = globals.compositor.create_region(&globals.qh, ());
@@ -256,8 +375,13 @@ impl WindowGlass {
         });
         effects.set_blur_region(Some(&region));
         region.destroy();
-        glass.set(&panes);
         self.sent = panes;
+    }
+
+    /// The surface committed (a frame was presented, or a commit of its
+    /// own): the compositor applied what was sent.
+    pub(super) fn committed(&mut self) {
+        self.panes.committed();
     }
 
     /// Whether the compositor draws this window's panes, as it last said.
@@ -293,17 +417,15 @@ impl WindowGlass {
     /// commit as the region), and the next frame without it sends
     /// everything again.
     pub(super) fn yield_region(&mut self) {
-        if let (Some(glass), false) = (&self.panes, self.sent.is_empty()) {
-            glass.set(&[]);
+        if !self.sent.is_empty() {
+            self.panes.drop_object();
         }
         self.sent.clear();
     }
 
     /// Before the surface goes: the glass object first.
     pub(super) fn destroy(&mut self) {
-        if let Some(glass) = self.panes.take() {
-            glass.destroy();
-        }
+        self.panes.drop_object();
     }
 }
 
@@ -529,5 +651,265 @@ mod tests {
         assert!(blur_capability(WEnum::Unknown(3)));
         assert!(!blur_capability(WEnum::Unknown(0)));
         assert!(!blur_capability(WEnum::Unknown(2)));
+    }
+
+    /// What goes to the compositor, in order: requests, objects made and
+    /// destroyed, and the surface's commits.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Wire {
+        Make,
+        Send(GlassRequest),
+        Destroy,
+        Commit,
+    }
+
+    /// A glass object that writes what it sends to a shared log.
+    struct Recorded(std::rc::Rc<std::cell::RefCell<Vec<Wire>>>);
+
+    impl GlassObject for Recorded {
+        fn send(&self, request: GlassRequest) {
+            self.0.borrow_mut().push(Wire::Send(request));
+        }
+
+        fn destroy(&self) {
+            self.0.borrow_mut().push(Wire::Destroy);
+        }
+    }
+
+    /// dashi-comp's rules for one surface (`dashi_glass.rs`,
+    /// `surfaces.rs`, and the manager's `get_glass`), with what each
+    /// commit shows. A broken rule is the protocol error it would post.
+    #[derive(Default)]
+    struct Compositor {
+        object: bool,
+        pending: Option<Vec<WirePane>>,
+        shown: Vec<WirePane>,
+    }
+
+    impl Compositor {
+        fn take(&mut self, wire: Wire) -> Result<(), String> {
+            match wire {
+                Wire::Make if self.object => Err("glass_exists".into()),
+                Wire::Make => {
+                    self.object = true;
+                    Ok(())
+                }
+                Wire::Destroy => {
+                    self.object = false;
+                    self.pending = Some(Vec::new());
+                    Ok(())
+                }
+                Wire::Send(_) if !self.object => Err("a request on a dead object".into()),
+                Wire::Send(GlassRequest::AddPane(pane)) => {
+                    let panes = self.pending.get_or_insert_with(Vec::new);
+                    if panes.len() >= MOST_PANES {
+                        return Err("too_many_panes".into());
+                    }
+                    // What the pane is is the requests' business; the test
+                    // reads it back whole, cut and tint as sent.
+                    panes.push(WirePane {
+                        cut: None,
+                        tinted: true,
+                        ..pane
+                    });
+                    Ok(())
+                }
+                Wire::Send(GlassRequest::CutPane(cut)) => {
+                    match self.pending.as_mut().and_then(|panes| panes.last_mut()) {
+                        Some(last) => {
+                            last.cut = Some(cut);
+                            Ok(())
+                        }
+                        None => Err("no_pane: cut_pane".into()),
+                    }
+                }
+                Wire::Send(GlassRequest::UntintPane) => {
+                    match self.pending.as_mut().and_then(|panes| panes.last_mut()) {
+                        Some(last) => {
+                            last.tinted = false;
+                            Ok(())
+                        }
+                        None => Err("no_pane: untint_pane".into()),
+                    }
+                }
+                Wire::Commit => {
+                    if let Some(panes) = self.pending.take() {
+                        self.shown = panes;
+                    }
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    /// A window's glass driven frame by frame, as `WindowGlass::frame` does,
+    /// with every request checked by the compositor's rules as it goes.
+    struct Window {
+        sender: PaneSender<Recorded>,
+        log: std::rc::Rc<std::cell::RefCell<Vec<Wire>>>,
+        compositor: Compositor,
+        sent: Vec<WirePane>,
+    }
+
+    impl Window {
+        fn new() -> Self {
+            Self {
+                sender: PaneSender::default(),
+                log: Default::default(),
+                compositor: Compositor::default(),
+                sent: Vec::new(),
+            }
+        }
+
+        /// One frame with `panes`; `presented` when its present (the
+        /// commit) went through.
+        fn frame(&mut self, panes: &[WirePane], presented: bool) {
+            if panes != self.sent.as_slice() {
+                let log = self.log.clone();
+                let made = self.sender.set(panes, || {
+                    log.borrow_mut().push(Wire::Make);
+                    Some(Recorded(log.clone()))
+                });
+                assert!(made);
+                self.sent = panes.to_vec();
+            }
+            if presented {
+                self.log.borrow_mut().push(Wire::Commit);
+                self.sender.committed();
+            }
+            let wire: Vec<Wire> = self.log.borrow_mut().drain(..).collect();
+            for message in wire {
+                if let Err(error) = self.compositor.take(message) {
+                    panic!("protocol error {error} at {message:?} (frame {panes:?})");
+                }
+            }
+            if presented {
+                assert_eq!(self.compositor.shown, panes, "what the commit shows");
+            }
+        }
+    }
+
+    fn untinted(pane: WirePane) -> WirePane {
+        WirePane {
+            tinted: false,
+            ..pane
+        }
+    }
+
+    #[test]
+    fn a_pane_is_added_then_cut_then_untinted() {
+        let cut = rect(0, 0, 240, 100);
+        let pane = WirePane {
+            cut: Some(cut),
+            tinted: false,
+            ..wire(0, 0, 240, 300, 12, 2)
+        };
+        assert_eq!(
+            requests(&[pane, wire(240, 0, 10, 10, 0, 1)]),
+            vec![
+                GlassRequest::AddPane(pane),
+                GlassRequest::CutPane(cut),
+                GlassRequest::UntintPane,
+                GlassRequest::AddPane(wire(240, 0, 10, 10, 0, 1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn toastis_sidebar_never_breaks_the_protocol() {
+        // Toasti's sidebar (thick glass, untinted when the person picked a
+        // tint), its peek (a second pane), hidden and shown, its tints and
+        // the theme switched: every frame's commit shows that frame's panes,
+        // and no request breaks a rule. No `clear` exists to be sent.
+        let sidebar = wire(8, 8, 240, 584, 14, 2);
+        let dark = wire(8, 8, 240, 584, 14, 1);
+        let peek = WirePane {
+            cut: Some(rect(8, 8, 200, 200)),
+            ..wire(8, 8, 200, 300, 12, 1)
+        };
+        let frames: Vec<(Vec<WirePane>, bool)> = vec![
+            (vec![sidebar], true),
+            (vec![untinted(sidebar)], true),
+            (vec![], true),
+            (vec![untinted(sidebar)], true),
+            (vec![], true),
+            (vec![untinted(peek)], true),
+            (vec![untinted(peek), untinted(sidebar)], true),
+            (vec![], true),
+            (vec![sidebar], true),
+            (vec![untinted(dark)], true),
+            (vec![dark], true),
+            (vec![], true),
+            (vec![], true),
+            (vec![untinted(sidebar)], true),
+        ];
+        let mut window = Window::new();
+        for _ in 0..3 {
+            for (panes, presented) in &frames {
+                window.frame(panes, *presented);
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_never_committed_is_not_added_to() {
+        // The present failed (the surface was lost): the list is still
+        // pending, and the next frame's panes must not land on it.
+        let mut window = Window::new();
+        let many: Vec<WirePane> = (0..16)
+            .map(|x| untinted(wire(x * 10, 0, 8, 8, 0, 1)))
+            .collect();
+        window.frame(&many, false);
+        let fewer = many[..12].to_vec();
+        window.frame(&fewer, false);
+        window.frame(&many[..3], true);
+        window.frame(&[], false);
+        window.frame(&many[..2], true);
+    }
+
+    #[test]
+    fn a_cut_or_untint_goes_only_after_its_own_pane() {
+        // The 17th pane is never added (a commit takes 16), so its untint
+        // must not land on the 16th.
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut sender = PaneSender::default();
+        let mut panes: Vec<WirePane> = (0..16).map(|x| wire(x * 10, 0, 8, 8, 0, 1)).collect();
+        panes.push(untinted(wire(200, 0, 8, 8, 0, 1)));
+        assert!(sender.set(&panes, || Some(Recorded(log.clone()))));
+        let sent = log.borrow();
+        assert_eq!(sent.len(), 16);
+        assert!(!sent.contains(&Wire::Send(GlassRequest::UntintPane)));
+    }
+
+    #[test]
+    fn no_panes_destroys_the_object_and_panes_make_a_new_one() {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut sender = PaneSender::default();
+        let make = || {
+            log.borrow_mut().push(Wire::Make);
+            Some(Recorded(log.clone()))
+        };
+        let pane = wire(0, 0, 10, 10, 0, 1);
+        assert!(sender.set(&[pane], make));
+        sender.committed();
+        assert!(sender.set(&[], || None));
+        sender.committed();
+        assert!(sender.set(&[pane], || {
+            log.borrow_mut().push(Wire::Make);
+            Some(Recorded(log.clone()))
+        }));
+        assert_eq!(
+            *log.borrow(),
+            vec![
+                Wire::Make,
+                Wire::Send(GlassRequest::AddPane(pane)),
+                Wire::Destroy,
+                Wire::Make,
+                Wire::Send(GlassRequest::AddPane(pane)),
+            ]
+        );
+        // An older Dashi makes none: nothing is sent, and it says so.
+        let mut old: PaneSender<Recorded> = PaneSender::default();
+        assert!(!old.set(&[pane], || None));
     }
 }

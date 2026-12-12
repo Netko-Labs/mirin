@@ -1182,6 +1182,8 @@ impl WaylandWindowStatePtr {
                     state.pending_frame_callback = Some(callback);
                 }
                 state.surface.commit();
+                // mirin: the commit applies the glass sent with the failed frame.
+                state.glass.committed();
                 self.frame_loop.set(FrameLoop::AwaitingCallback);
                 return;
             }
@@ -2467,6 +2469,8 @@ impl PlatformWindow for WaylandWindow {
             }
         }
         if renderer.draw(scene) {
+            // mirin: the present committed the frame's glass (`glass.rs`).
+            state.glass.committed();
             state.presentation = PresentationState::Presented;
             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
         } else {

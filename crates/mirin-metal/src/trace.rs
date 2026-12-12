@@ -2,7 +2,7 @@
 //! milliseconds since the Unix epoch, so a driver can line its own timings up
 //! with the renderer's (see `packages/mirin-metal/bench/native.tsx`).
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
@@ -16,9 +16,11 @@ const STARTUP_TARGET: &str = "mirin::startup";
 /// ends on a Wayland or GPU error through `log_err()`, and with no logger the
 /// host exited 0 with nothing said. `MIRIN_METAL_LOG` sets the level (`error`
 /// by default; `warn`, `info`, `debug`, `trace`, or `off`). With tracing on,
-/// the fork's startup milestones are trace lines too.
+/// the fork's startup milestones are trace lines too. A line said again and
+/// again is written once, then counted (`Repeats`).
 struct HostLog {
     level: log::LevelFilter,
+    repeats: Mutex<Repeats>,
 }
 
 impl HostLog {
@@ -40,7 +42,14 @@ impl log::Log for HostLog {
                 since_start_ms()
             ));
         } else if record.level() <= self.level {
-            eprintln!("{}", host_log_line(record));
+            let line = host_log_line(record);
+            let lines = match self.repeats.lock() {
+                Ok(mut repeats) => repeats.take(line),
+                Err(_) => vec![line],
+            };
+            for line in lines {
+                eprintln!("{line}");
+            }
         }
     }
 
@@ -57,6 +66,58 @@ fn host_log_line(record: &log::Record<'_>) -> String {
     )
 }
 
+/// The lines a run of identical ones comes to. A connection that broke can
+/// fail every call the same way, as fast as it is called: a Wayland protocol
+/// error filled 3.2 GB of a log with one line (Toasti, 2026-12-11).
+#[derive(Default)]
+struct Repeats {
+    last: String,
+    /// Times `last` came again since it was written.
+    repeated: u64,
+    /// The count last written for it.
+    said: u64,
+}
+
+impl Repeats {
+    /// What to write for `line`: the line when it is new (after the count
+    /// of the one before, if not written yet); a count when its repeats
+    /// reach 10, 100, 1000…; else nothing. The count goes after the last
+    /// repeat, so it may follow a line written past the logger (stderr).
+    fn take(&mut self, line: String) -> Vec<String> {
+        if line == self.last {
+            self.repeated += 1;
+            return if self.repeated >= 10 && is_power_of_ten(self.repeated) {
+                self.said = self.repeated;
+                vec![repeated_line(self.repeated)]
+            } else {
+                Vec::new()
+            };
+        }
+        let mut lines = Vec::with_capacity(2);
+        if self.repeated > self.said {
+            lines.push(repeated_line(self.repeated));
+        }
+        lines.push(line.clone());
+        *self = Self {
+            last: line,
+            ..Self::default()
+        };
+        lines
+    }
+}
+
+fn is_power_of_ten(mut n: u64) -> bool {
+    while n >= 10 && n.is_multiple_of(10) {
+        n /= 10;
+    }
+    n == 1
+}
+
+fn repeated_line(times: u64) -> String {
+    let unit = if times == 1 { "time" } else { "times" };
+    format!("[mirin-metal] (the line above repeated {times} {unit})")
+}
+
 /// The level `MIRIN_METAL_LOG` names; `error` when unset or unknown.
 fn log_level(value: Option<&str>) -> log::LevelFilter {
     value
@@ -70,7 +131,10 @@ pub fn mark_start() {
     STARTED.get_or_init(Instant::now);
     let level = log_level(std::env::var("MIRIN_METAL_LOG").ok().as_deref());
     static LOGGER: OnceLock<HostLog> = OnceLock::new();
-    let logger = LOGGER.get_or_init(|| HostLog { level });
+    let logger = LOGGER.get_or_init(|| HostLog {
+        level,
+        repeats: Mutex::default(),
+    });
     if log::set_logger(logger).is_ok() {
         // Startup milestones are info: tracing lets them through.
         log::set_max_level(if enabled() {
@@ -113,6 +177,36 @@ mod tests {
         assert_eq!(log_level(Some("warn")), log::LevelFilter::Warn);
         assert_eq!(log_level(Some(" DEBUG ")), log::LevelFilter::Debug);
         assert_eq!(log_level(Some("off")), log::LevelFilter::Off);
+    }
+
+    #[test]
+    fn a_line_said_again_is_counted_not_written() {
+        let mut repeats = Repeats::default();
+        let flood = "[mirin-metal] error wayland_backend::sys::client_impl: Protocol error 3 on object dashi_glass_v1@88";
+        let mut written = repeats.take(flood.to_owned());
+        for _ in 0..1_234 {
+            written.extend(repeats.take(flood.to_owned()));
+        }
+        written.extend(repeats.take("[mirin-metal] error sumi: gone".to_owned()));
+        written.extend(repeats.take("[mirin-metal] error sumi: gone".to_owned()));
+        written.extend(repeats.take(flood.to_owned()));
+        assert_eq!(
+            written,
+            vec![
+                flood.to_owned(),
+                repeated_line(10),
+                repeated_line(100),
+                repeated_line(1_000),
+                repeated_line(1_234),
+                "[mirin-metal] error sumi: gone".to_owned(),
+                repeated_line(1),
+                flood.to_owned(),
+            ]
+        );
+        assert_eq!(
+            repeated_line(2),
+            "[mirin-metal] (the line above repeated 2 times)"
+        );
     }
 
     #[test]

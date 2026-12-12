@@ -1638,8 +1638,27 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   holds a byte-for-byte copy. At most 16 panes a commit (the host keeps the
   backmost 16) and a radius of at most 512. Panes go back to front: a later
   one is drawn over an earlier one. Version 3 adds `cut_pane` (above). Its
-  `tone` reaches the app (below). Version 5 adds `untint_pane` (below); the
-  manager is bound up to 5.
+  `tone` reaches the app (below). Version 5 adds `untint_pane` (below), and
+  version 6 places a unified window's lights; the manager is bound up to 6.
+- **Keeping to the protocol.** A broken rule is a protocol error, and the
+  compositor ends the connection: the window is gone. The Wayland window
+  keeps the rules on its side (`glass.rs`, `PaneSender`): a `cut_pane` or
+  `untint_pane` goes only right after the `add_pane` of its own pane, at
+  most 16 panes go between two commits, and a list sent with a frame whose
+  present failed (never committed) is not added to; the object is made
+  again instead. It never sends `clear`: Dashi's version 5 put
+  `untint_pane` at opcode 3 and `clear` at 4, version 6 put them back (so
+  every message keeps the opcode 0.10.0 shipped, Dashi's D1610), and a
+  `clear` sent to a version 5 Dashi reads as an `untint_pane` with no pane,
+  `no_pane` (Toasti's window closed when its sidebar hid, 2026-12-11).
+  Glass that goes is the object destroyed (opcode 0 in every version), and
+  glass that comes back is a new object. `untint_pane` goes at opcode 3 to
+  a version 5 manager and at 4 from version 6. When the connection breaks
+  all the same (any protocol error, or the compositor gone), the app's
+  event loop ends and the host exits with status 3, the error said once
+  (`platform.rs`; before, it spun on the closed socket, writing the same
+  line millions of times). The host's logger writes a line said again and
+  again once, then how often it came (`trace.rs`).
 - **Untinted, for an app that tints itself.** A view with `materialTint:
   false` asks for its material without the compositor's tint or contrast
   floor: the level's blur, colour lift, grain, rim and keel only. Its

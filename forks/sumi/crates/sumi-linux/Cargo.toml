@@ -77,7 +77,9 @@ open = { version = "5.2.0", optional = true }
 xkbcommon = { workspace = true, optional = true }
 
 # Wayland
-calloop-wayland-source = { version = "0.4.1", optional = true }
+# mirin: `log`, so its errors reach the app's logger (the host's, which
+# collapses repeats) instead of stderr past it.
+calloop-wayland-source = { version = "0.4.1", features = ["log"], optional = true }
 wayland-backend = { version = "0.3.15", features = [
     "client_system",
     "dlopen",

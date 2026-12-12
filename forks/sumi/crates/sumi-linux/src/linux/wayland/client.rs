@@ -1413,10 +1413,25 @@ impl WaylandConnection {
             .context("failed to receive initial Wayland state")
             .log_err();
 
+        // mirin: a protocol error ends the loop. wayland-client's
+        // dispatch_pending drops the backend's error (it reads as 0 events),
+        // and the source drops it on reads and flushes: the compositor's
+        // closed socket stayed readable, and the loop spun on it, logging
+        // the error each time (35 million lines, Toasti, 2026-12-11). The
+        // source logs it once; the platform exits non-zero (`platform.rs`).
+        let display = conn.clone();
         client.register_source(
             handle.insert_source(WaylandSource::new(conn, event_queue), {
                 let mut client = pointer;
-                move |_, queue, _| queue.dispatch_pending(&mut client)
+                move |_, queue, _| {
+                    let dispatched = queue.dispatch_pending(&mut client)?;
+                    match display.protocol_error() {
+                        Some(error) => Err(wayland_client::DispatchError::Backend(
+                            wayland_backend::client::WaylandError::Protocol(error),
+                        )),
+                        None => Ok(dispatched),
+                    }
+                }
             }),
             "failed to register Wayland connection source",
         )?;
