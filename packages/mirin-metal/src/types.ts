@@ -1391,6 +1391,15 @@ export type SimCommand =
   | { kind: "accessaction"; id: string; action: "increment" | "decrement" };
 
 /**
+ * How the host process ended: its exit code, or the signal that ended it
+ * (`code` null). A host that stopped on an error says why on its stderr.
+ */
+export interface HostExit {
+  code: number | null;
+  signal: string | null;
+}
+
+/**
  * The channel to the native renderer. `spawnNativeHost` provides the stdio
  * implementation; the eventual FFI wiring will provide an in-process one.
  */
@@ -1399,6 +1408,11 @@ export type SimCommand =
  * capability (`spawnNativeHost(binary, { capabilities: ["shell.toplevels"] })`).
  */
 export interface NativeHostTransport extends NativeTransport {
+  /**
+   * The host process ended, and how; alongside `onClose`, for a driver that
+   * logs why its window went away. A listener added after it ended hears it now.
+   */
+  onExit(listener: (exit: HostExit) => void): void;
   /** Windows appearing, changing, and closing; replays nothing on attach. */
   onToplevel(listener: (event: ToplevelEvent) => void): void;
   /** Activate, minimize, maximize, or close another window. */

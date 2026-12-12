@@ -47,6 +47,7 @@ export type {
   FontWeightName,
   GridPlacement,
   GridTrack,
+  HostExit,
   ImageErrorInfo,
   ImageProps,
   KeyDownInfo,

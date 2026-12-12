@@ -10,6 +10,7 @@ import { parseToplevelEvent, toplevelCommand } from "./lib/toplevels.ts";
 import { exclusiveZoneLine } from "./lib/wire.ts";
 import type {
   Bounds,
+  HostExit,
   LayoutNode,
   Modifiers,
   NativeEvent,
@@ -585,7 +586,17 @@ export function spawnNativeHost(
       }
     }
   };
-  void child.exited.then(() => tell(closeListeners, undefined));
+  const exitListeners: Array<(exit: HostExit) => void> = [];
+  let exit: HostExit | null = null;
+  void child.exited.then(() => {
+    exit = {
+      code: child.signalCode ? null : child.exitCode,
+      // Typed as a number by some Bun versions' types; at run time it's a name ("SIGSEGV").
+      signal: child.signalCode ? String(child.signalCode) : null,
+    };
+    tell(exitListeners, exit);
+    tell(closeListeners, undefined);
+  });
 
   void (async () => {
     const decoder = new TextDecoder();
@@ -631,6 +642,10 @@ export function spawnNativeHost(
     },
     onClose(listener) {
       closeListeners.push(listener);
+    },
+    onExit(listener) {
+      if (exit) listener(exit);
+      else exitListeners.push(listener);
     },
     simulate(command) {
       child.stdin.write(`${JSON.stringify({ sim: command })}\n`);
