@@ -271,7 +271,14 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked --bin mirin-metal-host
 cargo test --locked
 cargo audit
+cargo deny --all-features check --warn advisory-ignored advisories
 ```
+
+The dependency security job runs `cargo deny` on the host with all
+features. [The host policy](../crates/mirin-metal/deny.toml) lists six
+maintenance notices without a fixed release. Each stays visible as a
+warning. Remove its entry when the dependency is replaced or the notice
+is withdrawn. New advisories still fail the check.
 
 Use the [setup notes](getting-started.md) for platform prerequisites.
 On Linux also run Clippy and tests with `--no-default-features`. The Linux

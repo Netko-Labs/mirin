@@ -1,0 +1,11 @@
+[advisories]
+# These six maintenance notices have no fixed release. Keep each exception
+# tied to its ID so new advisories on the same crates still fail CI.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is used by sumi and its scheduler for timekeeping." },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is required by usvg for SVG text shaping." },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser reads app fonts and is also required by sumi and fontdb." },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is required by the Linux D-Bus and AT-SPI clients." },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is used for D-Bus encoding by zbus and AT-SPI." },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive provides the macros required by zvariant." },
+]
