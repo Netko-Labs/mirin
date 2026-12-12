@@ -1,11 +1,10 @@
-//! The React Native-like loop, end to end: a driver thread (standing in for
-//! the future Bun/React reconciler) owns the state, describes the UI as JSON
-//! trees, and reacts to press events by sending a new tree.
+//! A Rust driver thread plays the same role as the Bun/React reconciler.
+//! It owns the count and sends a new UI tree on each press.
 //! Run from this crate's directory: `cargo run --example counter`
 
 use std::sync::mpsc;
 
-use mirin_metal::{parse_tree, DriverMessage, NativeUiEvent, NativeUiOptions, NodeSpec};
+use mirin_metal::{parse_tree, DriverMessage, EventKind, NativeUiEvent, NativeUiOptions, NodeSpec};
 
 fn tree(count: u32) -> NodeSpec {
     let json = format!(
@@ -31,11 +30,16 @@ fn main() {
     let (update_tx, update_rx) = mpsc::channel();
     let (event_tx, event_rx) = mpsc::channel::<NativeUiEvent>();
 
-    // The "JS side": react to events with new trees.
+    // Queue the first frame before run waits for driver updates.
+    let initial = tree(0);
+    update_tx
+        .send(DriverMessage::Tree(Box::new(initial.clone())))
+        .expect("the receiver is still here");
+
     std::thread::spawn(move || {
         let mut count = 0u32;
         while let Ok(event) = event_rx.recv() {
-            if event.node_id == "increment" {
+            if event.node_id == "increment" && matches!(event.kind, EventKind::Press(_)) {
                 count += 1;
                 if update_tx
                     .send(DriverMessage::Tree(Box::new(tree(count))))
@@ -52,7 +56,7 @@ fn main() {
             title: "mirin metal counter (alpha)".into(),
             ..Default::default()
         },
-        tree(0),
+        initial,
         update_rx,
         event_tx,
     );

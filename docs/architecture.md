@@ -31,6 +31,10 @@ incoming messages into the async event loop. The main thread owns sumi,
 the window and GPU state. Input and updates wake the loop as needed.
 
 The Rust examples use the library's `run` entry point with channels directly.
+They queue a `DriverMessage::Tree` before calling `run`. For a regular
+window, `run` waits up to two seconds for that message before displaying
+the fallback tree passed as its second argument.
+
 The [engine](metal/engine.md) lives in its own Cargo workspace in
 `forks/sumi`. The host builds it by path and carries the patches needed by
 its dependency graph in [its manifest](../crates/mirin-metal/Cargo.toml).
