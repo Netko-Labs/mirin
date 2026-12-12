@@ -15,13 +15,13 @@ import { usePresence } from "../behaviors/presence.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
 import {
   OPEN_OPTIONS,
-  type OpenOptions,
   openApi,
   openName,
   openState,
   openSync,
   pressTrigger,
 } from "./lib/openable.ts";
+import type { OpenOptions } from "./popup-options.ts";
 
 export interface PopoverContentOptions {
   side?: Side;

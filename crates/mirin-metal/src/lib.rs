@@ -1,16 +1,9 @@
-//! mirin-metal (alpha): a React Native-like solution for mirin, built on
-//! [GPUI](https://www.gpui.rs) — the GPU-accelerated Rust UI framework from
-//! the creators of Zed.
+//! Native renderer for Mirin Metal, drawn by sumi.
 //!
-//! The model mirrors React Native: a driver (eventually the React reconciler
-//! running in mirin's Bun Worker, over FFI) owns state and describes the UI as
-//! a serialized element tree; this crate renders that tree with native
-//! GPU-drawn elements — no webview — applies streamed tree updates, and
-//! reports interaction events back to the driver.
-//!
-//! Status: exploratory alpha. Standalone (excluded from the root workspace),
-//! not yet wired into the CEF runtime, the FFI surface, or the TypeScript
-//! packages. See `README.md` for scope and the integration plan.
+//! The React driver in Bun sends trees, patches and window commands to
+//! `mirin-metal-host` over stdio. The host parses them and calls [run] or
+//! [run_deferred] on its main thread. Input travels back as [NativeUiEvent].
+//! The Rust examples use the same renderer directly through channels.
 
 mod access;
 mod app_fonts;

@@ -10,8 +10,9 @@ html {
 }
 
 html > body[data-scroll-locked] {
+  /* biome-ignore lint/complexity/noImportantStyles: react-remove-scroll-bar forces this margin with !important even when the gutter is reserved. */
   margin-right: 0px !important;
-  --removed-body-scroll-bar-size: 0px !important;
+  --removed-body-scroll-bar-size: 0px;
 }
 
 @theme {

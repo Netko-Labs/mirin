@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { driverEnv } from "../src/launch.ts";
@@ -71,7 +71,8 @@ process.exit(7);
 });
 
 test("mirin-metal run starts an app from its bundle once one is built, from its sources after an edit", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mirin-metal-run-"));
+  // Bun.main resolves symlinks including macOS's /var → /private/var.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "mirin-metal-run-")));
   const entry = join(dir, "app.ts");
   writeFileSync(entry, "console.log(Bun.main);\n");
   const base = { PATH: process.env.PATH ?? "", HOME: dir, XDG_CACHE_HOME: join(dir, "cache") };

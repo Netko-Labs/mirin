@@ -1,7 +1,7 @@
 {
   "name": "@mirinjs/metal",
   "version": "0.1.0-alpha.1",
-  "description": "mirin metal (alpha): write normal React with flexbox layout, rendered as native GPU UI via GPUI — no webview.",
+  "description": "Mirin Metal renders React components as native GPU UI with sumi and flexbox layout.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/Netko-Labs/mirin#readme",

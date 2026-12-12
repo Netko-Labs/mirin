@@ -14,15 +14,14 @@ import { createParts, definePrimitive } from "../kernel/index.ts";
 import {
   MENU_CONTENT_OPTIONS,
   MENU_ITEM_OPTIONS,
-  type MenuContentOptions,
-  type MenuItemOptions,
   menuApi,
   menuContent,
   menuItem,
   menuLabel,
   menuSeparator,
 } from "./lib/menu-parts.ts";
-import { OPEN_OPTIONS, type OpenOptions, openName, openState, openSync } from "./lib/openable.ts";
+import { OPEN_OPTIONS, openName, openState, openSync } from "./lib/openable.ts";
+import type { MenuContentOptions, MenuItemOptions, OpenOptions } from "./popup-options.ts";
 
 export const contextMenuPrimitive = definePrimitive({
   name: "context-menu",

@@ -7,7 +7,7 @@ import { counterHtml } from "@/generated/samples";
  * reaches the client. The HTML is generated from our own source, not user
  * input.
  */
-export function Code() {
+export function Code(): React.JSX.Element {
   return (
     <div
       className="metal-code"

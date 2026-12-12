@@ -7,10 +7,8 @@
  *   </View>
  *
  * They resolve to the renderer's host element types; only this renderer can
- * mount them. Each hands its props object to its host element as it is
- * (`jsx`; `createElement` copied every element's props once more): the
- * element React compares and the host instance holds is the one the app
- * wrote.
+ * mount them. In production, `jsx` passes props through without the extra
+ * copy that `createElement` would make for every host element.
  */
 
 import { createContext, type ReactElement, useContext } from "react";
@@ -38,7 +36,16 @@ export const EMBED_TYPE = "mirin-embed";
  * React's `jsx` for a host type of this renderer. Type-only cast: React's
  * types take DOM tags and components, not another renderer's type names.
  */
-const host = jsx as unknown as (type: string, props: object) => ReactElement;
+const hostJsx = jsx as unknown as (type: string, props: object) => ReactElement;
+
+// In development React installs a non-enumerable warning getter on keyed
+// components. Copy just those props so jsx never treats the getter as a
+// second key on the host element. Avoid copying props in production.
+const host =
+  process.env.NODE_ENV === "production"
+    ? hostJsx
+    : (type: string, props: object): ReactElement =>
+        hostJsx(type, Object.hasOwn(props, "key") ? { ...props } : props);
 
 export function View(props: ViewProps): ReactElement {
   return host(VIEW_TYPE, props);

@@ -1,83 +1,52 @@
-# Metal + Linux (Fedora) tracks
+# Mirin Metal cleanup
 
-Started 2026-10-29 on branch `feat/metal-linux`. Two parallel tracks; each item
-names its acceptance check. Checkpoint notes go at the bottom.
+## Acceptance checks
 
-## Track A — Linux support, Fedora first
-
-- [x] A0 Fedora dev box bootstrapped: dnf deps, rustup, `vendor/cef` fetched
-      (recorded in `docs/linux-port.md` → Fedora).
-- [x] A1 `mirin check` on `examples/hello-react` passes on Fedora/KDE Wayland
-      (XWayland path). Accept: exit 0, screenshot + UI snapshot in `.mirin/dev/`.
-- [ ] A2 `mirin doctor` grows Linux checks: cmake, ninja, gcc-c++, Vulkan
-      loader, GTK3 runtime, and a dnf hint when a check fails on an rpm-based
-      distro. Accept: `mirin doctor --json` lists them; unit test for the
-      hint mapping.
-- [ ] A3 `scripts/fetch-cef.ts` reports a clear fix when `cargo` is missing
-      from `PATH` (point at `~/.cargo/bin`).
-- [~] A4 L4 app-shell gaps from `docs/linux-port.md`: dialogs ✅ (portal +
-      zenity/kdialog), page downloads ✅, window geometry/frame/focus ✅;
-      still open: clipboard, context menus, tray (StatusNotifierItem), global
-      shortcuts (portal), deep links (`.desktop` MIME). Verify with
-      `examples/kitchen-sink` on Fedora.
-- [x] A5 `mirin build --linux-target rpm,deb` on Fedora through fpm (user gem
-      install lands in `~/bin`); Anko's rpm installs and launches from
-      `/usr/bin/anko` with its desktop entry. AppImage still needs appimagetool.
-- [ ] A6 Wayland-native CEF investigation stays closed unless CEF gains
-      client-side decorations (see `docs/linux-port.md` rationale).
-
-## Track B — Metal (`@mirinjs/metal` + `crates/mirin-metal`)
-
-- [x] B0 Alpha imported and renamed; builds standalone on Fedora; tests, fmt,
-      clippy, biome, tsc pass; stdio demo renders on Wayland and X11.
-- [ ] B1 Decide process model + packaging (`docs/metal.md` §3 questions).
-      Owner sign-off required.
-- [~] B2 `TextInput` (buffer, caret, paste, Tab cycling, change/submit),
-      `ScrollView`, hover, borders, opacity, alignment, truncation, mono ✅;
-      Anko's `apps/metal` runs on it. Still open: real-click press check,
-      `Image`, text selection, absolute positioning.
-- [x] B2b Simulation channel (`sim` commands, layout query, `testID`,
-      `root.lastTree()`), used by Anko's `apps/metal/check.ts` and the
-      metal-ui gallery check. Hover simulation is still missing.
-- [x] B7 `@mirinjs/metal-ui`: shadcn/ui `main` ported 1:1 (all components
-      and registry examples, JSX runtime, Tailwind engine, Radix and
-      third-party stand-ins, DOM-like forms). Open: keyboard navigation and
-      Escape, transforms/animation, per-corner radii, `has-`/`peer-`
-      selectors, non-bar charts.
-- [x] B8 Performance pass: virtualized long lists, zero-basis `flex`,
-      event-driven host wakeups, shared per-frame tree, production React in
-      metal-ui, optimized dev dependencies, off-screen benchmark
-      (`bench/native.tsx`) and opt-in host profiler. Click → frame 50 → 20 ms,
-      scroll frame 17.5 → 1.2 ms.
-- [x] B9 Layout fidelity: native CSS grid and `has-*` variants, grid-row
-      tables, text min-content, fit-content flex base sizes (GPUI + taffy
-      forks under `crates/mirin-metal/vendor/`), off-screen screenshots
-      (`bench/shot.tsx`). Open: carousel `aspect-square` content, `peer-*`,
-      per-corner radii, resizable/command `h-full` in fixed-height panes.
-- [ ] B3 Tree patch protocol (insert/remove/update by node id) replacing
-      whole-tree replacement; reconciler emits patches from mutation methods.
-- [ ] B4 `libmirin_metal` C ABI + polled event queue; Bun host boots it like
-      `libmirin_core`; `docs/architecture.md` gains the Metal arm.
-- [ ] B5 `mirin dev` / `build` for a Metal example (`examples/metal-counter`),
-      Linux first.
-- [ ] B6 Bump GPUI when its tar fork drops `xattr 0.2`; remove the `libc`
-      pin.
+- [x] Pull the default branch and start a separate branch from a clean checkout.
+- [x] Confirm which crates, packages, forks, examples and guides Metal uses.
+- [x] Remove the retired runtime, platform packages, scaffold, examples and tooling.
+- [x] Keep the Metal host, driver, UI, website, offline source release and engine checks working.
+- [x] Review the retained code against the conventions and sync both agent guides.
+- [x] Verify the lockfiles, builds, tests, documentation links and remaining references.
 
 ## Checkpoints
 
-- 2026-10-29 (day 2): Anko Metal is a working SQL client (connection form for
-  SQLite/PostgreSQL/MySQL, schema tree with columns, tabs, history, saved
-  queries, paginated results with row details) verified by an in-process check
-  over the new simulation channel, including a PostgreSQL container run.
-  `@mirinjs/metal-ui` lands with a gallery check. Lesson: never send ydotool
-  input while the owner is at the machine; the simulation channel exists so
-  checks never touch the desktop.
+- Started from `929547d2`. The Metal host already has its own manifest and
+  lockfile. Keep its output under `crates/mirin-metal/target` for the demos
+  and driver. Keep the independent engine workspace in `forks/sumi`.
+- The public docs site already teaches Metal. The old project generator
+  also carried a Metal UI guide, which belongs in the Metal documentation.
+- The renderer now preserves the host's `keepsFocus` flag. Parser tests
+  cover malformed numeric values and events with the wrong root ID.
+- Accessibility and focus modules expose their APIs through small Rust
+  facades. All seven unsafe blocks in the host crate have safety comments.
+- The two native lockfiles now use compatible dependency updates. Both
+  Cargo audits pass with six maintenance warnings each.
+- The Linux power profile test starts a private D-Bus daemon. CI now
+  installs it alongside Mesa's software Vulkan driver.
 
-- 2026-10-29 (night): Anko works on Linux end to end (dev, check scenario,
-  standalone build, rpm installed from /usr/bin) and a first Anko on Metal
-  (`apps/metal`) connects to SQLite and renders query results through GPUI.
+## Verification
 
-- 2026-10-29: Both tracks bootstrapped. `mirin-metal-host` draws piped trees on
-  KDE Wayland (RADV) and under XWayland. Lesson: when smoke-testing GUI hosts
-  from a shell, give every run its own log file and kill leftovers by `pidof`,
-  not `pkill -f` (which matches the invoking shell).
+- Frozen installs, strict lint, type checking, Bun audit and all 281 Bun
+  tests passed. The docs build generated 22 pages. All 105 local links
+  and the retained package entry points resolved. The retired runtime
+  has no remaining build, workspace or release references.
+- Rust formatting and Clippy passed, including Linux Clippy with and
+  without the default features.
+- On macOS, 468 host tests and 13 native UI interactions passed. This
+  machine lacks Xcode's offline Metal compiler, so the checks used Rust
+  1.99 and `sumi-platform/runtime_shaders`. The UI run exposed a React
+  development warning on keyed elements. A regression test covers the fix.
+- On Linux ARM64, 485 host tests passed with default features and again
+  without them. The sumi workspace passed 659 tests. The release archive
+  passed checksum verification and built an optimized host offline with
+  an empty Cargo cache.
+
+## Remaining findings
+
+- Excluding generated icons, 37 Rust and eight TypeScript files in the
+  host, driver and UI source trees exceed the 300-line guideline. Some
+  contain inline tests or protocol tables. Review the event loop in
+  `drive.rs` and the stdio bridge in `bin/host.rs` before extending them.
+- The Cargo audits flag the same six unmaintained dependencies in both
+  projects. Vite also warns about a large JavaScript chunk in the docs.

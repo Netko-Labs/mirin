@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createElement, useState } from "react";
 import { TextInput, View } from "../src/components.ts";
 import { parseNativeEvent } from "../src/host.ts";
+import { textHash } from "../src/index.ts";
 import { FieldTexts } from "../src/lib/field-texts.ts";
-import { textHash } from "../src/lib/text-hash.ts";
 import { render } from "../src/render.ts";
 import type { NativeEvent, NativeRoot, NativeTransport } from "../src/types.ts";
 

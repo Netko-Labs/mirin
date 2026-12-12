@@ -8,12 +8,7 @@ import type { Bounds } from "@mirinjs/metal";
 import type { FocusTarget } from "../../behaviors/layer.tsx";
 import type { ChangeDetails } from "../../kernel/controllable.ts";
 import type { PartResult, PrimitiveContext } from "../../kernel/primitive.ts";
-
-export interface OpenOptions {
-  open?: boolean;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean, details: ChangeDetails) => void;
-}
+import type { OpenOptions } from "../popup-options.ts";
 
 export interface OpenState {
   open: boolean;

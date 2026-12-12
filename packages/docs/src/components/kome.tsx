@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { appName } from "@/lib/shared";
+import { appName } from "@/shared/site";
 
 /**
  * Kome — a bowl of rice with a face, the logo and the mascot. This is the
@@ -10,7 +10,13 @@ import { appName } from "@/lib/shared";
  * The gradient id comes from `useId` rather than a constant: two Kome on one
  * page with the same id make the second one resolve the first's gradient.
  */
-export function Kome({ size = 22, className }: { size?: number; className?: string }) {
+export function Kome({
+  size = 22,
+  className,
+}: {
+  size?: number;
+  className?: string;
+}): React.JSX.Element {
   const steelId = useId();
 
   return (
@@ -54,7 +60,7 @@ export function Kome({ size = 22, className }: { size?: number; className?: stri
 }
 
 /** Kome plus the wordmark, for a nav slot. */
-export function KomeWordmark() {
+export function KomeWordmark(): React.JSX.Element {
   return (
     <span className="inline-flex items-center gap-2">
       <Kome size={32} />

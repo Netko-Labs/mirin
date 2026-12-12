@@ -1115,7 +1115,7 @@ export type NativeEvent =
   | { type: "change"; nodeId: string; value: string; baseHash?: number; textHash?: number }
   | { type: "submit"; nodeId: string; value: string }
   | { type: "key"; nodeId: string; value: TextInputKey }
-  /** `textHash` names the text the offsets are into (lib/text-hash.ts); an older host leaves it out. */
+  /** `textHash` names the text the offsets are into (text-hash.ts); an older host leaves it out. */
   | ({ type: "selection"; nodeId: string; textHash?: number } & TextSelection)
   | { type: "runpress"; nodeId: string; run: number; offset: number; modifiers: Modifiers }
   | { type: "hover"; nodeId: string; hovered: boolean; bounds?: Bounds }

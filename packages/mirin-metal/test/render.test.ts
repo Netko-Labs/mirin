@@ -3,7 +3,7 @@ import { createContext, createElement, useContext, useState } from "react";
 import { useWindowChrome } from "../src/chrome.ts";
 import { Text, TextInput, TextInputDefaults, View } from "../src/components.ts";
 import { parseNativeEvent } from "../src/host.ts";
-import { textHash } from "../src/lib/text-hash.ts";
+import { textHash } from "../src/index.ts";
 import { createPortal, render } from "../src/render.ts";
 import type { NativeEvent, NativeTransport } from "../src/types.ts";
 

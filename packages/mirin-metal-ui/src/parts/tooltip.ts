@@ -11,7 +11,8 @@ import { portalInto, useLayerHost } from "../behaviors/layer-host.tsx";
 import { type Align, type Side, usePosition } from "../behaviors/position.ts";
 import { usePresence } from "../behaviors/presence.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
-import { type OpenOptions, openApi, openName, openState, openSync } from "./lib/openable.ts";
+import { openApi, openName, openState, openSync } from "./lib/openable.ts";
+import type { OpenOptions } from "./popup-options.ts";
 
 export interface TooltipOptions extends OpenOptions {
   /** How long the pointer rests before the tip shows, ms. */

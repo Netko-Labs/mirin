@@ -3,7 +3,7 @@
  * text it last reported (`change`), or the value the app last set in its
  * place. A field's text has two writers, the person typing in the host and
  * the app setting `value`, and what each sends says which text it was made
- * on, by its hash (`lib/text-hash.ts`):
+ * on, by its hash (`text-hash.ts`):
  *
  * - the field reports its selection with the hash of the text it is in
  *   (`textHash`), and a change with the hash of the text it was typed on
@@ -23,8 +23,8 @@
  *   does not take it: the caret stays with what was typed.
  */
 
+import { textHash } from "../text-hash.ts";
 import type { TextSelection } from "../types.ts";
-import { textHash } from "./text-hash.ts";
 
 interface FieldText {
   /** What the buffer holds. */

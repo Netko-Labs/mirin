@@ -1,6 +1,27 @@
 import { expect, test } from "bun:test";
 
-import { cargoConfig, isToolchainFile, sourceDirectory, tarballName } from "../lib/metal-source.ts";
+import {
+  cargoConfig,
+  isToolchainFile,
+  metalVersion,
+  sourceDirectory,
+  tarballName,
+} from "../lib/metal-source.ts";
+
+test("the release version belongs to the Metal renderer", () => {
+  const manifest = { name: "@mirinjs/metal", version: "0.1.0-alpha.2" };
+  expect(metalVersion(manifest)).toBe(manifest.version);
+  for (const invalid of [
+    null,
+    {},
+    { ...manifest, name: "@mirinjs/metal-ui" },
+    { ...manifest, version: 1 },
+    { ...manifest, version: "1.0.0/.." },
+    { ...manifest, version: "1.0.0-alpha." },
+  ]) {
+    expect(() => metalVersion(invalid)).toThrow();
+  }
+});
 
 test("the tarball and its directory are named for the version", () => {
   expect(sourceDirectory("0.9.0")).toBe("mirin-metal-0.9.0");

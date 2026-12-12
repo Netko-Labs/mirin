@@ -18,23 +18,14 @@ import { createParts, definePrimitive } from "../kernel/index.ts";
 import {
   MENU_CONTENT_OPTIONS,
   MENU_ITEM_OPTIONS,
-  type MenuContentOptions,
-  type MenuItemOptions,
   menuApi,
   menuContent,
   menuItem,
   menuLabel,
   menuSeparator,
 } from "./lib/menu-parts.ts";
-import {
-  OPEN_OPTIONS,
-  type OpenOptions,
-  openState,
-  openSync,
-  pressTrigger,
-} from "./lib/openable.ts";
-
-export type { MenuContentOptions, MenuItemOptions };
+import { OPEN_OPTIONS, openState, openSync, pressTrigger } from "./lib/openable.ts";
+import type { MenuContentOptions, MenuItemOptions, OpenOptions } from "./popup-options.ts";
 
 export const menuPrimitive = definePrimitive({
   name: "menu",

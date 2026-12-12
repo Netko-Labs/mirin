@@ -1,8 +1,5 @@
-# Alpha crate, intentionally excluded from the root workspace (see the root
-# Cargo.toml `exclude`): the engine's dependency tree is large and its platform
-# requirements (Vulkan on Linux, Metal on macOS, DirectX on Windows) differ from
-# the CEF core's. Build it standalone: `cargo build` from this directory. CI's
-# `metal` job (.github/workflows/ci.yml) checks it on its own.
+# Standalone host. Keep its own lockfile and target directory so the driver,
+# examples and offline source archive can all build from this manifest.
 [package]
 name = "mirin-metal"
 version = "0.1.0-alpha.1"
@@ -14,7 +11,8 @@ description = "mirin metal (alpha): GPU-rendered native UI for mirin apps, drawn
 [dependencies]
 # The engine: sumi (forks/sumi; from Zed's GPUI, docs/metal/engine.md).
 sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, features = ["wayland", "x11"] }
-sumi-platform = { path = "../../forks/sumi/crates/sumi-platform", default-features = false, features = ["wayland", "x11"] }
+# Without font-kit, sumi-macos measures text with a stub that draws no glyphs.
+sumi-platform = { path = "../../forks/sumi/crates/sumi-platform", default-features = false, features = ["font-kit", "wayland", "x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Async channel that wakes the window when the driver sends (already in sumi's tree).
@@ -105,6 +103,11 @@ name = "hello"
 
 [[example]]
 name = "counter"
+
+# The macOS platform must be constructed on the process main thread.
+[[test]]
+name = "macos_text"
+harness = false
 
 [[bin]]
 name = "mirin-metal-host"

@@ -1,11 +1,5 @@
 name: CI
 
-# GitHub-hosted runners only; Blacksmith bills and is reserved for release.yml's
-# tag builds.
-#
-# Building on macOS 15 is fine even though Liquid Glass needs macOS 26 at runtime:
-# NSGlassEffectView is resolved dynamically, not linked.
-
 on:
   push:
     branches: [main]
@@ -31,14 +25,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          components: rustfmt
 
       - name: Install deps
         run: bun install --frozen-lockfile
@@ -52,84 +44,10 @@ jobs:
       - name: Tests
         run: bun run test
 
-      - name: Rust format check
-        run: cargo fmt --all --check
-
       - name: Whitespace check
-        run: git diff --check
-
-  native:
-    name: Native checks (${{ matrix.name }})
-    if: github.event_name != 'schedule'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS arm64
-            os: macos-15
-            install-build-tools: brew install ninja
-          - name: Linux x64
-            os: ubuntu-24.04
-            install-build-tools: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
-          - name: Linux arm64
-            os: ubuntu-24.04-arm
-            install-build-tools: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
-          - name: Windows x64
-            os: windows-2025
-            install-build-tools: choco install ninja -y
-          - name: Windows arm64
-            os: windows-11-arm
-            install-build-tools: choco install ninja -y
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-          # On windows-11-arm the cached Bun restores ("Cache restored
-          # successfully") but bun.exe is then missing from ~/.bun/bin, and
-          # the step fails; download it there instead.
-          no-cache: ${{ matrix.os == 'windows-11-arm' }}
-
-      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          components: clippy, rustfmt
-
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          key: ${{ matrix.name }}
-
-      - name: Install build tools
-        run: ${{ matrix.install-build-tools }}
-
-      - name: Cache CEF
-        id: cef-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: vendor/cef
-          key: cef-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/mirin-core/Cargo.toml', 'crates/mirin-helper/Cargo.toml', 'scripts/fetch-cef.ts') }}
-
-      - name: Fetch CEF
-        if: steps.cef-cache.outputs.cache-hit != 'true'
-        run: bun scripts/fetch-cef.ts
-
-      - name: Install deps
-        run: bun install --frozen-lockfile
-
-      - name: Build native
-        run: cargo build --workspace
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Test native workspace
-        run: cargo test --workspace
         env:
-          # Warm rust-cache skips cef-dll-sys's build script, which is what copies
-          # libcef.so next to the test binaries — point the loader at the
-          # distribution instead. Inert on macOS and Windows.
-          LD_LIBRARY_PATH: ${{ github.workspace }}/vendor/cef
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: git diff --check "$BASE_SHA" HEAD
 
   metal:
     name: Metal (${{ matrix.name }})
@@ -143,18 +61,16 @@ jobs:
             os: ubuntu-24.04
             # sumi's Linux platform: fontconfig and FreeType for text, xcb and
             # xkbcommon for X11 and keyboards, Wayland's client library. Mesa's
-            # software Vulkan is the device sumi's atlas tests draw on.
+            # software Vulkan runs sumi's atlas tests. Its power profile test
+            # starts a private D-Bus daemon.
             install-build-tools: >-
               sudo apt-get update && sudo apt-get install -y
               libfontconfig-dev libfreetype-dev libwayland-dev libxcb1-dev
               libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev
-              mesa-vulkan-drivers
+              mesa-vulkan-drivers dbus-daemon
           - name: macOS arm64
             os: macos-15
             install-build-tools: "true"
-    # crates/mirin-metal is outside the Cargo workspace (its own lockfile); the
-    # TypeScript side (@mirinjs/metal, @mirinjs/metal-ui) is linted, typechecked
-    # and tested by the static job with the rest of the packages.
     defaults:
       run:
         working-directory: crates/mirin-metal
@@ -214,14 +130,13 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
 
       - name: Audit Bun dependencies
-        # GHSA-fc5q-39xc-vjpf (picomatch ReDoS, every version up to 4.0.7, no fix published yet)
-        # reaches only the docs site and the examples (vite, fumadocs), never a published package.
-        # Remove this ignore when picomatch publishes a fix.
-        run: bun audit --ignore=GHSA-fc5q-39xc-vjpf
+        run: bun audit
 
       - name: Audit Rust dependencies
         uses: EmbarkStudios/cargo-deny-action@bb137d7af7e4fb67e5f82a49c4fce4fad40782fe # v2
         with:
+          manifest-path: crates/mirin-metal/Cargo.toml
           arguments: --all-features
           command: check
-          command-arguments: advisories
+          # Show each maintenance exception and its reason in the job log.
+          command-arguments: --warn advisory-ignored advisories

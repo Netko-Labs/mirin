@@ -49,8 +49,8 @@ cargo build --locked --bin mirin-metal-host
 cd ../..
 ```
 
-The first build fetches Rust dependencies and compiles the renderer. The
-crate has its own lockfile; building the root Cargo workspace skips Metal.
+The first build fetches Rust dependencies and compiles the renderer. Cargo
+uses the lockfile in `crates/mirin-metal`.
 
 ## 4. Open the counter
 

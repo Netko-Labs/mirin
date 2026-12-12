@@ -93,6 +93,23 @@ export function translateFresh(
   return build(entry, entry.conditional ? targetsOf(entry, state) : null, theme, radiusBase);
 }
 
+/**
+ * Compatibility entry used by components that only need the three style
+ * buckets: `tw(theme, ...classes)` with the default (stateless) evaluation.
+ */
+export function tw(
+  theme: ThemeTokens,
+  ...classes: Array<string | false | null | undefined>
+): TwStyle {
+  const joined = classes.filter((entry): entry is string => typeof entry === "string").join(" ");
+  return translateFresh(joined, theme, 8, {
+    attrs: {},
+    groups: {},
+    dark: true,
+    viewportWidth: 1280,
+  });
+}
+
 /** What is kept for one class string under a theme: its style, or one per variant outcome. */
 interface Kept {
   plain?: TwStyle;

@@ -14,7 +14,7 @@ import {
 } from "fumadocs-ui/components/dialog/search";
 import { useI18n } from "fumadocs-ui/contexts/i18n";
 
-export default function DefaultSearchDialog(props: SharedProps) {
+export default function DefaultSearchDialog(props: SharedProps): React.JSX.Element {
   const { locale } = useI18n(); // (optional) for i18n
   const { search, setSearch, query } = useDocsSearch({
     client: staticClient({

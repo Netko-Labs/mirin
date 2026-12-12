@@ -1,22 +1,18 @@
 # Mirin Metal
 
-Metal is mirin without CEF. The developer writes normal React (JSX, hooks,
-state, flexbox styles) and it renders as GPU-drawn native UI through
-[GPUI](https://www.gpui.rs), the Rust UI framework behind Zed. No web engine,
-no Chromium subprocess fleet, no `app://` scheme.
+Mirin Metal renders React components as native GPU UI. Bun runs the app and
+React reconciler. The Rust host draws the result with sumi, Mirin's fork of
+Zed's GPUI. A driver and host exchange newline-delimited JSON over stdio.
 
-This document is the source of truth for Metal the way `docs/architecture.md`
-is for the CEF runtime. Public API changes still go through
-`docs/api-design.md` sign-off before leaving alpha.
+This document records the element tree, patch protocol, platform findings
+and benchmarks. See [Architecture](architecture.md) for the running system
+and [API design](api-design.md) for the public contracts. Public API changes
+require owner sign-off.
 
-Status: **alpha, standalone.** `crates/mirin-metal` is excluded from the Cargo
-workspace (its own lockfile; CI checks it in its own `metal` job) and
-`@mirinjs/metal` is not wired into `mirinjs`, the CLI, or release tooling.
-Linux (Wayland, X11 fallback) is the platform it is built and used on; macOS
-builds and passes its tests in CI but has not been verified with a real app;
-Windows has not been tried. Metal seeds from the earlier `mirin-native` spike (branch
-`claude/mirin-native-gpu-validation-vumae7`), imported and renamed on
-2026-10-29.
+**Alpha status.** The Rust crate builds standalone in `crates/mirin-metal`
+with its own manifest and lockfile. Linux (Wayland, X11 fallback) is the
+primary platform. CI also builds and tests on macOS. Windows is unverified.
+Metal grew from the `mirin-native` spike imported on 2026-10-29.
 
 **The engine (2026-11-15).** Metal draws with sumi (`forks/sumi`, with
 `forks/taffy-next`), its own engine: Zed's GPUI, forked at Zed `703b5ac3`,
@@ -31,34 +27,16 @@ what was carried over is in `forks/sumi/MIRIN.md` and
 `forks/taffy-next/MIRIN.md`
 ([`docs/metal/gpui-next.md`](metal/gpui-next.md) has the move).
 
-## 0. Relationship to mirin
+## 0. Building a Metal app
 
-Metal and mirin are **two different worlds that share a contract**. The owner's
-rule (2026-10-29): they share what they can and are almost interoperable, but
-Metal is **not free to make breaking changes against `mirinjs`**.
-
-What that means in practice:
-
-- **Shared surface, shared ownership.** `mirin.config.ts` (`defineConfig`),
-  `app` (lifecycle, windows, sidecars, resources, workers), `dialog`,
-  `clipboard`, `notification`, `shortcut`, `tray`, `menu`, the typed RPC
-  helpers, and the updater keep the shapes `docs/api-design.md` defines. Metal
-  implements them, it does not redefine them. A change to any of these goes
-  through `docs/api-design.md` sign-off with mirinjs in mind, never Metal-only.
-- **Metal-only surface lives in `@mirinjs/metal`.** `<View>`, `<Text>`,
-  `<TextInput>`, `<ScrollView>`, the element-tree protocol, and the renderer
-  options are Metal's own and may move fast while alpha. They never leak into
-  `mirinjs`.
-- **Same process model.** A Metal app is still Bun host + Worker + Rust core;
-  only the engine behind the window differs (GPUI instead of CEF). Apps keep the
-  same `mirin.config.ts`, the same `app.windows.open`, the same packaging story.
-- **Interoperable, not identical.** An app's main-process code should move
-  between the two flavors unchanged. The UI code is different by design: DOM/
-  React-DOM in mirin, Metal components in Metal.
-- **Breaking changes.** Metal may break *its own* surface during alpha. It may
-  not break, fork, or shadow a `mirinjs` export, event name, config key, or RPC
-  frame. When Metal needs something the shared surface lacks, propose it for
-  `mirinjs` first (feature-flagged or no-op on CEF if needed).
+- Use `@mirinjs/metal` for React primitives, rendering, the native host
+  transport and the `mirin-metal run` launcher. The public entry point is
+  `packages/mirin-metal/src/index.ts`.
+- Use `@mirinjs/metal-ui` for unstyled controls and behaviors. Its package
+  exports also include hooks, the primitive kernel, Tailwind and icons.
+- Start with the [setup guide](getting-started.md) or run the counter demo
+  in section 6. Section 3 distinguishes the current host from the proposed
+  in-process runtime.
 
 ## 0b. Direction: a desktop environment
 
@@ -76,7 +54,8 @@ that, not for a single demo app:
   exclusive-zone panels and overlays) for the shell. Layer surfaces exist in the
   GPUI fork and the alpha host (`MIRIN_METAL_SURFACE`, section 6), and so do
   session-lock surfaces (`{ role: "lock" }`, unlocked only by `unlock()`);
-  popups and per-output surfaces do not yet.
+  choose a named output with `output` and start one host per screen.
+  Native popup surfaces and automatic per-output creation remain proposals.
   A desktop surface is drawn at the rate it is patched whether or not it has
   the keyboard: the engine holds a window that is not the active one to 30
   frames a second (`WindowOptions::inactive_frame_interval`), and a layer
@@ -92,7 +71,7 @@ that, not for a single demo app:
 ## 1. Shape
 
 ```txt
-normal React ──react-reconciler──▶ element tree JSON ──▶ mirin-metal (GPUI) ──▶ GPU pixels
+normal React ──react-reconciler──▶ element tree JSON ──▶ mirin-metal (sumi) ──▶ GPU pixels
      ▲                                                          │
      └──────────────── interaction events (node id) ────────────┘
 ```
@@ -100,7 +79,7 @@ normal React ──react-reconciler──▶ element tree JSON ──▶ mirin-m
 | Piece | Lives in | Role |
 | --- | --- | --- |
 | `@mirinjs/metal` | `packages/mirin-metal` | Custom React renderer. Host components `<View>` and `<Text>`; the first commit sends the host tree as JSON over a transport, and each later one only what it changed (a patch, section "Patches") to a host that takes them; events come back keyed by node id and invoke the matching handler. |
-| `mirin-metal` crate | `crates/mirin-metal` | Parses trees and patches strictly (`tree.rs`, `patch/`; unknown fields, ops and ids rejected), keeps the tree and patches it in place (`patch::Document`), maps it to GPUI elements (`render.rs`), owns the window and GPUI's event loop (`window.rs`), and reports interactions (`events.rs`). |
+| `mirin-metal` crate | `crates/mirin-metal` | Parses trees and patches strictly (`tree.rs`, `patch/`; unknown fields, ops and ids rejected), keeps the tree and patches it in place (`patch::Document`), maps it to sumi elements (`render.rs`), owns the window and event loop (`window.rs`, `drive.rs`), and reports interactions (`events.rs`). |
 | `mirin-metal-host` | `crates/mirin-metal/src/bin/host.rs` | Alpha transport: a subprocess speaking newline-delimited JSON. Trees and patches in on stdin, events out on stdout. |
 
 The model deliberately mirrors React Native: the driver (React in Bun) owns
@@ -1184,7 +1163,7 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   gives those keys to the field while one types (Dashi's menus channel).
   A host older than the event never sends it; no marker, no prop.
   `@mirinjs/metal`'s `NativeEvent` gains `{ type: "typing"; nodeId: "root";
-  typing: boolean }` (`host.ts` parses it; `render.ts` passes it to
+  typing: boolean }` (`lib/native-events.ts` parses it and `render.ts` passes it to
   `transport.onEvent` listeners only).
 - Accessibility: a focusable view is a node (a button when pressable, else
   a group) with the Focus action, and it is the tree's focus while it has
@@ -1213,8 +1192,8 @@ spaces; in a proportional one a `0` is about twice a space, so four are wide
 enough to line words up (four spaces there are about one em, which lines
 nothing up). A tab always moves on: one that sits on a stop goes to the next.
 
-The stops are set in GPUI's line layout (`apply_tab_stops`,
-`forks/gpui/src/text_system/line_layout.rs`), after the platform shaped the
+The stops are set in sumi's line layout (`apply_tab_stops`,
+`forks/sumi/crates/sumi/src/text_system/line_layout.rs`), after the platform shaped the
 line, so every platform has the same ones and everything that reads a glyph's
 place follows: the caret, the selection's wash (a selected tab is as wide as
 it is drawn), a click, ↑ and ↓, the text's measured width and where it wraps.
@@ -1229,7 +1208,7 @@ measured for its cut with a tab as wide as one character.
 
 A window learns when no one can see it. On Wayland the compositor says so
 with xdg_toplevel's `suspended` state (xdg-shell 6; mirin's GPUI fork binds
-`xdg_wm_base` up to 6 and reads it, `forks/gpui/MIRIN.md`): minimized, on
+`xdg_wm_base` up to 6 and reads it, `forks/sumi/MIRIN.md`): minimized, on
 a desktop that isn't shown, fully covered where the compositor tracks that.
 The host sends `{"type":"visibility","nodeId":"root","visible":false}` when
 it is suspended and `true` when it is seen again; only changes are sent and
@@ -1246,8 +1225,8 @@ keys, layers, placement, selection, forms and accessibility, as unstyled
 parts on UI SDK's model (vercel-labs/ui: a primitive is options, state, an
 api and named parts). It takes UI SDK's design and none of its code, which
 needs a DOM (its core reads `activeElement`, `MutationObserver`,
-`getComputedStyle`). Public API: `docs/api-design.md` §1b. An agent's guide:
-`packages/create-mirin/skill/reference/metal-ui.md`.
+`getComputedStyle`). Public contracts are in [API design](api-design.md). See
+[Building UI with @mirinjs/metal-ui](metal/metal-ui.md) for practical examples.
 
 It replaced a 1:1 port of shadcn/ui (removed 2026-12, never published, no
 copy kept). The port's example browser was the corpus of the engine's gates
@@ -1317,46 +1296,23 @@ Not yet in the engine: `TextInput` has no `editable` (E7 of the plan), so a
 read-only field refuses an edit by writing its value back (`valueRevision`)
 rather than never taking it.
 
-## 3. Process model (decision pending)
+## 3. Process model
 
-The full runtime design (process and thread model, `libmirin_metal` ABI, UI
-protocol v2, RPC, config, shell surfaces, tooling, budgets, milestones R1–R7,
-and the decisions awaiting owner sign-off) is specified in
-[`docs/metal/spec.html`](metal/spec.html). The desktop shell plan built on it
-(compositor strategy, shell processes, capabilities, services, roadmap S0–S5)
-is [`docs/metal/shell.html`](metal/shell.html). The summary below predates both.
+The app runs in Bun. It calls `spawnNativeHost(binary, options)` to start
+`mirin-metal-host`, then passes the transport to `render`. Each host has
+one window or shell surface at a time. A deferred host can hide and reopen
+its window while keeping the latest tree and GPU context (section 6).
 
-GPUI, like CEF, wants the process main thread. The two cannot share it, so
-Metal is a **separate app flavor**, never a mode of a CEF window. The proposed
-model keeps mirin's host/Worker split and swaps the engine:
+The host reads commands from stdin off the UI thread. The Rust driver
+queues them for sumi's main-thread event loop. It applies trees and patches,
+presents frames and sends input, lifecycle and protocol events back through
+stdout. See [Architecture](architecture.md) and section 2 for the wire format.
 
-```txt
-host (bun --compile)             Bun Worker                 libmirin_metal (Rust)
-  dlopen libmirin_metal  ─────▶  React + @mirinjs/metal  ──▶  mirin_metal_run() owns main thread
-  spawn Worker                   RPC/app APIs reused          GPUI window + event loop
-```
-
-- Commands (tree updates) cross the flat C ABI as JSON, like `mirin_window_*`.
-- Events (press, window lifecycle) come back through a polled queue, matching
-  `engine::events` in the CEF core.
-- The stdio host is the alpha stand-in for that FFI transport and stays useful
-  for out-of-process debugging.
-
-Decisions, following §0:
-
-1. **Packaging.** `mirinjs` stays the one app API. Metal is consumed as
-   `@mirinjs/metal` (components + renderer) on top of it, not as a separate
-   runtime entry that re-exports `app`/`dialog`/… Apps import `app` from
-   `mirinjs` and `<View>` from `@mirinjs/metal`.
-2. **Native library.** A second cdylib, `libmirin_metal`, so the CEF core stays
-   free of GPUI's dependency tree and Metal apps ship without a CEF download.
-   It exposes the same command/event envelope (`{"v":1,"kind":...}`) and the
-   same feature modules (`engine/dialog`, `clipboard`, `notification`, …) so
-   the Worker-side `mirinjs` code is shared verbatim; only window creation and
-   the element-tree commands differ.
-3. **Diffing.** Landed 2026-11-10 as a Metal-only change, without touching
-   `mirinjs`: after the first whole tree a patching host gets `insert` /
-   `move` / `remove` / `set` ops (section 2, "Patches").
+The [runtime proposal](metal/spec.html) explores an in-process library,
+Workers and multiple windows. The [desktop shell plan](metal/shell.html)
+describes how a compositor, shell clients and services could use that model.
+Both documents retain design decisions and proposed milestones. Use this
+document for the host and protocol implemented today.
 
 ## 4. Platform notes
 
@@ -1377,7 +1333,7 @@ Radeon 890M with Mesa RADV:
   every frame callback, drawn or not, so an unchanged window commits at the
   display's rate and an on-demand compositor never goes idle. The fork asks
   for a frame callback only when a frame draws and wakes idle windows when
-  they become dirty (`forks/gpui/MIRIN.md`). Measured in dashi-comp: an
+  they become dirty (`forks/sumi/MIRIN.md`). Measured in dashi-comp: an
   idle desktop draws nothing.
 
 ### Text on Linux
@@ -1538,7 +1494,7 @@ places them (below).
   `unified`; anything else makes the host exit with status 2. In the host it
   becomes `TitlebarOptions::appears_transparent`, and the Wayland client binds
   the manager when it is advertised and sets the style before the window's
-  first commit (`forks/gpui/MIRIN.md`). Windows still ask for server-side
+  first commit (`forks/sumi/MIRIN.md`). Windows still ask for server-side
   decorations, which Dashi needs to honor the style.
 - **What the compositor does.** No title bar and no title text; the surface
   starts at the top of the frame. Dashi still draws the rounded corners, the
@@ -2178,20 +2134,31 @@ drawing when it sends a frame. The texture's first use transitions it from
 alpha is ignored, which is right for opaque pages. An embed inside a
 retained subtree may not repaint on a new frame.
 
-**The Dashi VM can't show it.** Under Venus, gbm allocates through virgl,
+**DMA-BUF imports in the Dashi VM.** Under Venus, gbm allocates through virgl,
 and Venus can't import those buffers. With tight rows `vkCreateImage`
 refuses the layout; with padded rows Venus aborts the process inside
 `vkGetMemoryFdPropertiesKHR` (`vn_relax`), where no caller can catch it.
-Check embeds on real hardware.
+Check DMA-BUF imports on real hardware. Software producers can send the
+`SHM1` frames described above.
 
 ### macOS
 
-Renders through Metal (the Apple API) with no extra system deps. Not yet
-re-verified on this branch.
+sumi renders through Apple’s Metal API. The host enables
+`sumi-platform/font-kit` for Core Text. Without it the fallback text system
+measures labels but draws no glyphs. The macOS arm64 CI run includes
+[a headless test](../crates/mirin-metal/tests/macos_text.rs) that rasterizes
+a system font glyph and checks for visible pixels.
+
+On Apple Silicon, the Rust examples, React counter, Inks demo and light
+and dark component galleries ran with Rust 1.99 and
+`--features sumi-platform/runtime_shaders`. The Metal UI interaction check
+(`packages/mirin-metal-ui/bench/parts-check.tsx`) exercises menu, dialog,
+select, slider and popover interactions through the simulation channel.
+See [Getting started](getting-started.md) for the Xcode prerequisites.
 
 ### Windows
 
-Renders through DirectX. Not yet verified.
+The Windows backend targets DirectX. Metal has yet to be verified there.
 
 ## 5. Milestones
 
@@ -2206,17 +2173,20 @@ Renders through DirectX. Not yet verified.
   with the keyboard (Tab, typing, Ctrl+Enter). Text input (`<TextInput>`, renderer-owned buffer,
   caret, focus, paste, change/submit events), scroll views, hover, borders,
   alignment, truncation, and monospace text landed 2026-10-29 and were driven
-  with synthetic keyboard input on Fedora/KDE. Still open: press verified only
-  through the fake transport, image nodes. (Text selection landed
-  2026-11-06: caret placement, drag and Shift selection, Cut and Copy, a
-  controlled `selection`. The tree patch protocol landed 2026-11-10.)
-- **M2 — in-process transport.** `libmirin_metal` C ABI + polled event queue
-  replacing the stdio host; host/Worker boot shared with the CEF runtime;
-  `docs/architecture.md` gains the Metal arm.
-- **M3 — CLI.** `mirin dev` / `build` / `release` for Metal apps on Linux
-  (flat dir, AppImage / rpm / deb), then macOS and Windows.
-- **M4 — app shell parity.** Menus, tray, dialogs, clipboard, shortcuts,
-  notifications through the same `engine/` feature modules.
+  with synthetic keyboard input on Fedora/KDE. Text selection landed
+  2026-11-06 and tree patches landed 2026-11-10. See section 2 for today's
+  elements and interaction support.
+
+The remaining milestones describe proposed work in the
+[runtime design](metal/spec.html).
+
+- **M2 — in-process transport.** Measure `libmirin_metal` and a Worker event
+  channel against the stdio host.
+- **M3 — packaging.** Build distributable Linux apps. Today the
+  `mirin-metal run` command launches an app and the release workflow packages
+  the host's source.
+- **M4 — desktop services.** Extend the app surface with system menus, tray,
+  dialogs, clipboard, shortcuts and notifications.
 
 ## 5b. Performance
 
@@ -3753,9 +3723,10 @@ The engine and the forks live at the repository root (`forks/sumi`, `forks/taffy
 `forks/wgpu`, `forks/gpu-allocator`, `forks/accesskit_unix`,
 `forks/accesskit_atspi_common`, `forks/accesskit_consumer`;
 `forks/README.md` explains the upstream branches and `forks/sumi/README.md`
-the engine). The unit tests inside sumi's crates run from its own
+the engine). The engine tests need `dbus-daemon` for a private test bus
+and a Vulkan driver for the atlas tests. Run them on Linux from its own
 workspace (`cd forks/sumi && cargo test --locked --workspace --lib
---tests`, 620 of them; `forks/sumi/README.md`), and CI's `metal` job runs
+--tests`, see `forks/sumi/README.md`), and CI's `metal` job runs
 them; most of what mirin changed in the engine is tested through this
 crate (`src/retain/gpui_tests.rs` and the render tests). The AccessKit adapter fork's tests build it alone with this crate's
 lockfile (`cd ../../forks/accesskit_unix`, `cp
@@ -3768,8 +3739,7 @@ same way (`atspi-alone`, `consumer-alone`; each fork's `MIRIN.md`).
 six others) beside crates.io's, so a plain build fetches. Every release
 carries `mirin-metal-<version>-source.tar.xz` (and its `.sha256`): this
 crate, `forks/` and the license as the tag has them, every other
-dependency in `crates/mirin-metal/vendor/` (`cargo vendor --locked`, 532
-crates, most of the 56 MB) and a `crates/mirin-metal/.cargo/config.toml`
+dependency in `crates/mirin-metal/vendor/` (`cargo vendor --locked`) and a `crates/mirin-metal/.cargo/config.toml`
 that points cargo at them and sets `net.offline`. In it,
 
 ```sh
@@ -3854,14 +3824,16 @@ sources. What it buys is in
 section 5b. An app that ships can bundle the same way at build time.
 
 The host reads `MIRIN_METAL_TITLE` and `MIRIN_METAL_SIZE=1280x820`.
-`MIRIN_METAL_SURFACE=<json>` opens a Wayland layer-shell surface (a panel, a
-dock) instead of a window; the JSON is the `windows.*.surface` shape from
-`docs/api-design.md` §1a (`layer`, `anchor`, `exclusiveZone`, `keyboard`,
-`margin`, `namespace`, `opaque`; only the `layer` role so far), the surface is transparent
-where the tree is (opaque, black where the tree paints nothing, with
-`"opaque": true`: section 4, "A layer surface draws grays unless it says it
-is opaque"), and opening fails on compositors without wlr-layer-shell.
-`spawnNativeHost(binary, { surface })` sets it. `MIRIN_METAL_TITLEBAR=unified`
+`MIRIN_METAL_SURFACE=<json>` takes the same `SurfaceOptions` as
+`spawnNativeHost(binary, { surface })`. On Wayland the default role,
+`layer`, creates a panel or dock. Its options include `layer`, `anchor`,
+`exclusiveZone`, `keyboard`, `margin` and `namespace`. The compositor must
+support wlr-layer-shell. Use `{ role: "lock" }` for a session-lock surface.
+Both roles accept an output name in `output` and an `opaque` flag. With
+`opaque: true` unpainted areas are black. Otherwise they are transparent
+(see "Text on Linux" in section 4).
+
+`MIRIN_METAL_TITLEBAR=unified`
 (`titleBar`) puts the app's toolbar in the title bar on Dashi (section 4,
 "Unified title bar"). `MIRIN_METAL_APP_ID` (`appId`)
 names the app to the compositor, which docks and taskbars group windows by;
@@ -3882,12 +3854,12 @@ last word (a zoomed, tiled, or full-screen window keeps its size, and a later
 configure may restore the size it chose). A maximized or full-screen window
 is not resized at all: the size it goes back to moves by as much as the
 request differs from its size now, so a sidebar shown while zoomed still has
-its room once the window is restored (`forks/gpui/MIRIN.md`); the app learns the size it got from
+its room once the window is restored (`forks/sumi/MIRIN.md`); the app learns the size it got from
 the root's layout, as ever (the root fills the window, so its `onLayout`
 reports the window's size on every change: a tile, an edge dragged, a zoom).
 A `{"minSize":{"width":W,"height":H}}` line changes the least size afterwards
 (`setMinSize()` on the transport; GPUI's `Window::set_window_min_size`,
-`forks/gpui/MIRIN.md`): an app that needs more room while it shows more
+`forks/sumi/MIRIN.md`): an app that needs more room while it shows more
 (Calculator's tape beside its keypad). It doesn't resize the window; send a
 size too (the host applies the least size first). A host from before either
 refuses the line on stderr and ignores the variable.
@@ -3949,10 +3921,9 @@ no open refused and no GPU error, and it is one of the gates.) A hide is
 not a close: the host doesn't exit and `onClose` doesn't fire; closing the
 window any other way (the person, the compositor) still ends the host. An
 `open` while the window is shown, and a `hide` while it is hidden or on a host
-that isn't deferred, are refused with a log line. GPUI's Linux clients stop
-their event loop with the last window, so mirin's fork turns that off for a
-deferred host (`gpui::set_quit_when_last_window_closes`, forks/gpui/MIRIN.md)
-and the host quits itself on a real close. A host binary that does all this
+that isn't deferred, are refused with a log line. A deferred host selects
+`sumi::QuitMode::Explicit` in `drive.rs` to keep the event loop running
+when the last window hides. The host exits on a real close. A host binary that does all this
 names `MIRIN_METAL_RESIDENT` (the `RESIDENT_MARKER` const), as one that knows
 deferred hosts names `MIRIN_METAL_DEFERRED`; a driver checks for it before it
 hides, opens again, waits for `frame`, or sends `heightTransitionMs`

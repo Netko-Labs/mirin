@@ -2,7 +2,7 @@
  * The gallery: every metal-ui part, styled both ways side by side (style
  * objects on the left, Tailwind on the right), with toasts.
  *
- *   cd crates/mirin-metal && cargo build --release --bin mirin-metal-host
+ *   cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --release --bin mirin-metal-host
  *   cd packages/mirin-metal-ui && bun gallery/main.tsx [host] [--dark]
  */
 
