@@ -2036,7 +2036,11 @@ imports each buffer once through wgpu-hal's Vulkan
 `texture_from_dmabuf_fd` and draws it as a polychrome sprite
 (`sumi-wgpu/src/wgpu_atlas/dmabuf.rs`). The device needs
 `VULKAN_EXTERNAL_MEMORY_DMA_BUF`, which the renderer requests when the
-adapter has it.
+adapter has it. A frame is never stretched: one made for the box's size (to
+a device pixel) fills the box, and one made for another size (the frames
+sent before the producer has heard of a resize or a slide) is drawn at its
+own size from the box's top left, clipped to the box
+(`embed::linux::frame_bounds`).
 
 **Protocol, version 1.** The producer listens on a `SOCK_SEQPACKET` Unix
 socket. One message per packet, little-endian, a `u32` kind first and the
