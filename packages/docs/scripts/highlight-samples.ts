@@ -30,7 +30,7 @@ function Counter() {
 const host = "../../crates/mirin-metal/target/debug/mirin-metal-host";
 render(<Counter />, spawnNativeHost(host, { title: "Counter" }));`;
 
-const html = await codeToHtml(counter, { lang: "tsx", theme: "github-dark" });
+const html = await codeToHtml(counter, { lang: "tsx", theme: "github-dark", rootStyle: false });
 await Bun.write(
   "src/generated/samples.ts",
   `export const counter = ${JSON.stringify(counter)};\nexport const counterHtml = ${JSON.stringify(html)};\n`,

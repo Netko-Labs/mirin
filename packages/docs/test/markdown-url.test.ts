@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { decodeMarkdownUrl, encodeMarkdownUrl } from "../src/lib/shared";
+import { decodeMarkdownUrl, encodeMarkdownUrl } from "../src/shared/markdown-url";
 
 test("the docs index has a Markdown file and no page slug", () => {
   expect(encodeMarkdownUrl([])).toBe("/docs/index.md");

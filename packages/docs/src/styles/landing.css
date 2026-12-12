@@ -317,7 +317,8 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: transparent !important;
+  background: transparent;
+  color: #e1e4e8;
   font: 13px / 1.75 var(--font-mono);
 }
 

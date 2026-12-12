@@ -13,9 +13,10 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import { Suspense, use } from "react";
 import { useMDXComponents } from "@/components/mdx";
-import { baseOptions } from "@/lib/layout.shared";
-import { appName, encodeMarkdownUrl, gitConfig, repository } from "@/lib/shared";
-import { docs, source } from "@/lib/source";
+import { baseOptions } from "@/shared/layout";
+import { encodeMarkdownUrl } from "@/shared/markdown-url";
+import { appName, gitConfig, repository } from "@/shared/site";
+import { docs, source } from "@/shared/source";
 
 export const Route = createFileRoute("/docs/$")({
   component: Page,

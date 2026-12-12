@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { decodeMarkdownUrl } from "@/lib/shared";
-import { getLLMText, source } from "@/lib/source";
+import { decodeMarkdownUrl } from "@/shared/markdown-url";
+import { getLLMText, source } from "@/shared/source";
 
 export const Route = createFileRoute("/docs/{$}.md")({
   server: {

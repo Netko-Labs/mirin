@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { appName } from "@/lib/shared";
+import { appName } from "@/shared/site";
 
 /**
  * Kome — a bowl of rice with a face, the logo and the mascot. This is the

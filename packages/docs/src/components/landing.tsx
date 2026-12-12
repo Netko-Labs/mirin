@@ -15,7 +15,7 @@ import { useState } from "react";
 import { Code } from "@/components/code";
 import { KomeWordmark } from "@/components/kome";
 import { counter } from "@/generated/samples";
-import { repository } from "@/lib/shared";
+import { repository } from "@/shared/site";
 
 const features = [
   {

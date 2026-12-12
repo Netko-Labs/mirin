@@ -1,6 +1,6 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 import { KomeWordmark } from "@/components/kome";
-import { repository } from "./shared";
+import { repository } from "./site";
 
 export function baseOptions(): BaseLayoutProps {
   return {
