@@ -5807,7 +5807,12 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let opacity = self.element_opacity();
-        let snapped_bounds = self.snap_bounds(quad.bounds);
+        let snapped_bounds = crate::util::snap_round_square(
+            quad.bounds,
+            &quad.corner_radii,
+            self.snap_bounds(quad.bounds),
+            self.scale_factor(),
+        );
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
             order: 0,

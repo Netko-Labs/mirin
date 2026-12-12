@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use sumi::{
-    canvas, point, prelude::*, px, size, AnyElement, App, Bounds, Context, Corners, CursorStyle,
-    Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
+    canvas, point, prelude::*, px, size, AnyElement, App, Bounds, ContentMask, Context, Corners,
+    CursorStyle, Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
 use super::compose::Composition;
@@ -302,7 +302,19 @@ impl Embed {
         let Some(frame) = frame else {
             return;
         };
-        match window.paint_dmabuf(bounds, Corners::all(px(radius)), &frame.image) {
+        // A frame drawn at another size than it was made for stretches the
+        // page (round avatars turn into ovals): one made for the size before
+        // a resize, or a slide, is drawn at its own size from the top left,
+        // clipped to the box, until the producer's frame for this size comes.
+        let draw = frame_bounds(bounds, scale, frame.info.width, frame.info.height);
+        let painted = if draw == bounds {
+            window.paint_dmabuf(bounds, Corners::all(px(radius)), &frame.image)
+        } else {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                window.paint_dmabuf(draw, Corners::all(px(radius)), &frame.image)
+            })
+        };
+        match painted {
             Ok(true) => {}
             Ok(false) => {
                 if !self.refused.replace(true) {
@@ -343,6 +355,22 @@ impl Embed {
             _ => {}
         }
     }
+}
+
+/// Where a frame `width` × `height` device pixels is drawn in an embed shown
+/// in `bounds` at `scale`: the whole box when it was made for the box's size
+/// (to a device pixel, as `Embed::paint` tells the producer), otherwise at
+/// its own size from the box's top left, so it is never stretched.
+fn frame_bounds(bounds: Bounds<Pixels>, scale: f32, width: u32, height: u32) -> Bounds<Pixels> {
+    let wanted = |logical: Pixels| (f32::from(logical) * scale).round();
+    let fits = |wanted: f32, got: u32| (wanted - got as f32).abs() <= 1.0;
+    if fits(wanted(bounds.size.width), width) && fits(wanted(bounds.size.height), height) {
+        return bounds;
+    }
+    Bounds::new(
+        bounds.origin,
+        size(px(width as f32 / scale), px(height as f32 / scale)),
+    )
 }
 
 pub(super) fn render(
@@ -624,4 +652,38 @@ fn cursor_style(cursor: u32) -> CursorStyle {
 fn monotonic_ns() -> u64 {
     let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::frame_bounds;
+    use sumi::{point, px, size, Bounds};
+
+    #[test]
+    fn a_frame_is_never_stretched() {
+        for scale in [1.0_f32, 1.75, 2.0] {
+            let bounds = Bounds::new(point(px(250.0), px(8.0)), size(px(1388.0), px(937.0)));
+            let (w, h) = (
+                (1388.0 * scale).round() as u32,
+                (937.0 * scale).round() as u32,
+            );
+            // Made for the box (or a device pixel off): the whole box.
+            assert_eq!(frame_bounds(bounds, scale, w, h), bounds);
+            assert_eq!(frame_bounds(bounds, scale, w + 1, h - 1), bounds);
+            // Made for the size before a resize: its own size, from the top left, so a
+            // round avatar stays round (width and height scale the same).
+            for (fw, fh) in [(w - 300, h), (w + 200, h - 100), (w, h + 40)] {
+                let drawn = frame_bounds(bounds, scale, fw, fh);
+                assert_eq!(drawn.origin, bounds.origin);
+                let (sx, sy) = (
+                    f32::from(drawn.size.width) * scale / fw as f32,
+                    f32::from(drawn.size.height) * scale / fh as f32,
+                );
+                assert!(
+                    (sx - 1.0).abs() < 1e-4 && (sy - 1.0).abs() < 1e-4,
+                    "{scale}x {fw}x{fh}"
+                );
+            }
+        }
+    }
 }
