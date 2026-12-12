@@ -1,117 +1,62 @@
-# Getting started
+# Getting started with Mirin Metal
 
-> **Alpha.** macOS arm64, Windows x64/arm64, and Linux x64/arm64 are supported.
-> macOS is the most exercised path; expect rough edges and breaking changes.
+Use the Bun packages and Rust host from the same checkout. The alpha runs
+on a Linux desktop with Wayland or X11 and a working Vulkan driver. CI also
+builds and tests on Apple Silicon. Windows remains unverified.
 
-## Requirements
+## Prerequisites
 
-- **Bun** ≥ 1.2 ([install](https://bun.sh))
-- **macOS** on Apple Silicon (arm64) with Xcode command-line tools
-  (`xcode-select --install`) for code signing, **Windows 10/11 x64 or arm64**,
-  or a supported **Linux x64 or arm64** desktop with the CEF/GTK runtime
+Install Git, Bun, a recent stable Rust toolchain and a C/C++ compiler.
+On Linux, install the development libraries for fonts, windowing and Vulkan.
+The [quickstart](../packages/docs/content/docs/quickstart.mdx) includes
+Ubuntu and Fedora package lists.
+
+On macOS, use Xcode with the Metal Toolchain and a recent Rust toolchain.
+The macOS engine uses APIs unavailable in Rust 1.96. If Xcode lacks its
+offline shader compiler, add `--features sumi-platform/runtime_shaders` to
+the host's Cargo build, check, Clippy and test commands.
+
+## Build and run
+
+From the repository root run
+
+```sh
+bun install --frozen-lockfile
+cargo build --locked --manifest-path crates/mirin-metal/Cargo.toml --bin mirin-metal-host
+cd packages/mirin-metal
+bun demo/counter.tsx
+```
+
+Press **tap me** and check that the number increases. Close the window to
+end the demo. The driver looks for the host under
+`crates/mirin-metal/target/debug`. Pass an alternate binary as the first
+argument to the counter if you use a different target directory or profile.
+
+The demo runs directly from TypeScript. For the production React launcher,
+run `bun src/cli.ts run demo/counter.tsx` from `packages/mirin-metal`.
+The launcher can cache a bundle. Pass `--dev` before the entry path to
+use development React.
+
+## Explore the components
+
+From the repository root run
+
+```sh
+cd packages/mirin-metal-ui
+bun gallery/main.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host
+```
+
+Compare the same controls styled with objects and classes. Append `--dark`
+for dark mode. For a new app, start with the [first window guide](../packages/docs/content/docs/first-window.mdx)
+and [Metal UI reference](metal/metal-ui.md).
+
+## Troubleshooting
+
+- If the demo cannot locate its host, check the binary path and Cargo
+  target directory. A fresh Bun installation only installs JavaScript
   dependencies.
-
-No Rust toolchain is needed to *use* mirin; the native core ships prebuilt.
-
-## Create an app
-
-```bash
-bun create mirinjs my-app
-cd my-app
-bun install
-bun run dev
-```
-
-The first `dev`/`build` downloads the Chromium Embedded Framework once
-(~hundreds of MB) into `~/.mirinjs/cef/<version-platform>/`.
-
-You get a native window rendering React with Vite HMR and typed RPC between the
-Bun main process and the webview.
-
-## Project layout
-
-```
-my-app/
-├─ mirin.config.ts   # manifest: app id, windows (pure data)
-├─ main/             # Bun main process
-│  ├─ main.ts        #   app lifecycle, app.serve(router)
-│  └─ rpc.ts         #   typed RPC router (query / mutation / event)
-└─ ui/               # the webview (React); served via app:// in builds
-   ├─ api.ts         #   client<Router>() — full type inference, no codegen
-   └─ App.tsx
-```
-
-## The commands
-
-| Command | What it does |
-|---|---|
-| `bun run dev` (`mirin dev`) | Builds the dev bundle, starts Vite, opens the window at the dev server (HMR). |
-| `bun run check` (`mirin check`) | Boots the app once, waits for a window, captures a screenshot + a UI snapshot, prints the errors, exits non-zero if anything went wrong. Non-interactive — use it in scripts, CI, or from an AI coding tool. |
-| `bun run doctor` (`mirin doctor`) | Checks the project and environment without building: config validity, entry files, CEF availability, port contention, and how the last run ended. |
-| `bun run build` (`mirin build`) | `vite build` → standalone app in `./build` (`.app` on macOS, flat app folder on Windows/Linux), serving the UI from `app://`. |
-
-Set `MIRIN_SIGN_IDENTITY="Developer ID Application: …"` before `build` to
-produce a distributable, notarizable app.
-
-`dev`, `check`, `doctor`, and `build` all accept `--json` for machine-readable
-output.
-
-## Seeing what a running app is doing
-
-Every `mirin dev` run writes a structured event stream — main-process logs, renderer
-console output, exceptions with stack traces, failed requests, every RPC call, native
-window events — to `.mirin/dev/<session>/events.jsonl`, and exposes the same stream
-(plus screenshots, an accessibility snapshot of the UI, and synthetic input) over a
-token-authenticated loopback inspector. `docs/agent-devtools.md` documents the whole
-surface. It is a development surface: disabled in packaged builds.
-
-## Release and updates
-
-`mirin release` builds the app and emits installer + updater artifacts under
-`build/release/`:
-
-- macOS: a DMG plus `{channel}-darwin-{arch}-update.json`, full `.tar.zst`, and
-  optional delta patch.
-- Windows: an Inno Setup installer when `iscc` is available, else NSIS when
-  `makensis` is available, else a portable `.zip`, plus the updater artifacts.
-- Linux: AppImage, deb, and rpm packages plus the updater artifacts.
-
-Release compression uses multiple CPU cores, and Linux package formats build in
-parallel with installer creation overlapping updater generation. Apps that ship
-one language can set `cef: { locales: ["en-US"] }`; omit it to retain every CEF
-locale. In ephemeral CI, cache `~/.mirinjs/cef` by Mirin version and runner
-platform so each target does not download and unpack the same runtime again.
-
-Set `release.baseUrl` in `mirin.config.ts` to a flat HTTPS directory that hosts
-those files, such as GitHub Releases' `.../releases/latest/download`. Runtime
-updates reject non-HTTPS URLs except `http://localhost` / loopback for local
-testing, validate the manifest target, verify SHA-256 hashes, and check the
-archive layout before extraction. Artifact names, versions, and sizes are
-bounded before they become filesystem paths or downloads. Set `release.notes`
-to embed markdown release notes in the update manifest for app update UIs.
-
-## Native features
-
-Native capabilities run in the **main process** and are invoked from the UI via
-RPC. Available from `mirinjs`:
-
-The complete list below is implemented on macOS and Windows. Linux currently
-supports the core window/build/release loop and window controls; menus, tray,
-dialogs, clipboard, shortcuts, and deep links remain tracked in
-[`docs/linux-port.md`](linux-port.md).
-
-```ts
-import { app, menu, Tray, dialog, clipboard, globalShortcut } from "mirinjs";
-```
-
-- `menu.setApplicationMenu(template)` / `menu.popup(template)` — roles + typed click handlers
-- `new Tray({ title, tooltip, menu, onClick })`
-- `dialog.openFile() / saveFile() / message()` — async, typed
-- `clipboard.readText() / writeText(text)`
-- `globalShortcut.register("Cmd+Shift+K", fn)` — system-wide
-- window controls on a `WindowHandle`: `minimize / toggleFullscreen / setAlwaysOnTop / center / show / hide …`
-- window options: `titleBarStyle: "hidden" | "hiddenInset"`, `transparent`, `alwaysOnTop`, `movableByBackground`, `visible`
-
-See the [`kitchen-sink`](https://github.com/Netko-Labs/mirin/tree/main/examples/kitchen-sink)
-and [`spotlight`](https://github.com/Netko-Labs/mirin/tree/main/examples/spotlight)
-examples for everything wired together.
+- If a Linux window cannot open, check the graphical session and Vulkan
+  device. Development headers alone do not provide a GPU driver.
+- If the driver and host disagree about a feature, rebuild the host from
+  the same revision and check host stderr. See the
+  [protocol and platform notes](metal.md).

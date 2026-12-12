@@ -1,8 +1,8 @@
 /**
  * End-to-end demo: normal React (hooks, state, flexbox styles) rendered as a
- * native GPU window via GPUI — no webview.
+ * native GPU window drawn by sumi.
  *
- * 1. cd crates/mirin-metal && cargo build --bin mirin-metal-host
+ * 1. cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --bin mirin-metal-host
  * 2. cd packages/mirin-metal && bun demo/counter.tsx
  */
 

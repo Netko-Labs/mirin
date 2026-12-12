@@ -10,13 +10,12 @@ Apple-only graphics requirement. The primary target today is Linux.
 | Platform | Status |
 | --- | --- |
 | Linux | Used with native apps. Wayland first, X11 fallback. Requires a Vulkan driver. |
-| macOS | The native crate builds and passes tests on Apple Silicon in CI. Real app behavior has not been verified. |
+| macOS | CI builds and tests on Apple Silicon. The Metal UI interaction check also passes locally with runtime shader compilation. |
 | Windows | Native Metal apps have not been verified. |
 
 ## If the window does not open on Linux
 
-- **Missing host:** build `mirin-metal-host` from `crates/mirin-metal`, not the
-  workspace root. The examples default to the `target/debug` binary unless you
+- **Missing host:** build `mirin-metal-host` from `crates/mirin-metal`. The examples default to the `target/debug` binary unless you
   pass another path.
 - **Display unavailable:** run from a graphical desktop session. Metal uses
   `WAYLAND_DISPLAY` when set, otherwise it tries X11 via `DISPLAY`.

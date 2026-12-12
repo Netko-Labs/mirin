@@ -1,28 +1,20 @@
-# reference clone, not part of mirin
-electrobun-reference/
+# Local reference checkouts are independent repositories.
+*-reference/
 
-# deps & build output
+# Dependencies and build output
 node_modules/
 target/
 dist/
 .build/
-vendor/cef/
+vendor/
 
-# OS
+# Local files and generated artifacts
 .DS_Store
-cef-rs-reference/
-
-# per-app dev/build output
 **/.mirin/
-examples/*/build/
-
-# Bun compile temp artifacts
 *.bun-build
 .mirin-test/
-
-# seeded Claude Design canvases — 2MB generated payloads; the .dc.html sources are tracked
+examples/*/build/
 tasks/design/**/*.html
-!tasks/design/**/*.dc.html
 
 # packages/docs build output
 packages/docs/.output/

@@ -3,6 +3,7 @@
 /**
  * A source tarball of mirin Metal's host that builds with no network.
  *
+ *   bun scripts/metal-source.ts version
  *   bun scripts/metal-source.ts pack <output-directory> [--version=<version>]
  *   bun scripts/metal-source.ts verify <tarball>
  *
@@ -24,14 +25,16 @@
  * (`.github/workflows/release.yml`, `metal-source`).
  */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { $ } from "bun";
 
+import manifest from "../packages/mirin-metal/package.json";
 import {
   cargoConfig,
   isToolchainFile,
+  metalVersion,
   SOURCE_PATHS,
   sourceDirectory,
   tarballName,
@@ -40,30 +43,21 @@ import {
 const ROOT = join(import.meta.dir, "..");
 const CRATE = join("crates", "mirin-metal");
 const USAGE =
-  "usage: bun scripts/metal-source.ts pack <output-directory> [--version=<version>]\n" +
+  "usage: bun scripts/metal-source.ts version\n" +
+  "       bun scripts/metal-source.ts pack <output-directory> [--version=<version>]\n" +
   "       bun scripts/metal-source.ts verify <tarball>";
 
 const [command, target, ...rest] = Bun.argv.slice(2);
-if (command === "pack" && target) {
+if (command === "version") {
+  console.log(metalVersion(manifest));
+} else if (command === "pack" && target) {
   const version = rest.find((arg) => arg.startsWith("--version="))?.slice(10);
-  console.log(await pack(resolve(target), version ?? packageVersion()));
+  console.log(await pack(resolve(target), version ?? metalVersion(manifest)));
 } else if (command === "verify" && target) {
   await verify(resolve(target));
 } else {
   console.error(USAGE);
   process.exit(2);
-}
-
-/** The version a release tag names: the runtime package's. */
-function packageVersion(): string {
-  const manifest: unknown = JSON.parse(
-    readFileSync(join(ROOT, "packages", "mirin", "package.json"), "utf8"),
-  );
-  if (typeof manifest === "object" && manifest !== null && "version" in manifest) {
-    const { version } = manifest;
-    if (typeof version === "string") return version;
-  }
-  throw new Error("metal-source: packages/mirin/package.json has no version");
 }
 
 /** Every file under `directory`, as paths from it. */

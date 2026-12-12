@@ -1,9 +1,18 @@
 # @mirinjs/metal (alpha)
 
-Write **normal React** — components, hooks, state, flexbox styles — and have it
-rendered as **native GPU UI** via [GPUI](https://www.gpui.rs) (the Rust UI
-framework from the creators of Zed). No webview: this is mirin's React
-Native-like solution.
+Write native desktop windows in React with hooks, state and flexbox styles.
+Mirin Metal uses sumi, Mirin’s fork of [GPUI](https://www.gpui.rs), to draw
+the UI on the GPU.
+
+From the repository root, build the host and run the counter.
+
+```sh
+bun install
+cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --bin mirin-metal-host
+bun packages/mirin-metal/demo/counter.tsx
+```
+
+The counter uses a single view as the root of the window.
 
 ```tsx
 import { useState } from "react";
@@ -22,39 +31,24 @@ function Counter() {
   );
 }
 
-render(<Counter />, spawnNativeHost(pathToMirinNativeHost));
+const host = "crates/mirin-metal/target/debug/mirin-metal-host";
+render(<Counter />, spawnNativeHost(host));
 ```
 
-A window draws one tree: give `render` one root element. Siblings at the
-root (a fragment of two views) are not drawn after the first, and the
-renderer says so once (`console.warn`, "only the first is drawn") whenever
-the count of roots changes; wrap them in one `<View>`.
+Wrap siblings in one `<View>`. When a fragment has multiple roots the
+renderer draws only the first and warns when the root count changes.
 
 ## How it works
 
-A custom React renderer (`react-reconciler`) hosts `<View>`/`<Text>`. Each
-commit serializes the host tree to the JSON element format understood by
-`crates/mirin-metal`, which renders it with GPU-drawn GPUI elements — layout
-runs in GPUI's built-in flexbox engine, so the `style` props translate
-directly. Interaction events (`onPress`) come back keyed by node id and invoke
-your handlers; React re-renders; the next tree goes out.
+Bun runs the React component tree. A custom renderer built on
+`react-reconciler` sends the first tree to `mirin-metal-host` over stdin.
+The host advertises its capabilities at startup. When it supports patches,
+later commits send only the changes. The wire format is newline-delimited
+JSON.
 
-```txt
-normal React ──reconciler──▶ element tree JSON ──▶ mirin-metal (GPUI) ──▶ GPU pixels
-     ▲                                                      │
-     └──────────────── press events (node id) ──────────────┘
-```
-
-Transport today is stdio (`spawnNativeHost` spawns the `mirin-metal-host`
-binary and speaks NDJSON). The in-process FFI transport replaces it when the
-main-thread ownership question is settled (see the crate README).
-
-## Try it
-
-```sh
-cd crates/mirin-metal && cargo build --bin mirin-metal-host
-cd packages/mirin-metal && bun demo/counter.tsx
-```
+The Rust host lays out the tree and draws the window with sumi. It sends
+events back over stdout. The renderer uses each event’s node ID to call
+the matching handler, such as `onPress`.
 
 ## Starting an app
 
@@ -73,11 +67,9 @@ bunx mirin-metal run app.tsx
 A launcher that spawns apps itself passes `driverEnv()` as their environment.
 See `docs/metal.md`, section 6.
 
-## Status
+## API
 
-Exploratory **alpha** (`0.1.0-alpha.x`). v1 surface: `<View>` (flexDirection,
-gap, padding, width/height, `flex: 1` = fill, center alignment,
-backgroundColor, borderRadius, onPress) and `<Text>` (color, fontSize, string
-children). Not wired into the CEF runtime or published release tooling yet;
-public-API changes go through `docs/api-design.md` sign-off before leaving
-alpha.
+The alpha includes `View`, `Text`, `TextInput`, `ScrollView`, `Image`, `Svg`,
+`Dots` and `Embed`. Use `@mirinjs/metal-ui` for controls, menus, forms and
+other unstyled parts. See `docs/api-design.md` for the public API and
+`docs/metal.md` for platform support and protocol details.

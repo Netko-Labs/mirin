@@ -3,8 +3,25 @@
 /** The paths of the repository a build of `crates/mirin-metal` reads. */
 export const SOURCE_PATHS = ["crates/mirin-metal", "forks", "LICENSE"] as const;
 
-/** A release version as the tarball names it: digits and dots, an optional pre-release. */
-const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
+/** The release tag and archive share a version, with an optional prerelease. */
+const VERSION =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+/** Read the release version only from the Metal renderer's manifest. */
+export function metalVersion(manifest: unknown): string {
+  if (
+    typeof manifest !== "object" ||
+    manifest === null ||
+    !("name" in manifest) ||
+    manifest.name !== "@mirinjs/metal" ||
+    !("version" in manifest) ||
+    typeof manifest.version !== "string" ||
+    !VERSION.test(manifest.version)
+  ) {
+    throw new Error("metal-source: expected a valid @mirinjs/metal package version");
+  }
+  return manifest.version;
+}
 
 /** The directory the tarball unpacks into. */
 export function sourceDirectory(version: string): string {

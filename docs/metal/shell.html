@@ -90,23 +90,28 @@
 
 <h1>Mirin Metal: Desktop Shell Plan</h1>
 <div class="meta">
-  <span><strong>Status:</strong> Decisions accepted 2026-10-29 (§8)</span>
-  <span><strong>Date:</strong> 2026-10-29</span>
-  <span><strong>Builds on:</strong> <code>docs/metal/spec.html</code> (runtime, decisions accepted)</span>
+  <span><strong>Status:</strong> Design history and roadmap (§8)</span>
+  <span><strong>Original design:</strong> 2026-10-29</span>
+  <span><strong>Builds on:</strong> <a href="spec.html">in-process runtime proposal</a></span>
 </div>
 
 <h2 id="answer">1. Short answer</h2>
 <p>
-  The runtime spec already anticipates the shell (layer-shell surfaces in milestone R7), but only as
-  one feature. A shell needs more: a compositor strategy, system services, a privilege model, and a
-  way to host third-party applets. The architecture does <strong>not</strong> need to change in its
-  foundations: process-per-app, GPUI as a Wayland client, the Worker split, the patch protocol, and
-  the <code>mirinjs</code> contract all hold. It needs <strong>eight extension points</strong>
-  (§5), and two of them should shape R1–R7 now so the shell does not force a redesign later.
+  This proposal describes how a desktop shell could use Metal for panels, launchers
+  and other system surfaces. The component names below come from the original plan.
+  The desktop now lives in the separate Dashi project. See
+  <a href="../metal.md#5c-who-uses-it-dashi">Dashi and Metal</a> for current use.
+</p>
+<p>
+  The proposed shell builds on the runtime design with eight extensions (§5)
+  covering surfaces, applets, capabilities, services, supervision, theme,
+  performance and agent access. The current host supports layer and lock surfaces
+  on named outputs. The Worker split and automatic per-output creation remain
+  proposals.
 </p>
 <div class="callout decision">
   <p><span class="tag ok">accepted 2026-10-29</span> <strong>Own compositor from the start.</strong>
-  mirin builds its compositor, <code>mirin-comp</code>, in Rust on Smithay, in parallel with the shell.
+  The original design calls for a Rust compositor on Smithay, named <code>mirin-comp</code> here, developed in parallel with the shell.
   The shell stays a set of privileged Metal apps that are Wayland clients of it over standard
   protocols, so a shell crash never takes the compositor down and the shell remains testable on
   other compositors. This is the architecture System76's COSMIC ships: a Smithay compositor, shell
@@ -119,7 +124,7 @@
   <tr><td>Compositor</td><td>Window management, input routing, outputs, effects, protocols</td><td><code>mirin-comp</code>, Rust on Smithay (§3) for rendering, input, and protocols; window-management policy moves to Bun over its IPC (decision 5)</td></tr>
   <tr><td>Shell UI</td><td>Panel, dock, launcher, notifications, OSD, quick settings, app switcher, lock screen, greeter</td><td>Metal apps with shell surfaces (§4)</td></tr>
   <tr><td>Session services</td><td>Notifications server, tray host, audio, network, power, Bluetooth, polkit agent, portals, settings</td><td>Bun services behind a typed API (§5, E4)</td></tr>
-  <tr><td>Apps</td><td>Settings, files, terminal, Anko, third-party apps</td><td>Metal apps (and CEF apps where a webview fits)</td></tr>
+  <tr><td>Apps</td><td>Settings, files, terminal, Anko, third-party apps</td><td>Metal apps and other Wayland clients</td></tr>
   <tr><td>Design system</td><td>Tokens, components, icons, motion</td><td><code>@mirinjs/metal-ui</code>, tokens served by the session (E6)</td></tr>
   <tr><td>OS image</td><td>Base system, updates, session startup</td><td>A regular Fedora spin (§8)</td></tr>
 </table>
@@ -130,17 +135,17 @@
   <tr><td><strong>A.</strong> Shell as clients of KWin</td><td>Mature, already on the owner's machine, supports layer-shell; zero compositor work.</td><td>KWin's window management, effects, and Plasma-specific protocols; a Plasma flavor to the session; KWin release cadence.</td></tr>
   <tr><td><strong>B.</strong> Shell as clients of a wlroots compositor (labwc, sway)</td><td>Standard wlr/ext protocols, lightweight, easy to configure.</td><td>Window management and animations are someone else's design; C, not Rust.</td></tr>
   <tr><td><strong>C.</strong> Own compositor on Smithay (<code>mirin-comp</code>)</td><td>Full control of window management, animations, gestures, and protocols; Rust, same stack as Metal; COSMIC and niri prove the path.</td><td>A large, long-lived project: input devices, outputs, XWayland, screencast, accessibility, stability.</td></tr>
-  <tr><td><strong>D.</strong> Shell inside the compositor (GNOME Shell model)</td><td>Tight integration, compositor-drawn UI.</td><td>GPUI is a client toolkit, not a compositor renderer; one crash takes everything down.</td></tr>
+  <tr><td><strong>D.</strong> Shell inside the compositor (GNOME Shell model)</td><td>Tight integration, compositor-drawn UI.</td><td>sumi is a client toolkit, not a compositor renderer; one crash takes everything down.</td></tr>
 </table>
 <p><strong>Decided: C from the start.</strong> D stays ruled out. A remains useful for one thing: developing shell clients before <code>mirin-comp</code> can host them, in a nested KWin session.</p>
 
 <h3>mirin-comp</h3>
 <table>
   <tr><th>Topic</th><th>Plan</th></tr>
-  <tr><td>Stack</td><td>Rust, Smithay; GLES renderer first, Vulkan later. A standalone crate (<code>crates/mirin-comp</code>), excluded from the Cargo workspace like <code>mirin-metal</code>, sharing <code>mirin-platform</code> and the session tokens.</td></tr>
+  <tr><td>Stack</td><td>A standalone Rust compositor using Smithay and session design tokens. Start with GLES and consider Vulkan later.</td></tr>
   <tr><td>Backends</td><td>Nested (winit) for development on the owner's desktop and in CI; DRM/KMS + libinput + libseat on a TTY for real sessions.</td></tr>
   <tr><td>Protocols</td><td>Implements every protocol in §6 natively; privileged ones are granted per client by capability (E3), using the client identity the session launcher hands it.</td></tr>
-  <tr><td>Decorations</td><td>Server-side decorations drawn by the compositor from the session tokens, so Metal, CEF, and third-party apps look alike. Apps can opt into client-side decorations.</td></tr>
+  <tr><td>Decorations</td><td>Server-side decorations drawn by the compositor from the session tokens, so Metal and third-party apps look alike. Apps can opt into client-side decorations.</td></tr>
   <tr><td>Window management</td><td>Floating plus tiling layouts, workspaces, overview, gestures, animations: the compositor's own design, the main reason to own it.</td></tr>
   <tr><td>Compatibility</td><td>XWayland for X11 apps; screencast and screenshot through the portal backend (E6) and image-copy-capture.</td></tr>
   <tr><td>UI drawn by the compositor</td><td>Only what must be: decorations, overview frames, drag feedback. Everything else is a shell client (rule D).</td></tr>
@@ -151,7 +156,7 @@
 <table>
   <tr><th>Process</th><th>Surfaces</th><th>Why separate</th></tr>
   <tr><td><code>mirin-comp</code></td><td>None of its own (decorations, overview)</td><td>The compositor (§3). Its crash ends the session, so it carries no app logic.</td></tr>
-  <tr><td><code>mirin-shell</code></td><td>Panel and dock per monitor, launcher, notification toasts and center, OSD, quick settings, app switcher</td><td>One process for memory: one GPUI, two Workers, many surfaces. Restarted by the session on crash.</td></tr>
+  <tr><td><code>mirin-shell</code></td><td>Panel and dock per monitor, launcher, notification toasts and center, OSD, quick settings, app switcher</td><td>One process for memory: one sumi, two Workers, many surfaces. Restarted by the session on crash.</td></tr>
   <tr><td><code>mirin-lock</code></td><td>Lock surfaces on every output</td><td>Must stay up when the shell crashes; minimal code; the compositor keeps the session locked if it dies.</td></tr>
   <tr><td><code>mirin-greeter</code></td><td>Login screen (under greetd)</td><td>Runs before any user session exists.</td></tr>
   <tr><td><code>mirin-settings</code>, apps</td><td>Normal windows</td><td>Ordinary apps; no shell privileges.</td></tr>
@@ -163,7 +168,7 @@
 
 <h3>E1 · Surface roles and outputs <span class="tag warn">shape R7 now</span></h3>
 <ul>
-  <li>Window kinds beyond toplevels: <strong>layer</strong> surfaces, <strong>popup</strong> surfaces (positioned against an anchor, flipping at screen edges), <strong>lock</strong> surfaces (ext-session-lock), each a GPUI fork addition.</li>
+  <li>Window kinds beyond toplevels: <strong>layer</strong> surfaces, <strong>popup</strong> surfaces (positioned against an anchor, flipping at screen edges), <strong>lock</strong> surfaces (ext-session-lock), each a sumi extension.</li>
   <li>Output lifecycle: monitors added, removed, rescaled, rearranged reach the App Worker as events; a surface can be declared per output (<code>output: "all"</code>) and is created and destroyed with its monitor.</li>
   <li>The UI root receives its surface's role and output so a panel renders per monitor.</li>
 </ul>
@@ -198,7 +203,7 @@
 <h3>E6 · Design tokens as a session service <span class="tag info">S2</span></h3>
 <ul>
   <li><code>mirin-services</code> implements the XDG settings portal (color scheme, accent, contrast) plus mirin tokens (radius, fonts, density) and pushes changes live.</li>
-  <li>metal-ui's <code>ThemeProvider</code> follows the session by default; CEF apps get the same values through CSS variables.</li>
+  <li>In this design, Metal UI's <code>ThemeProvider</code> follows the session by default.</li>
 </ul>
 
 <h3>E7 · Always-resident performance <span class="tag info">ongoing</span></h3>
@@ -211,14 +216,11 @@
 <ul>
   <li>Owner decision 2026-10-29: Dashi is agent-first and exposes MCP to control the OS. The plan is Dashi's <code>docs/agents.html</code>; its specifics await sign-off.</li>
   <li>The compositor owns what an agent must not bypass: consent per agent and scope, an agent seat (a second <code>wl_seat</code>) so agents act without moving the person's pointer or focus, the activity indicator, and a stop key. The MCP server itself is Bun, in the shell session (decision 5); the compositor offers it windows, capture, and later input over its IPC, and <code>dashi-mcp</code> bridges an agent's stdio to it.</li>
-  <li>Runtime consequences: Metal's accessibility tree (AccessKit to AT-SPI, planned after v1 in the runtime spec) becomes the tree agents read too, so it moves up; the GPUI fork binds every <code>wl_seat</code>; apps may later declare typed actions that become MCP tools, which is a <code>mirinjs</code> API and needs the owner's sign-off.</li>
+  <li>Metal already publishes an accessibility tree through AccessKit and AT-SPI on Linux. The proposal would use that tree for agents and add support for multiple <code>wl_seat</code> objects. Exposing typed app actions would require owner sign-off on the public API.</li>
 </ul>
 
-<h3>What stays the same</h3>
-<p>Process-per-app, GPUI as the client toolkit, the Worker split, the patch protocol, the <code>mirinjs</code> contract, and the accepted decisions in the runtime spec.</p>
-
 <h2 id="protocols">6. Protocol dependencies</h2>
-<p>The shell talks to the compositor only through these. <code>mirin-comp</code> implements all of them; using only standard protocols keeps the shell runnable on other compositors (nested KWin during early development, tests on others).</p>
+<p>The original plan targets standard protocols to allow tests under a nested compositor such as KWin. Dashi also has optional extensions, documented in <a href="engine.md">the engine notes</a>.</p>
 <table>
   <tr><th>Need</th><th>Protocol</th></tr>
   <tr><td>Panels, docks, overlays</td><td><code>wlr-layer-shell-unstable-v1</code></td></tr>
@@ -237,7 +239,7 @@
 <table>
   <tr><th>Phase</th><th>Scope</th><th>Exit criteria</th></tr>
   <tr><td><strong>S0</strong> (with R1–R7)</td><td>Fold E1 into R7 (layer, popup, lock surfaces, outputs); reserve context namespaces in protocol v2 (E2); route config validation through capability checks (E3).</td><td>Runtime spec updated; R7 acceptance includes per-output panels and a lock surface.</td></tr>
-  <tr><td><strong>C1</strong> Compositor core (parallel from the start)</td><td><code>mirin-comp</code> nested backend: xdg-shell, layer-shell, xdg-activation, outputs, input, server-side decorations from tokens.</td><td>Metal and CEF apps and a layer-shell panel run inside nested <code>mirin-comp</code> on the owner's desktop.</td></tr>
+  <tr><td><strong>C1</strong> Compositor core (parallel from the start)</td><td><code>mirin-comp</code> nested backend: xdg-shell, layer-shell, xdg-activation, outputs, input, server-side decorations from tokens.</td><td>A Metal app and a layer-shell panel run inside nested <code>mirin-comp</code> on the owner's desktop.</td></tr>
   <tr><td><strong>S1</strong> Shell prototype</td><td><code>mirin-shell</code> as clients (nested KWin until C1 lands, then nested <code>mirin-comp</code>; never the owner's live desktop): panel with taskbar, clock, tray, and notifications; launcher; systemd units.</td><td>A day-to-day usable panel and launcher in a nested session.</td></tr>
   <tr><td><strong>C2</strong> Real sessions</td><td>DRM/KMS, libinput, libseat on a TTY; multi-monitor; session-lock; foreign-toplevel and workspace protocols; security contexts.</td><td><code>mirin-comp</code> + <code>mirin-shell</code> as a full session from a TTY.</td></tr>
   <tr><td><strong>S2</strong> Services and extensibility</td><td><code>mirin-services</code>, <code>@mirinjs/shell</code>, UI contexts and slots, capabilities enforced, session tokens.</td><td>A third-party applet runs in its own context inside the panel; audio, network, and power quick settings work.</td></tr>
@@ -263,7 +265,7 @@
     <li><strong>Compositor scope.</strong> A compositor is a multi-year project (input devices, multi-GPU, XWayland, accessibility, stability). Mitigation: Smithay does the heavy lifting; C1–C3 each end in something usable; the shell stays protocol-standard so it never waits on <code>mirin-comp</code>.</li>
     <li><strong>Two parallel tracks.</strong> Compositor and runtime compete for attention. Mitigation: the runtime (R1–R7) stays first priority because every app needs it; C1 only needs to host clients nested.</li>
     <li><strong>Shell crash blast radius.</strong> Lock screen, services, and greeter are separate processes for this reason; the shell restarts transparently.</li>
-    <li><strong>GPUI fork growth.</strong> Surface roles add to the fork; keep each patch small, documented in <code>MIRIN.md</code>, and upstream what is generic.</li>
+    <li><strong>Engine maintenance.</strong> Document changes to surface roles in <code>forks/sumi/MIRIN.md</code> and record fixes taken from Zed in <code>forks/sumi/PICKS.md</code>.</li>
   </ul>
 </div>
 

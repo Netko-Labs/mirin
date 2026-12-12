@@ -1,8 +1,5 @@
-# Alpha crate, intentionally excluded from the root workspace (see the root
-# Cargo.toml `exclude`): the engine's dependency tree is large and its platform
-# requirements (Vulkan on Linux, Metal on macOS, DirectX on Windows) differ from
-# the CEF core's. Build it standalone: `cargo build` from this directory. CI's
-# `metal` job (.github/workflows/ci.yml) checks it on its own.
+# Standalone host. Keep its own lockfile and target directory so the driver,
+# examples and offline source archive can all build from this manifest.
 [package]
 name = "mirin-metal"
 version = "0.1.0-alpha.1"

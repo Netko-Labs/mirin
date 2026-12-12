@@ -72,9 +72,9 @@ background, and there are no transitions, transforms or `ring-*`.
 ## Run and test
 
 ```sh
-cd crates/mirin-metal && cargo build --release --bin mirin-metal-host
+cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --release --bin mirin-metal-host
 cd packages/mirin-metal-ui && bun gallery/main.tsx    # every part, styled both ways
 bun test                                              # behaviors and parts on a fake transport
 ```
 
-See `docs/metal.md` §2b for the design and `docs/api-design.md` §1b for the API.
+See `docs/metal.md` §2b for the design and `docs/api-design.md` for the API.

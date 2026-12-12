@@ -29,7 +29,7 @@ into a binary's license file. A new fork gets both in its first commit.
 `crates/mirin-metal/Cargo.toml` depends on `sumi`'s crates by path and
 points `[patch.crates-io]` at the rest (`taffy` to `taffy-next`, the three
 AccessKit crates, `gpu-allocator`, and `wgpu-hal` of the wgpu repository to
-`wgpu`). The forks and sumi are excluded from the root Cargo workspace.
+`wgpu`). The host and the sumi workspace have independent lockfiles.
 
 Until 2026-11 Metal built on forks of the crates.io release `gpui` 0.2.2,
 `taffy` 0.9.0 and `blade-graphics` 0.7.1 instead; they are gone from the

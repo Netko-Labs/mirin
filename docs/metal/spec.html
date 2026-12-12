@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mirin Metal Runtime — Specification</title>
+<title>Mirin Metal — In-process runtime proposal</title>
 <style>
   :root {
     --bg: #ffffff; --fg: #18181b; --muted: #52525b; --line: #e4e4e7;
@@ -72,7 +72,7 @@
 <body>
 <div class="layout">
 <nav>
-  <div class="title">Metal Runtime Spec</div>
+  <div class="title">Metal Runtime Proposal</div>
   <ol>
     <li><a href="#summary">1. Summary</a></li>
     <li><a href="#context">2. Context and constraints</a></li>
@@ -82,7 +82,7 @@
     <li><a href="#transport">6. Commands and events</a></li>
     <li><a href="#protocol">7. UI protocol v2</a></li>
     <li><a href="#rpc">8. RPC between workers</a></li>
-    <li><a href="#api">9. The mirinjs contract on Metal</a></li>
+    <li><a href="#api">9. App services</a></li>
     <li><a href="#config">10. Configuration</a></li>
     <li><a href="#windows">11. Windows and shell surfaces</a></li>
     <li><a href="#input">12. Input, focus, and text</a></li>
@@ -98,10 +98,10 @@
 </nav>
 <main>
 
-<h1>Mirin Metal Runtime</h1>
+<h1>Mirin Metal in-process runtime proposal</h1>
 <div class="meta">
-  <span><strong>Status:</strong> Core decisions accepted 2026-10-29 (§19)</span>
-  <span><strong>Date:</strong> 2026-10-29</span>
+  <span><strong>Status:</strong> Design proposal with decisions recorded in §19</span>
+  <span><strong>Original design:</strong> 2026-10-29</span>
   <span><strong>Scope:</strong> Linux first (Fedora/KDE Wayland)</span>
   <span><strong>Related:</strong> <code>docs/metal.md</code>, <code>docs/architecture.md</code>, <code>docs/api-design.md</code></span>
 </div>
@@ -109,16 +109,17 @@
 <!-- ───────────────────────────────────────── 1 ─── -->
 <h2 id="summary">1. Summary</h2>
 <p>
-  Metal today renders React through GPUI from a standalone, single-window stdio host. That
-  proved the renderer. This spec turns it into a <strong>runtime</strong>: a Metal app is a real
-  mirin app, with the same <code>mirin.config.ts</code>, the same <code>mirinjs</code> main-process
-  APIs, the same typed RPC, and the same <code>mirin dev / check / build / release</code> loop. Only
-  the UI layer differs: Metal components instead of a webview.
+  The current runtime runs React in Bun and draws each window through a separate Rust
+  host. This document explores moving the renderer into the Bun process.
+  <strong>Section 2 describes what ships today.</strong> The Workers, C ABI, manifest,
+  tooling and protocol examples in the following sections are proposals.
+  For running code, see <a href="../metal.md">the Metal guide</a> and
+  <a href="../api-design.md">the public API</a>.
 </p>
-<p>The runtime has four parts:</p>
+<p>The proposed runtime has four parts.</p>
 <ul>
-  <li><strong>A native library, <code>libmirin_metal</code>,</strong> loaded in-process through Bun FFI. It owns the main thread and runs GPUI.</li>
-  <li><strong>Two Bun Workers per app:</strong> the <em>App Worker</em> runs <code>src/main.ts</code> exactly as on CEF; the <em>UI Worker</em> runs React and every window's component tree.</li>
+  <li><strong>A native library, <code>libmirin_metal</code>,</strong> loaded in-process through Bun FFI. It owns the main thread and runs sumi.</li>
+  <li><strong>Two Bun Workers per app:</strong> the <em>App Worker</em> runs <code>src/main.ts</code> and the <em>UI Worker</em> runs React and every window's component tree.</li>
   <li><strong>A retained-tree UI protocol</strong> with patches instead of whole-tree JSON, and an event channel that wakes Workers instead of polling them.</li>
   <li><strong>Desktop integration</strong> aimed at the desktop environment Metal is meant to power: app identity, session theming, multiple windows, and shell surfaces (panels, docks, overlays).</li>
 </ul>
@@ -129,20 +130,18 @@
 <h3>Where Metal is today</h3>
 <table>
   <tr><th>Area</th><th>State</th></tr>
-  <tr><td>Renderer (<code>crates/mirin-metal</code>)</td><td><span class="tag ok">works</span> GPUI with mirin's GPUI and taffy forks. Views, text, inputs, SVG, images, CSS grid, virtualized lists, simulation channel, tracing, profiler, GPU selection.</td></tr>
-  <tr><td>Host</td><td><span class="tag warn">alpha</span> <code>mirin-metal-host</code>, a separate process driven over stdin/stdout NDJSON. One window. No <code>mirinjs</code> APIs.</td></tr>
-  <tr><td>React renderer (<code>@mirinjs/metal</code>)</td><td><span class="tag ok">works</span> reconciler, components, portals, headless display helper. Sends the whole tree as JSON per commit.</td></tr>
-  <tr><td>Design system (<code>@mirinjs/metal-ui</code>)</td><td><span class="tag info">rebuilding</span> The shadcn/ui port (every component and example, Tailwind engine, grid, <code>has-*</code>) was removed in 2026-12; the package is being rebuilt as unstyled behaviors. Today it exports the lucide icons.</td></tr>
-  <tr><td>Tooling</td><td><span class="tag bad">missing</span> no <code>mirin dev/check/build</code> for Metal; apps run as plain <code>bun</code> scripts.</td></tr>
-  <tr><td>Performance (metal-ui's shadcn example browser, since removed, 866 nodes)</td><td>Click to painted frame 22 ms, frame 1.3 ms, host 87 MB RSS, zero idle frames.</td></tr>
+  <tr><td>Renderer (<code>crates/mirin-metal</code>)</td><td>sumi, Mirin's fork of GPUI, draws views, text, inputs, SVG, images, grids and lists. The host supports simulation, tracing, profiling and GPU selection.</td></tr>
+  <tr><td>Host</td><td><code>mirin-metal-host</code> reads commands on stdin and writes events on stdout. A resident host can hide and reopen its window.</td></tr>
+  <tr><td>React renderer (<code>@mirinjs/metal</code>)</td><td>The reconciler sends a tree, followed by ordered patch batches when the host advertises support. See <a href="../metal.md#patches">Patches</a>.</td></tr>
+  <tr><td>Components (<code>@mirinjs/metal-ui</code>)</td><td>Unstyled parts, behavior hooks, a primitive kernel, theming, Tailwind support and icons.</td></tr>
+  <tr><td>Tooling</td><td>Run a Bun script directly or use <code>mirin-metal run [--dev] app.tsx</code>. The engine gates and benchmarks use the scenes in <code>packages/mirin-metal/bench</code>.</td></tr>
 </table>
 
-<h3>Constraints this spec must honor</h3>
+<h3>Constraints on the proposal</h3>
 <ul>
-  <li><strong>The mirinjs contract (owner rule).</strong> Metal implements the shared app surface and may not break, fork, or shadow any <code>mirinjs</code> export, event, config key, or RPC frame. Metal-only surface lives in <code>@mirinjs/metal</code>. Shared additions go through <code>docs/api-design.md</code> sign-off.</li>
-  <li><strong>Main thread.</strong> GPUI, like CEF, needs the process main thread. A process is either a CEF app or a Metal app, never both.</li>
-  <li><strong>Threading rules from <code>docs/architecture.md</code> §2.</strong> UI work happens on the main thread; Workers only enqueue commands; no thread blocks on another.</li>
-  <li><strong>Flat C ABI, thin <code>ffi.rs</code>, JSON envelopes</strong> (<code>docs/conventions.md</code>).</li>
+  <li><strong>Public API.</strong> Changes to the package exports and public contracts require owner sign-off in <code>docs/api-design.md</code>.</li>
+  <li><strong>Main thread.</strong> The main thread runs sumi and owns UI work. Workers enqueue commands asynchronously.</li>
+  <li><strong>FFI.</strong> Keep the proposed C ABI flat. Validate JSON envelopes at the boundary.</li>
   <li><strong>A desktop environment, not one app.</strong> Many resident apps run at once, so idle cost, memory, and startup are first-class requirements (§16).</li>
 </ul>
 
@@ -152,21 +151,18 @@
 <div>
 <h3>Goals</h3>
 <ul>
-  <li>A Metal app's <code>mirin.config.ts</code> and <code>src/main.ts</code> run unchanged against the CEF flavor, apart from the window UI declaration.</li>
   <li>In-process FFI host with no stdio hop; Workers isolated from the UI thread.</li>
   <li>Typed RPC between main-process code and UI, with no network listener.</li>
   <li>Multiple windows per app, plus shell surfaces for the desktop's shell.</li>
   <li>Keyboard, focus, and clipboard good enough to port Anko 1:1.</li>
-  <li>Full tooling: <code>mirin dev</code>, <code>check</code>, <code>doctor</code>, <code>build</code>, <code>release</code>, Linux packages without a CEF download.</li>
+  <li>A development loop, off-screen checks, diagnostics and Linux packaging.</li>
   <li>Zero idle wakeups and a per-app memory budget.</li>
 </ul>
 </div>
 <div>
 <h3>Non-goals for v1</h3>
 <ul>
-  <li>macOS and Windows Metal. GPUI supports them; the runtime is designed not to preclude them, but v1 ships Linux.</li>
-  <li>Mixing a CEF webview and Metal UI in one process. A hybrid app would need a second process; not in v1.</li>
-  <li>Accessibility (AT-SPI). Planned through AccessKit after v1; the node protocol reserves roles and labels now.</li>
+  <li>macOS and Windows Metal. sumi supports them; the runtime is designed not to preclude them, but v1 ships Linux.</li>
   <li>Animations and transforms. Separate renderer work.</li>
   <li>A native code editor. Needed for Anko's SQL editor, specified separately.</li>
 </ul>
@@ -175,7 +171,7 @@
 
 <!-- ───────────────────────────────────────── 4 ─── -->
 <h2 id="process">4. Process and thread model</h2>
-<p>One OS process per app, mirroring the CEF flavor's host/Worker split:</p>
+<p>This proposal puts the main thread and both Workers in one process per app.</p>
 
 <div class="diagram">
 <svg viewBox="0 0 900 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Metal process model">
@@ -190,23 +186,23 @@
   <rect x="30" y="56" width="260" height="140" rx="10" class="box main"/>
   <text x="48" y="82" font-weight="600" font-size="14">Main thread</text>
   <text x="48" y="104" class="small">libmirin_metal: mirin_metal_run()</text>
-  <text x="48" y="122" class="small">GPUI event loop, Wayland, Vulkan</text>
+  <text x="48" y="122" class="small">sumi event loop, Wayland, Vulkan</text>
   <text x="48" y="140" class="small">retained trees, layout, paint</text>
   <text x="48" y="158" class="small">platform features (dialogs, tray…)</text>
   <text x="48" y="176" class="small">never runs JavaScript</text>
 
   <rect x="330" y="56" width="250" height="140" rx="10" class="box"/>
   <text x="348" y="82" font-weight="600" font-size="14">App Worker</text>
-  <text x="348" y="104" class="small">src/main.ts (unchanged from CEF)</text>
-  <text x="348" y="122" class="small">mirinjs: app, windows, dialog,</text>
-  <text x="348" y="140" class="small">clipboard, tray, updater, devtools</text>
-  <text x="348" y="158" class="small">RPC router (app.serve)</text>
+  <text x="348" y="104" class="small">src/main.ts</text>
+  <text x="348" y="122" class="small">app lifecycle, windows, dialogs,</text>
+  <text x="348" y="140" class="small">clipboard, tray, devtools</text>
+  <text x="348" y="158" class="small">RPC router</text>
 
   <rect x="620" y="56" width="250" height="140" rx="10" class="box"/>
   <text x="638" y="82" font-weight="600" font-size="14">UI Worker</text>
   <text x="638" y="104" class="small">React + @mirinjs/metal</text>
   <text x="638" y="122" class="small">one root per window</text>
-  <text x="638" y="140" class="small">mirinjs/client (in-process)</text>
+  <text x="638" y="140" class="small">in-process RPC client</text>
   <text x="638" y="158" class="small">web API shims (opt-in)</text>
 
   <path d="M330 120 L292 120" class="arrow"/>
@@ -226,10 +222,10 @@
 
 <table>
   <tr><th>Thread</th><th>Owns</th><th>Never does</th></tr>
-  <tr><td>Main</td><td>GPUI app and windows, Wayland connection, GPU, retained UI trees, platform calls that must be on the UI thread.</td><td>Run JavaScript; block on a Worker.</td></tr>
-  <tr><td>App Worker</td><td>The user's <code>src/main.ts</code>; all <code>mirinjs</code> main-process APIs; the RPC router.</td><td>Render UI; touch GPUI directly.</td></tr>
-  <tr><td>UI Worker</td><td>React reconciliation for every window; event handlers; <code>mirinjs/client</code>.</td><td>Call privileged main-process APIs except through RPC (same boundary as a webview).</td></tr>
-  <tr><td>Rust internal</td><td>Event notification, file dialogs (portal), image decoding.</td><td>Touch GPUI state outside the main thread.</td></tr>
+  <tr><td>Main</td><td>sumi app and windows, Wayland connection, GPU, retained UI trees, platform calls that must be on the UI thread.</td><td>Run JavaScript; block on a Worker.</td></tr>
+  <tr><td>App Worker</td><td>The app entry point, desktop services and RPC router.</td><td>Render UI; touch sumi directly.</td></tr>
+  <tr><td>UI Worker</td><td>React reconciliation, event handlers and the RPC client for every window.</td><td>Call privileged APIs outside the RPC interface.</td></tr>
+  <tr><td>Rust internal</td><td>Event notification, file dialogs (portal), image decoding.</td><td>Touch sumi state outside the main thread.</td></tr>
 </table>
 
 <div class="callout decision">
@@ -248,20 +244,14 @@
 <!-- ───────────────────────────────────────── 5 ─── -->
 <h2 id="native">5. Native library</h2>
 <p>
-  <code>libmirin_metal</code> is a new cdylib built from <code>crates/mirin-metal</code>, separate from
-  <code>libmirin_core</code> so the CEF core never pulls in GPUI and Metal apps never download CEF.
-  Platform features both flavors need move into a shared crate:
+  The proposed <code>libmirin_metal</code> cdylib would expose the renderer
+  in <code>crates/mirin-metal</code> to Bun. Keep the stdio binary available for
+  diagnostics and performance comparisons.
 </p>
-<pre><code>crates/
-  mirin-core/        CEF flavor (cdylib): CEF browser process, CEF windows
-  mirin-metal/       Metal flavor (cdylib + host bin): GPUI windows, UI trees
-  mirin-platform/    NEW, no CEF and no GPUI: dialogs (portal), clipboard,
-                     notifications, global shortcuts, tray, single instance,
-                     app identity, session settings (theme, fonts)
-  mirin-codec/       updater codec (unchanged)</code></pre>
 
-<h3>C ABI (v1)</h3>
-<p>Same conventions as <code>libmirin_core</code>: flat C functions, JSON options, handles allocated synchronously, work posted to the main thread, no panics across FFI.</p>
+<h3>Proposed C ABI (v1)</h3>
+<p>Use flat C functions, JSON options and synchronously allocated handles. Post UI work to
+  the main thread and prevent panics from crossing the FFI boundary.</p>
 <pre><code>// lifecycle (host only)
 mirin_metal_prepare(config_json) -> i32          // before any thread starts
 mirin_metal_run() -> i32                          // owns the main thread until quit
@@ -280,7 +270,7 @@ mirin_metal_commit(window, batch_ptr, len) -> i32 // apply a patch batch (§7); 
 mirin_metal_query(window, query_json) -> *char    // layout / focus / hit-test queries
 mirin_metal_sim(window, command_json)             // dev only: simulated input
 
-// platform features (App Worker), shared with libmirin_core via mirin-platform
+// platform features (App Worker)
 mirin_metal_dialog_show(opts_json)
 mirin_metal_clipboard_read_text() -> *char
 mirin_metal_clipboard_write_text(text)
@@ -289,11 +279,6 @@ mirin_metal_shortcut_register(id, accelerator) -> i32
 mirin_metal_shortcut_unregister(id)
 mirin_metal_tray_create(opts_json)
 mirin_metal_tray_destroy(id)</code></pre>
-<p>
-  The <code>mirinjs</code> Worker code selects a binding table by flavor
-  (<code>native.ts</code> for CEF, a Metal equivalent with the same TypeScript interface). Feature
-  modules (<code>dialog.ts</code>, <code>clipboard.ts</code>, …) stay byte-for-byte shared.
-</p>
 
 <!-- ───────────────────────────────────────── 6 ─── -->
 <h2 id="transport">6. Commands and events</h2>
@@ -301,17 +286,15 @@ mirin_metal_tray_destroy(id)</code></pre>
 <h3>Commands (Worker → Rust)</h3>
 <p>
   Every exported function is callable from either Worker thread. It validates its input, pushes a
-  command onto a lock-free queue, and wakes the GPUI loop through the async channel already used by
-  the alpha (<code>window.rs</code>). Commands that return data (<code>query</code>, clipboard reads)
+  command onto a lock-free queue, and wakes the sumi loop through the async channel already used by
+  the alpha (<code>drive.rs</code>). Commands that return data (<code>query</code>, clipboard reads)
   are answered from main-thread state snapshotted after each frame, so they never wait on the main thread.
 </p>
 
 <h3>Events (Rust → Worker)</h3>
 <p>
-  The CEF flavor polls <code>mirin_poll_event</code> every 8 ms, because a <code>bun:ffi</code>
-  callback fired from the blocked main thread never reaches a Worker's loop. That costs 125
-  wakeups per second per app forever, which a desktop cannot afford. Metal instead pairs each queue
-  with a pipe:
+  A poll every 8 ms costs 125 wakeups per second per app even when idle.
+  The proposed transport pairs each queue with a pipe so a Worker wakes only on demand.
 </p>
 <ol>
   <li>Rust pushes the event onto that Worker's queue and, if the queue was empty, writes one byte to the Worker's notify pipe.</li>
@@ -321,15 +304,16 @@ mirin_metal_tray_destroy(id)</code></pre>
 <div class="callout">
   <p><strong>Fallback.</strong> If Bun cannot await a pipe reliably inside a Worker, poll with back-off: 4 ms while events flowed in the last 250 ms, then doubling to 250 ms. The event envelope is unchanged either way, so the transport can switch without touching callers.</p>
 </div>
-<p>Event envelope, same as <code>architecture.md</code> §3:</p>
+<p>A proposed FFI event envelope</p>
 <pre><code>{ "v": 1, "kind": "event", "type": "ui.press", "target": 3, "payload": { "node": 812, "x": 410, "y": 96 } }</code></pre>
 
 <!-- ───────────────────────────────────────── 7 ─── -->
 <h2 id="protocol">7. UI protocol v2: retained trees and patches</h2>
 <p>
-  Today every React commit serializes the whole tree (89 KB for the example browser) and Rust
-  replaces its tree. v2 keeps the tree in Rust and sends only what changed, which the reconciler
-  already knows from its mutation methods.
+  The stdio protocol already keeps a tree in Rust and sends patches as JSON objects.
+  The following array encoding, context ids and operation names describe a possible
+  FFI protocol. See <a href="../metal.md#patches">the stdio format</a> for accepted
+  host messages.
 </p>
 <h3>Patch batch</h3>
 <pre><code>{
@@ -352,7 +336,7 @@ mirin_metal_tray_destroy(id)</code></pre>
   <li>A batch is atomic: the renderer applies it between frames and never paints a half-applied commit.</li>
   <li>Props use the existing v1 node vocabulary (<code>docs/metal.md</code> §2), parsed strictly at the boundary. Unknown ops or props reject the whole batch with an error event, never a partial tree.</li>
   <li>Virtualized lists, input state, scroll state, and layout caches key off node ids, so updates no longer rediscover them by walking the tree.</li>
-  <li>The v1 whole-tree form stays as <code>["replace", tree]</code> for the stdio host and debugging.</li>
+  <li>The proposed <code>["replace", tree]</code> operation carries a complete tree for recovery or debugging.</li>
 </ul>
 <h3>Encoding</h3>
 <p>JSON first, behind the length-prefixed <code>mirin_metal_commit(ptr, len)</code> call so the encoding can move to a binary form later without an ABI change. Benchmarks decide that (§16).</p>
@@ -362,66 +346,44 @@ mirin_metal_tray_destroy(id)</code></pre>
 <!-- ───────────────────────────────────────── 8 ─── -->
 <h2 id="rpc">8. RPC between workers</h2>
 <p>
-  The typed RPC router from <code>api-design.md</code> §3 works unchanged. Only the transport differs:
-  where a CEF webview connects to a token-authenticated loopback WebSocket, the Metal UI Worker talks
-  to the App Worker over a <code>MessagePort</code> pair the host creates at boot.
+  At boot, the host would create a <code>MessagePort</code> pair between the App and UI
+  Workers. Each typed request carries a request id and the id of its originating window.
+  The router uses those ids to return responses to the right root, even when requests
+  complete out of order. Events can target one root or all windows.
 </p>
-<pre><code>// src/rpc.ts — shared, unchanged
-export const router = rpc.router({
-  runQuery: rpc.mutation(async (sql: string, ctx) => db.run(sql)),
-  progress: rpc.event&lt;{ pct: number }&gt;(),
-});
-
-// src/windows/main.tsx — Metal UI, same client API as a webview
-import { client } from "mirinjs/client";
-const api = client&lt;Router&gt;();
-const rows = await api.runQuery("select 1");</code></pre>
-<ul>
-  <li><code>mirinjs/client</code> selects the in-process transport when it runs in a Metal UI Worker; no code change for the app.</li>
-  <li><code>ctx.window</code> is the handle of the window whose root issued the call; the UI Worker tags each call with its window id.</li>
-  <li><code>app.windows.get(name).rpc.x.emit()</code> and <code>app.rpc.x.broadcast()</code> deliver to the matching roots.</li>
-  <li>No network listener exists, so the token and the accepted loopback-sniffing gap from the CEF flavor do not apply.</li>
-</ul>
 
 <!-- ───────────────────────────────────────── 9 ─── -->
-<h2 id="api">9. The mirinjs contract on Metal</h2>
+<h2 id="api">9. App services</h2>
+<p>The proposed App Worker would coordinate these services. See
+  <a href="../api-design.md">the public API</a> for what apps can use today.</p>
 <table>
-  <tr><th>Surface</th><th>On Metal</th><th>Notes</th></tr>
-  <tr><td><code>app</code> lifecycle (<code>ready</code>, <code>window-all-closed</code>, <code>quit</code>, <code>open-url</code>)</td><td><span class="tag ok">same</span></td><td><code>ready</code> waits for first paint of auto-open windows.</td></tr>
-  <tr><td><code>app.windows.open/get</code>, <code>WindowHandle</code> controls</td><td><span class="tag ok">same</span></td><td>Minimize, maximize, restore, fullscreen, focus, show, hide, center, position, always-on-top.</td></tr>
-  <tr><td><code>WindowHandle.loadUrl</code></td><td><span class="tag warn">n/a</span></td><td>Rejects with a typed "CEF-only" error; no silent no-op.</td></tr>
-  <tr><td><code>setMaterial</code>, <code>app.dock</code></td><td><span class="tag warn">no-op</span></td><td>macOS features; same as CEF on Linux today.</td></tr>
-  <tr><td>Typed RPC, <code>mirinjs/client</code></td><td><span class="tag ok">same</span></td><td>MessagePort transport (§8).</td></tr>
-  <tr><td><code>dialog</code>, <code>clipboard</code>, <code>notification</code>, <code>globalShortcut</code>, <code>Tray</code></td><td><span class="tag ok">same</span></td><td>Shared through <code>mirin-platform</code>.</td></tr>
-  <tr><td><code>menu.setApplicationMenu</code></td><td><span class="tag warn">no-op on Linux</span></td><td>Same as the CEF flavor on Linux.</td></tr>
-  <tr><td><code>menu.popup</code></td><td><span class="tag info">rendered</span></td><td>Drawn as a Metal popup surface with metal-ui's menu styling, so it matches the app.</td></tr>
-  <tr><td><code>app.updater</code>, sidecars, workers, resources</td><td><span class="tag ok">same</span></td><td>Packaging paths differ, APIs do not.</td></tr>
-  <tr><td><code>devtools.event/expose</code>, inspector, session files</td><td><span class="tag ok">same</span></td><td>No CDP; screenshots and snapshots come from the renderer (§14).</td></tr>
-  <tr><td><code>mirinjs/check</code> <code>CheckDriver</code></td><td><span class="tag ok">same contract</span></td><td>Implemented over the simulation channel; selectors resolve against test ids, text, and roles. <code>evaluate</code> runs in the UI Worker.</td></tr>
+  <tr><th>Area</th><th>Target behavior</th></tr>
+  <tr><td>Lifecycle</td><td>Notify the app after the first paint of every automatically opened window, and on close, activation and quit.</td></tr>
+  <tr><td>Window handles</td><td>Open and find windows by name. Route changes to their visibility, size and focus by id.</td></tr>
+  <tr><td>Platform services</td><td>Expose dialogs, clipboard, notifications, shortcuts and tray controls through the App Worker.</td></tr>
+  <tr><td>Popup menus</td><td>Draw a popup surface with Metal UI parts and the app's styling.</td></tr>
+  <tr><td>Automation</td><td>Drive the simulation channel and read snapshots by test id, text and role.</td></tr>
 </table>
 
 <!-- ───────────────────────────────────────── 10 ─── -->
 <h2 id="config">10. Configuration</h2>
-<div class="callout decision">
-  <p><span class="tag ok">accepted 2026-10-29</span> The owner signed off on these additions to the shared <code>mirinjs/config</code> surface; they are recorded in <code>docs/api-design.md</code> §1a. They are additive and rejected clearly on the CEF flavor.</p>
-</div>
-<pre><code>export default defineConfig({
+<p>The design uses a manifest with a view module for each window. This example illustrates
+  a possible schema. Apps today call <code>spawnNativeHost</code> with host options.</p>
+<pre><code>{
   id: "dev.netko.anko",
   name: "Anko",
-  engine: "metal",                      // NEW: "cef" (default) | "metal"
-  capabilities: [],                     // NEW: privileged surfaces and APIs this app requests (§11)
+  capabilities: ["shell.surface"],
 
   windows: {
     main: {
       title: "Anko",
       width: 1280,
       height: 820,
-      view: "src/windows/main.tsx",     // NEW, Metal: module whose default export is the window's component
-      // url: "app://ui/index.html",    // CEF only; an error with engine: "metal"
+      view: "src/windows/main.tsx",
     },
     panel: {
       view: "src/windows/panel.tsx",
-      surface: {                        // NEW, Metal + Wayland: a shell surface (§11)
+      surface: {
         layer: "top",
         anchor: ["top", "left", "right"],
         exclusiveZone: 36,
@@ -429,31 +391,22 @@ const rows = await api.runQuery("select 1");</code></pre>
       },
     },
   },
-});</code></pre>
-<ul>
-  <li><code>engine</code> picks the flavor at build time; the CLI then packages <code>libmirin_metal</code> instead of CEF.</li>
-  <li><code>view</code> is the Metal counterpart of <code>url</code>. Exactly one of them is valid per engine; the other is a config error naming the right key.</li>
-  <li><code>capabilities</code> lists privileged surfaces and APIs (<code>shell.surface</code>, <code>shell.toplevels</code>, <code>shell.workspaces</code>, <code>session.lock</code>, <code>services.*</code>). The session grants them per app identity; config validation runs every privileged key through one capability check from R2 on, granting everything in development until the session can decide.</li>
-  <li>Every other key keeps its meaning. <code>cef.*</code> is ignored on Metal with a warning.</li>
-</ul>
-<p>A window component receives its handle through a hook, so UI code never imports main-process modules:</p>
-<pre><code>// src/windows/main.tsx
-import { useWindow } from "@mirinjs/metal";
-export default function Main() {
-  const window = useWindow();          // name, id, controls (proxied through RPC)
-  return &lt;App onClose={() =&gt; window.close()} /&gt;;
 }</code></pre>
+<ul>
+  <li><code>view</code> names the module whose default export renders the window.</li>
+  <li><code>capabilities</code> lists the privileged surfaces and APIs requested by the app. The session would check these against grants for the app identity.</li>
+  <li>A window hook could give each component its own window id and controls proxied through RPC.</li>
+</ul>
 
 <!-- ───────────────────────────────────────── 11 ─── -->
 <h2 id="windows">11. Windows and shell surfaces</h2>
 <h3>Regular windows</h3>
-<p>GPUI windows, multiple per app. Client-side or server-side decorations follow the compositor; KWin provides server-side ones. The title is set explicitly after creation (GPUI's Wayland backend ignores it otherwise).</p>
+<p>sumi windows, multiple per app. Client-side or server-side decorations follow the compositor; KWin provides server-side ones. The title is set explicitly after creation (sumi's Wayland backend ignores it otherwise).</p>
 <h3>Shell surfaces</h3>
 <p>
   The desktop's shell (panel, dock, launcher, notifications, lock screen, OSD) needs Wayland
   <code>wlr-layer-shell</code> surfaces: anchored to screen edges, optionally reserving space
-  (exclusive zone), on a stacking layer, with controlled keyboard focus. GPUI does not create them,
-  so this goes into mirin's GPUI fork as a new window kind.
+  (exclusive zone), on a stacking layer, with controlled keyboard focus. sumi supports them as a distinct window kind.
 </p>
 <p>Surface roles a window can take (<code>windows.*.surface.role</code>, default <code>layer</code> when <code>surface</code> is present):</p>
 <table>
@@ -474,10 +427,14 @@ export default function Main() {
   <tr><td><code>namespace</code></td><td>string</td><td>The surface's purpose for the compositor (<code>"dashi.dock"</code>); defaults to the window title.</td></tr>
   <tr><td><code>output</code></td><td>monitor name, or all</td><td>Which monitor; one surface per monitor when "all".</td></tr>
 </table>
-<p>Status: the <code>layer</code> role is in the GPUI fork (<code>WindowOptions::layer_shell</code>) and the alpha host (<code>MIRIN_METAL_SURFACE</code>); <code>popup</code>, <code>lock</code>, and <code>output</code> are not yet. The alpha host also implements the <code>shell.toplevels</code> capability (every window's title, app id, and state, plus activate, minimize, maximize, and close) over wlr-foreign-toplevel-management; see docs/metal.md §6.</p>
+<p>The current host already supports <code>layer</code> and <code>lock</code> surfaces
+  with an optional named output. Open one host per output. The <code>popup</code> role
+  and automatic creation on all outputs are proposals. The host also implements
+  <code>shell.toplevels</code> over wlr-foreign-toplevel-management
+  (<a href="../metal.md#6-run-it">Metal guide §6</a>).</p>
 <h3>Outputs</h3>
 <p>Monitors appearing, disappearing, rescaling, or moving reach the App Worker as <code>app.outputs</code> events. A surface with <code>output: "all"</code> is instantiated per monitor and destroyed with it; its UI root receives the role and output (<code>useWindow().output</code>) so a panel renders per monitor.</p>
-<p>The desktop's own compositor, <code>mirin-comp</code> (Smithay), implements all of these and grants the privileged ones per capability; see <a href="shell.html"><code>shell.html</code></a> §3.</p>
+<p>The original desktop proposal assigns permission checks to the compositor. See <a href="shell.html"><code>shell.html</code></a> §3.</p>
 <p>Popups (menus, tooltips, selects) become real <code>xdg_popup</code> surfaces when they would overflow the window, instead of being clipped to it as today.</p>
 <p>The longer-term shell plan (compositor strategy, shell processes, capabilities, system services, applet contexts, roadmap S0–S5) is in <a href="shell.html"><code>docs/metal/shell.html</code></a>.</p>
 
@@ -490,7 +447,7 @@ export default function Main() {
   <tr><td>Overlays</td><td>metal-ui's menus, selects, dialogs, and command palette get arrow-key navigation, typeahead, Enter, and Escape on top of these events.</td></tr>
   <tr><td>App shortcuts</td><td>In-window accelerators (Ctrl+Enter, Ctrl+K) through key events. <code>globalShortcut</code> stays for system-wide ones.</td></tr>
   <tr><td>Text selection</td><td>Selectable text nodes (<code>selectable</code>), drag and double/triple click, copy through the clipboard. Inputs already own their selection.</td></tr>
-  <tr><td>IME</td><td>GPUI's input handler for inputs (compose, preedit display).</td></tr>
+  <tr><td>IME</td><td>sumi's input handler for inputs (compose, preedit display).</td></tr>
   <tr><td>Pointer</td><td>Existing press, hover, pointer capture, context menu, scroll; plus wheel events for custom scroll handling and drag and drop between nodes.</td></tr>
 </table>
 
@@ -514,16 +471,14 @@ export default function Main() {
 
 <!-- ───────────────────────────────────────── 14 ─── -->
 <h2 id="tooling">14. Dev, check, build</h2>
+<p>The existing launcher runs Bun scripts. Tooling for an in-process runtime could add the following workflows.</p>
 <table>
-  <tr><th>Command</th><th>Metal behavior</th></tr>
-  <tr><td><code>mirin dev</code></td><td>Bundles both Workers with <code>Bun.build</code> (no Vite), starts the host with the prebuilt or locally built <code>libmirin_metal</code>, watches sources. A UI change rebuilds and restarts only the UI Worker; window state survives because windows live in Rust. React Fast Refresh is a follow-up.</td></tr>
-  <tr><td><code>mirin check</code></td><td>Same <code>CheckDriver</code> scenarios. Runs in an off-screen compositor by default (<code>startHeadlessDisplay</code>), so checks never touch the desktop. Screenshots come from a renderer-side capture command (GPU readback of a window), not the compositor.</td></tr>
-  <tr><td><code>mirin doctor</code></td><td>Adds Metal checks: Vulkan driver, compositor protocols (layer-shell, dmabuf feedback), fonts, GPU selection.</td></tr>
-  <tr><td><code>mirin build</code></td><td>Linux app folder: host, <code>libmirin_metal.so</code>, bundled Workers, resources, icon. No CEF. rpm/deb/AppImage through the existing Linux packagers.</td></tr>
-  <tr><td><code>mirin release</code></td><td>Same updater artifacts and channels; smaller payloads.</td></tr>
-  <tr><td>Native package</td><td><code>@mirinjs/native-metal-linux-x64</code> (and arm64) ships the prebuilt library, like <code>native-core</code>.</td></tr>
+  <tr><th>Workflow</th><th>Goal</th></tr>
+  <tr><td>Development</td><td>Bundle Workers with <code>Bun.build</code> and restart only the UI Worker on a UI change. Windows would survive in Rust.</td></tr>
+  <tr><td>Checks</td><td>Run in an off-screen compositor via <code>startHeadlessDisplay</code>. Capture a window in the renderer and inspect its retained tree, roles, text and test ids.</td></tr>
+  <tr><td>Diagnostics</td><td>Check the Vulkan driver, compositor protocols, fonts and GPU selection.</td></tr>
+  <tr><td>Packaging</td><td>Assemble the host, <code>libmirin_metal.so</code>, Workers, resources and icon into a Linux application directory and distributable packages.</td></tr>
 </table>
-<p>The inspector, event stream, and <code>.mirin/dev/</code> session artifacts from <code>docs/agent-devtools.md</code> apply unchanged. The tree snapshot (<code>snapshot()</code>) returns the retained Metal tree with roles, text, and test ids.</p>
 
 <!-- ───────────────────────────────────────── 15 ─── -->
 <h2 id="desktop">15. Desktop integration</h2>
@@ -541,7 +496,7 @@ export default function Main() {
 <h2 id="budgets">16. Performance budgets</h2>
 <p>Measured by the off-screen benchmark (<code>bench/native.tsx</code>) and added to CI where the hardware allows. A milestone does not close while it regresses a budget.</p>
 <table>
-  <tr><th>Metric</th><th>Budget</th><th>Today (stdio host)</th></tr>
+  <tr><th>Metric</th><th>Budget</th><th>Original baseline (pre-patch stdio host)</th></tr>
   <tr><td>Idle wakeups, idle CPU</td><td>0 wakeups/s, 0% CPU</td><td>0 frames; driver polls nothing</td></tr>
   <tr><td>Input to painted frame</td><td>≤ 1 frame + React work (≤ 16 ms on 60 Hz for small updates)</td><td>22 ms (example browser click)</td></tr>
   <tr><td>Frame (layout + paint), 1k nodes</td><td>≤ 4 ms</td><td>1.3 ms</td></tr>
@@ -554,8 +509,8 @@ export default function Main() {
 <!-- ───────────────────────────────────────── 17 ─── -->
 <h2 id="security">17. Security</h2>
 <ul>
-  <li>The UI Worker has the same privilege boundary as a webview: privileged APIs only through RPC handlers in the App Worker.</li>
-  <li>No network listener: RPC and devtools for Metal use MessagePorts and the existing token-authenticated inspector only in development.</li>
+  <li>Restrict privileged operations to RPC handlers in the App Worker. A Worker by itself does not provide a sandbox.</li>
+  <li>Use MessagePorts for RPC and development tools. Keep the transport local to the process.</li>
   <li>Every FFI input is validated at the boundary (strict serde, length checks); a malformed batch is rejected whole.</li>
   <li>The simulation channel and renderer capture are compiled in but refuse to run in packaged builds unless <code>devtools.production</code> is set.</li>
   <li>Images load from local paths only; the UI Worker fetches and caches remote images, never the renderer.</li>
@@ -567,23 +522,23 @@ export default function Main() {
 
 <h3>R1 · In-process core</h3>
 <ul>
-  <li><code>libmirin_metal</code> cdylib and host bootstrap (<code>mirin_metal_prepare/run</code>), single window, UI in a Worker, notify-pipe events, commands queued to the GPUI loop.</li>
-  <li><strong>Accept:</strong> the example browser runs in-process; benchmark at or below the stdio host; idle wakeups 0; existing headless and sim tests pass over FFI.</li>
+  <li><code>libmirin_metal</code> cdylib and host bootstrap (<code>mirin_metal_prepare/run</code>), single window, UI in a Worker, notify-pipe events, commands queued to the sumi loop.</li>
+  <li><strong>Accept:</strong> the benchmark scenes run in-process; benchmark at or below the stdio host; idle wakeups 0; existing headless and sim tests pass over FFI.</li>
 </ul>
 <h3>R2 · Two Workers, RPC, windows</h3>
 <ul>
-  <li>App Worker running <code>src/main.ts</code>; UI Worker with one root per window; MessagePort RPC; <code>app</code> lifecycle and <code>app.windows</code>; <code>useWindow()</code>; <code>engine</code> and <code>view</code> config (after sign-off).</li>
-  <li><strong>Accept:</strong> <code>examples/hello-metal</code> with a typed RPC call and two windows; unchanged <code>mirinjs</code> unit tests; config validation routes <code>surface</code> and <code>capabilities</code> through the capability check.</li>
+  <li>App Worker running <code>src/main.ts</code>; UI Worker with one root per window; MessagePort RPC; <code>app</code> lifecycle and <code>app.windows</code>; <code>useWindow()</code>; window manifest (after sign-off).</li>
+  <li><strong>Accept:</strong> an example with two windows and a typed RPC call passes the renderer tests and config validation routes <code>surface</code> and <code>capabilities</code> through the capability check.</li>
 </ul>
 <h3>R3 · Retained trees and patches</h3>
 <ul>
   <li>Reconciler emits patch batches; Rust keeps per-window trees; virtualized lists, inputs, and scroll state keyed by node id.</li>
-  <li><strong>Accept:</strong> patch and byte budgets met; example browser and all metal-ui tests pass; batches carry <code>ctx</code> and the renderer rejects unknown contexts.</li>
+  <li><strong>Accept:</strong> patch and byte budgets met; benchmark scenes and all metal-ui tests pass; batches carry <code>ctx</code> and the renderer rejects unknown contexts.</li>
 </ul>
 <h3>R4 · Platform features</h3>
 <ul>
-  <li>Extract <code>mirin-platform</code>; dialogs, clipboard, notifications, global shortcuts, tray on Linux for both flavors; rendered <code>menu.popup</code>.</li>
-  <li><strong>Accept:</strong> a Metal kitchen-sink exercises each API; the CEF flavor's Linux behavior is unchanged.</li>
+  <li>Implement dialogs, clipboard, notifications, global shortcuts, a Linux tray and rendered popup menus.</li>
+  <li><strong>Accept:</strong> an example Metal app exercises each API on Linux.</li>
 </ul>
 <h3>R5 · Input and web shims</h3>
 <ul>
@@ -592,12 +547,12 @@ export default function Main() {
 </ul>
 <h3>R6 · Tooling and packaging</h3>
 <ul>
-  <li><code>mirin dev/check/doctor/build/release</code> for <code>engine: "metal"</code>; renderer capture; native package.</li>
-  <li><strong>Accept:</strong> Anko's Metal app builds an rpm with <code>mirin build</code> and passes <code>mirin check</code> off-screen.</li>
+  <li>Development, checks, diagnostics, renderer capture and native packages (§14).</li>
+  <li><strong>Accept:</strong> Build an RPM for Anko and run its checks off-screen.</li>
 </ul>
 <h3>R7 · Desktop integration and shell surfaces</h3>
 <ul>
-  <li>App identity, activation, session theme, portals; layer, popup, and lock surface roles in the GPUI fork; output events and per-output surfaces.</li>
+  <li>App identity, activation, session theme, portals; layer, popup, and lock surface roles in the sumi engine; output events and per-output surfaces.</li>
   <li><strong>Accept:</strong> a top panel per monitor with an exclusive zone, a launcher overlay, popups that escape their window, and a lock surface on every output, all in a nested compositor; theme follows a live color-scheme switch.</li>
 </ul>
 
@@ -606,21 +561,21 @@ export default function Main() {
 <table>
   <tr><th>#</th><th>Decision</th><th>Outcome</th></tr>
   <tr><td>1</td><td>One UI Worker per app, or per window?</td><td><span class="tag ok">accepted</span> One per app. Revisit only if a real app needs window isolation.</td></tr>
-  <tr><td>2</td><td>Config: <code>engine: "metal"</code>, <code>windows.*.view</code>, <code>windows.*.surface</code></td><td><span class="tag ok">accepted</span> All three, as additive <code>mirinjs/config</code> keys (§10, <code>api-design.md</code> §1a).</td></tr>
+  <tr><td>2</td><td>Window configuration</td><td><span class="tag info">historical</span> The original design included <code>view</code> and <code>surface</code> declarations. A future Metal manifest would require API review.</td></tr>
   <tr><td>3</td><td>Popup menus on Metal</td><td><span class="tag ok">accepted</span> Rendered with metal-ui styling, consistent with the shell.</td></tr>
   <tr><td>4</td><td>Platforms after Linux</td><td><span class="tag ok">accepted</span> Linux only until the desktop shell ships; the design stays portable.</td></tr>
   <tr><td>5</td><td>Event transport</td><td><span class="tag info">default</span> Notify pipe, back-off polling as fallback (§6). Implementation detail; revisit with R1 measurements.</td></tr>
-  <tr><td>6</td><td>Shared platform crate</td><td><span class="tag info">default</span> Extract <code>mirin-platform</code> in R4; both cores link it.</td></tr>
-  <tr><td>7</td><td>Fork policy</td><td><span class="tag info">default</span> GPUI and taffy forks vendored with <code>MIRIN.md</code> change logs; generic fixes upstreamed.</td></tr>
+  <tr><td>6</td><td>Platform services</td><td>Organize desktop services by feature in R4.</td></tr>
+  <tr><td>7</td><td>Fork policy</td><td>See <a href="../../forks/README.md">the engine and forks</a> for maintenance and provenance.</td></tr>
 </table>
 
 <!-- ───────────────────────────────────────── 20 ─── -->
 <h2 id="risks">20. Risks</h2>
 <div class="callout risk">
   <ul>
-    <li><strong>GPUI on a Bun-created main thread.</strong> The stdio host avoided this; R1 must prove GPUI initializes and runs its loop on the thread the Bun host hands over (the CEF flavor proved the same for CEF).</li>
+    <li><strong>sumi on a Bun-created main thread.</strong> The stdio host avoided this; R1 must prove sumi initializes and runs its loop on the thread the Bun host hands over.</li>
     <li><strong>Awaiting a pipe from a Worker.</strong> If Bun's fd streams misbehave in Workers, the back-off poller covers it at some idle cost.</li>
-    <li><strong>Fork maintenance.</strong> Layer-shell and grid changes grow the GPUI diff; rebasing onto new GPUI releases costs time. Mitigation: small, documented patches; upstream what is generic.</li>
+    <li><strong>Fork maintenance.</strong> Record engine changes and the upstream fixes selected for sumi in the fork logs.</li>
     <li><strong>Two JS VMs per app.</strong> Memory per app rises by one VM. Mitigation: budget enforced in CI; shared-VM mode for tiny shell applets if needed.</li>
     <li><strong>Keyboard handling round trip.</strong> Default actions waiting on the UI Worker could add latency; the same-frame deadline keeps typing local.</li>
   </ul>
