@@ -37,7 +37,7 @@ mod title_bar {
     use wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
 
     use super::chrome::{dashi_chrome_manager_v1, dashi_chrome_v1, dashi_glass_v1};
-    use crate::linux::wayland::glass::WirePane;
+    use crate::linux::wayland::glass::{GlassObject, GlassRequest};
     use crate::linux::{WaylandClientStatePtr, get_window};
 
     /// Dashi's `dashi_chrome_manager_v1` global; `None` on every other
@@ -71,35 +71,76 @@ mod title_bar {
             (manager.version() >= dashi_chrome_manager_v1::REQ_GET_GLASS_SINCE)
                 .then(|| Self(manager.get_glass(surface, qh, surface.id())))
         }
+    }
 
-        /// Replaces the panes for the next commit: `clear` for none, else a
-        /// new list (the first `add_pane` after a commit starts one).
-        pub(in crate::linux::wayland) fn set(&self, panes: &[WirePane]) {
-            if panes.is_empty() {
-                self.0.clear();
-            }
-            for pane in panes {
-                let Ok(level) = dashi_glass_v1::Level::try_from(pane.level) else {
-                    continue;
-                };
-                self.0
-                    .add_pane(pane.x, pane.y, pane.width, pane.height, pane.radius, level);
-                // Only with version 3 (`wire_panes` makes no cut before it).
-                if let Some(cut) = pane.cut
-                    && self.0.version() >= dashi_glass_v1::REQ_CUT_PANE_SINCE
-                {
-                    self.0
-                        .cut_pane(cut.origin.x, cut.origin.y, cut.size.width, cut.size.height);
+    impl GlassObject for GlassPanes {
+        /// `request` at the opcode this compositor has it. Dashi's version 5
+        /// put `untint_pane` before `clear` (opcode 3, and `clear` at 4);
+        /// version 6 put it back after `clear` (opcode 4, as this XML has
+        /// it), so every message keeps the opcode 0.10.0 shipped (Dashi's
+        /// D1610). A request a version lacks is not sent: an older Dashi
+        /// cuts nothing (`wire_panes` sends the part that shows) and tints
+        /// every pane.
+        fn send(&self, request: GlassRequest) {
+            let version = self.0.version();
+            match request {
+                GlassRequest::AddPane(pane) => {
+                    // `wire_panes` makes only known levels.
+                    if let Ok(level) = dashi_glass_v1::Level::try_from(pane.level) {
+                        self.0.add_pane(
+                            pane.x,
+                            pane.y,
+                            pane.width,
+                            pane.height,
+                            pane.radius,
+                            level,
+                        );
+                    }
                 }
-                // Only with version 5: an older Dashi tints it.
-                if !pane.tinted && self.0.version() >= dashi_glass_v1::REQ_UNTINT_PANE_SINCE {
-                    self.0.untint_pane();
+                GlassRequest::CutPane(cut) => {
+                    if version >= dashi_glass_v1::REQ_CUT_PANE_SINCE {
+                        self.0.cut_pane(
+                            cut.origin.x,
+                            cut.origin.y,
+                            cut.size.width,
+                            cut.size.height,
+                        );
+                    }
                 }
+                GlassRequest::UntintPane => match version {
+                    0..UNTINT_SINCE => {}
+                    UNTINT_SINCE => self.send_raw(UNTINT_PANE_V5),
+                    _ => self.0.untint_pane(),
+                },
             }
         }
 
-        pub(in crate::linux::wayland) fn destroy(&self) {
+        fn destroy(&self) {
             self.0.destroy();
+        }
+    }
+
+    /// The version `untint_pane` came in, and its opcode there (before
+    /// `clear`); from version 6 it is the generated request's.
+    const UNTINT_SINCE: u32 = 5;
+    const UNTINT_PANE_V5: u16 = 3;
+
+    impl GlassPanes {
+        /// A request with no arguments, by its opcode, for a version whose
+        /// wire this XML no longer has. The backend checks it against the
+        /// XML's message at that opcode (`clear`: no arguments either).
+        fn send_raw(&self, opcode: u16) {
+            let Some(backend) = self.0.backend().upgrade() else {
+                return;
+            };
+            let message = wayland_backend::protocol::Message {
+                sender_id: self.0.id(),
+                opcode,
+                args: Default::default(),
+            };
+            if let Err(error) = backend.send_request(message, None, None) {
+                log::warn!("dashi_glass_v1: request {opcode} not sent: {error}");
+            }
         }
     }
 
@@ -245,15 +286,14 @@ mod title_bar {
         ) -> Option<Self> {
             match *manager {}
         }
+    }
 
-        pub(in crate::linux::wayland) fn set(
-            &self,
-            _panes: &[crate::linux::wayland::glass::WirePane],
-        ) {
+    impl crate::linux::wayland::glass::GlassObject for GlassPanes {
+        fn send(&self, _request: crate::linux::wayland::glass::GlassRequest) {
             match *self {}
         }
 
-        pub(in crate::linux::wayland) fn destroy(&self) {
+        fn destroy(&self) {
             match *self {}
         }
     }
