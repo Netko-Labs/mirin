@@ -11,7 +11,7 @@ mod random;
 mod roles;
 mod screen;
 
-use super::app_name;
+use super::window::app_name;
 
 #[test]
 fn the_driver_names_the_app() {

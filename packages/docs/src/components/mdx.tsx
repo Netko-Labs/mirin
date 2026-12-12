@@ -2,13 +2,13 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 
-export function getMDXComponents(components?: MDXComponents) {
+export function getMDXComponents(components?: MDXComponents): MDXComponents {
   return {
     ...defaultMdxComponents,
     Tab,
     Tabs,
     ...components,
-  } satisfies MDXComponents;
+  };
 }
 
 export const useMDXComponents = getMDXComponents;

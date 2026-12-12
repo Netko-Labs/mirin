@@ -10,7 +10,8 @@
 
 import { usePresence } from "../behaviors/presence.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
-import { type OpenOptions, openName, openSync } from "./lib/openable.ts";
+import { openName, openSync } from "./lib/openable.ts";
+import type { OpenOptions } from "./popup-options.ts";
 
 export interface CollapsibleOptions extends OpenOptions {
   disabled?: boolean;

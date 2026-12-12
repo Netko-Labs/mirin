@@ -1,7 +1,7 @@
 /**
  * The colour names a class like `bg-primary` or `text-muted-foreground`
  * resolves (`muted-foreground` → `mutedForeground`), as `#RRGGBB[AA]`: the
- * translator's own. `translatorTokens` (`../index.tsx`) fills them from the
+ * translator's own. `translatorTokens` (`../styles.tsx`) fills them from the
  * theme's token set.
  */
 

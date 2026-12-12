@@ -4,9 +4,12 @@
 
 use sumi::{div, prelude::*, px, rgba, Div, Stateful, Window};
 
-use super::{RING_OFFSET, RING_WIDTH};
 use crate::tree::ViewProps;
 use crate::window::RootView;
+
+/// The ring (design rule KB-2 in Dashi): 2 px wide, 2 px out from the view.
+const RING_WIDTH: f32 = 2.0;
+const RING_OFFSET: f32 = 2.0;
 
 /// Whether a focusable view draws its ring: it has the keyboard, the keyboard
 /// put it there (`:focus-visible`), and its window is the active one. An
@@ -26,7 +29,7 @@ pub(crate) fn track(
     view: &RootView,
     window: &Window,
 ) -> Stateful<Div> {
-    let Some(handle) = view.focus.handles.get(id) else {
+    let Some(handle) = view.focus.handle(id) else {
         return element;
     };
     element = element.track_focus(handle);

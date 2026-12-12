@@ -7,11 +7,11 @@
 
 import { createContext, createElement, useContext, useEffect } from "react";
 import { useLayer } from "../../behaviors/layer.tsx";
-import { type Align, type Side, usePosition } from "../../behaviors/position.ts";
+import { usePosition } from "../../behaviors/position.ts";
 import { usePresence } from "../../behaviors/presence.ts";
 import { type Roving, type RovingItem, useRoving } from "../../behaviors/roving.ts";
-import type { ChangeDetails } from "../../kernel/controllable.ts";
 import type { PartResult, PrimitiveContext } from "../../kernel/primitive.ts";
+import type { MenuContentOptions, MenuItemOptions } from "../popup-options.ts";
 import { type OpenApi, type OpenState, openApi } from "./openable.ts";
 import { createRegistry } from "./registry.ts";
 
@@ -30,14 +30,6 @@ export const RovingContext = createContext<Roving | null>(null);
 export function menuApi<O, S extends OpenState>(context: PrimitiveContext<O, S>): MenuApi {
   const registry = createRegistry();
   return { ...openApi(context), register: registry.register, items: registry.items };
-}
-
-export interface MenuContentOptions {
-  side?: Side;
-  align?: Align;
-  offset?: number;
-  /** Where the keyboard starts: the first item (default), an item's value, or none. */
-  initialFocus?: "first" | "none" | string;
 }
 
 export const MENU_CONTENT_OPTIONS = ["side", "align", "offset", "initialFocus"] as const;
@@ -81,15 +73,6 @@ export function menuContent(
     wrap: (element) =>
       layer.portal(createElement(RovingContext.Provider, { value: roving }, element)),
   };
-}
-
-export interface MenuItemOptions {
-  value: string;
-  /** What typeahead matches; the value when not given. */
-  textValue?: string;
-  disabled?: boolean;
-  /** Chosen: by press, Space or Enter. The menu closes after. */
-  onSelect?: (details: ChangeDetails) => void;
 }
 
 export const MENU_ITEM_OPTIONS = ["value", "textValue", "disabled", "onSelect"] as const;

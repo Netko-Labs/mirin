@@ -153,7 +153,7 @@ function CounterExample() {
   );
 }
 
-export function Landing() {
+export function Landing(): React.JSX.Element {
   return (
     <div className="metal-home">
       <Header />

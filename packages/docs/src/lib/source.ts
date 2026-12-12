@@ -19,7 +19,7 @@ export const source = loader({
   plugins: [lucideIconsPlugin()],
 });
 
-export async function getLLMText(page: (typeof source)["$inferPage"]) {
+export async function getLLMText(page: (typeof source)["$inferPage"]): Promise<string> {
   const entry = docs.getPage(page.path);
   if (!entry) throw new Error(`Unknown page: ${page.path}`);
   const processed = await entry.getText("processed");

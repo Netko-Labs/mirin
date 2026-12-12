@@ -6,39 +6,7 @@
  * `styleFor`; `translate` builds a fresh one a caller may change.
  */
 
-import { translateFresh } from "./cache.ts";
-import type { ThemeTokens } from "./tokens.ts";
-import type { TwStyle } from "./utilities.ts";
-import type { StyleState } from "./variants.ts";
-
-export { clearStyleCache, styleFor } from "./cache.ts";
+export { clearStyleCache, styleFor, translateFresh as translate, tw } from "./cache.ts";
 export { spacing } from "./scale.ts";
 export { color, type Display, type TwStyle } from "./utilities.ts";
 export { breakpointFloor, emptyState, type StyleState } from "./variants.ts";
-
-/** Translate a class list under `state`. Later classes win, like Tailwind's cascade order. */
-export function translate(
-  className: string | undefined,
-  theme: ThemeTokens,
-  radiusBase: number,
-  state: StyleState,
-): TwStyle {
-  return translateFresh(className, theme, radiusBase, state);
-}
-
-/**
- * Compatibility entry used by components that only need the three style
- * buckets: `tw(theme, ...classes)` with the default (stateless) evaluation.
- */
-export function tw(
-  theme: ThemeTokens,
-  ...classes: Array<string | false | null | undefined>
-): TwStyle {
-  const joined = classes.filter((entry): entry is string => typeof entry === "string").join(" ");
-  return translate(joined, theme, 8, {
-    attrs: {},
-    groups: {},
-    dark: true,
-    viewportWidth: 1280,
-  });
-}

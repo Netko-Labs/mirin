@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBundle, unbundleable, withOwnMeta } from "../src/lib/bundle-build.ts";
@@ -7,7 +7,8 @@ import { cachedBundle } from "../src/lib/bundle-cache.ts";
 
 /** An app in a directory of its own, and a cache of its own. */
 function app(files: Record<string, string>): { dir: string; env: Record<string, string> } {
-  const dir = mkdtempSync(join(tmpdir(), "mirin-metal-bundle-"));
+  // The CLI resolves the entry before bundling. Match Bun's paths even when /var is a symlink.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "mirin-metal-bundle-")));
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(join(dir, name, ".."), { recursive: true });
     writeFileSync(join(dir, name), text);

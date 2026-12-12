@@ -21,7 +21,6 @@ import type { ChangeDetails } from "../kernel/controllable.ts";
 import { createParts, definePrimitive } from "../kernel/index.ts";
 import {
   MENU_CONTENT_OPTIONS,
-  type MenuContentOptions,
   menuContent,
   menuLabel,
   menuSeparator,
@@ -29,6 +28,7 @@ import {
 } from "./lib/menu-parts.ts";
 import { openApi, openState, pressTrigger } from "./lib/openable.ts";
 import { createRegistry, useRegistered } from "./lib/registry.ts";
+import type { MenuContentOptions } from "./popup-options.ts";
 
 export interface SelectItemData {
   value: string;

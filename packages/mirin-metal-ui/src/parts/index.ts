@@ -31,15 +31,15 @@ export {
   Textarea,
   textareaDefinition,
 } from "./input.ts";
-export type { OpenOptions } from "./lib/openable.ts";
 export {
   Listbox,
   type ListboxItemOptions,
   type ListboxOptions,
   listboxPrimitive,
 } from "./listbox.ts";
-export { Menu, type MenuContentOptions, type MenuItemOptions, menuPrimitive } from "./menu.ts";
+export { Menu, menuPrimitive } from "./menu.ts";
 export { Popover, type PopoverContentOptions, popoverPrimitive } from "./popover.ts";
+export type { MenuContentOptions, MenuItemOptions, OpenOptions } from "./popup-options.ts";
 export {
   RadioGroup,
   type RadioGroupOptions,
