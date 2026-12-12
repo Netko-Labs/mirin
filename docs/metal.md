@@ -2143,12 +2143,16 @@ Check DMA-BUF imports on real hardware. Software producers can send the
 
 ### macOS
 
-sumi renders through Apple’s Metal API. CI builds and tests the crate on
-macOS arm64. Its headless tests do not exercise a native window.
+sumi renders through Apple’s Metal API. The host enables
+`sumi-platform/font-kit` for Core Text. Without it the fallback text system
+measures labels but draws no glyphs. The macOS arm64 CI run includes
+[a headless test](../crates/mirin-metal/tests/macos_text.rs) that rasterizes
+a system font glyph and checks for visible pixels.
 
-On Apple Silicon, the real host also passed the Metal UI interaction check
-(`packages/mirin-metal-ui/bench/parts-check.tsx`) with Rust 1.99 and
-`--features sumi-platform/runtime_shaders`. This exercises menu, dialog,
+On Apple Silicon, the Rust examples, React counter, Inks demo and light
+and dark component galleries ran with Rust 1.99 and
+`--features sumi-platform/runtime_shaders`. The Metal UI interaction check
+(`packages/mirin-metal-ui/bench/parts-check.tsx`) exercises menu, dialog,
 select, slider and popover interactions through the simulation channel.
 See [Getting started](getting-started.md) for the Xcode prerequisites.
 

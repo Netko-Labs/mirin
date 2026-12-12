@@ -11,7 +11,8 @@ description = "mirin metal (alpha): GPU-rendered native UI for mirin apps, drawn
 [dependencies]
 # The engine: sumi (forks/sumi; from Zed's GPUI, docs/metal/engine.md).
 sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, features = ["wayland", "x11"] }
-sumi-platform = { path = "../../forks/sumi/crates/sumi-platform", default-features = false, features = ["wayland", "x11"] }
+# Without font-kit, sumi-macos measures text with a stub that draws no glyphs.
+sumi-platform = { path = "../../forks/sumi/crates/sumi-platform", default-features = false, features = ["font-kit", "wayland", "x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Async channel that wakes the window when the driver sends (already in sumi's tree).
@@ -102,6 +103,11 @@ name = "hello"
 
 [[example]]
 name = "counter"
+
+# The macOS platform must be constructed on the process main thread.
+[[test]]
+name = "macos_text"
+harness = false
 
 [[bin]]
 name = "mirin-metal-host"
