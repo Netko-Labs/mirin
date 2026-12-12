@@ -1395,10 +1395,6 @@ export type SimCommand =
  * implementation; the eventual FFI wiring will provide an in-process one.
  */
 /**
- * The stdio host's transport. Toplevel members need the `shell.toplevels`
- * capability (`spawnNativeHost(binary, { capabilities: ["shell.toplevels"] })`).
- */
-/**
  * How the host process ended: its exit code, or the signal that ended it
  * (`code` null). A host that stopped on an error says why on its stderr.
  */
@@ -1407,6 +1403,10 @@ export interface HostExit {
   signal: string | null;
 }
 
+/**
+ * The stdio host's transport. Toplevel members need the `shell.toplevels`
+ * capability (`spawnNativeHost(binary, { capabilities: ["shell.toplevels"] })`).
+ */
 export interface NativeHostTransport extends NativeTransport {
   /**
    * The host process ended, and how; alongside `onClose`, for a driver that
