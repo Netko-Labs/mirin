@@ -3719,7 +3719,8 @@ The engine and the forks live at the repository root (`forks/sumi`, `forks/taffy
 `forks/wgpu`, `forks/gpu-allocator`, `forks/accesskit_unix`,
 `forks/accesskit_atspi_common`, `forks/accesskit_consumer`;
 `forks/README.md` explains the upstream branches and `forks/sumi/README.md`
-the engine). The unit tests inside sumi's crates run from its own
+the engine). The engine tests need `dbus-daemon` for a private test bus
+and a Vulkan driver for the atlas tests. Run them on Linux from its own
 workspace (`cd forks/sumi && cargo test --locked --workspace --lib
 --tests`, see `forks/sumi/README.md`), and CI's `metal` job runs
 them; most of what mirin changed in the engine is tested through this

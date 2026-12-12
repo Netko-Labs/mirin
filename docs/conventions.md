@@ -274,7 +274,10 @@ cargo audit
 ```
 
 Use the [setup notes](getting-started.md) for platform prerequisites.
-On Linux also check Clippy and tests with `--no-default-features`.
+On Linux also run Clippy and tests with `--no-default-features`. The Linux
+engine tests need `dbus-daemon` for the power profile integration test and
+a Vulkan driver for the atlas tests. CI uses Mesa's software Vulkan.
+
 Run the engine's own checks from `forks/sumi`
 
 ```sh

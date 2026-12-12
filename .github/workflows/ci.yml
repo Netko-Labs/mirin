@@ -59,12 +59,13 @@ jobs:
             os: ubuntu-24.04
             # sumi's Linux platform: fontconfig and FreeType for text, xcb and
             # xkbcommon for X11 and keyboards, Wayland's client library. Mesa's
-            # software Vulkan is the device sumi's atlas tests draw on.
+            # software Vulkan runs sumi's atlas tests. Its power profile test
+            # starts a private D-Bus daemon.
             install-build-tools: >-
               sudo apt-get update && sudo apt-get install -y
               libfontconfig-dev libfreetype-dev libwayland-dev libxcb1-dev
               libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev
-              mesa-vulkan-drivers
+              mesa-vulkan-drivers dbus-daemon
           - name: macOS arm64
             os: macos-15
             install-build-tools: "true"
