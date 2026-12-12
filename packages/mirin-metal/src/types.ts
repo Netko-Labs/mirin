@@ -1391,10 +1391,6 @@ export type SimCommand =
   | { kind: "accessaction"; id: string; action: "increment" | "decrement" };
 
 /**
- * The channel to the native renderer. `spawnNativeHost` provides the stdio
- * implementation; the eventual FFI wiring will provide an in-process one.
- */
-/**
  * How the host process ended: its exit code, or the signal that ended it
  * (`code` null). A host that stopped on an error says why on its stderr.
  */
@@ -1403,6 +1399,10 @@ export interface HostExit {
   signal: string | null;
 }
 
+/**
+ * The channel to the native renderer. `spawnNativeHost` provides the stdio
+ * implementation; the eventual FFI wiring will provide an in-process one.
+ */
 /**
  * The stdio host's transport. Toplevel members need the `shell.toplevels`
  * capability (`spawnNativeHost(binary, { capabilities: ["shell.toplevels"] })`).
