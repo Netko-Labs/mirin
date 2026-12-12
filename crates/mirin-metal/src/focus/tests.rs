@@ -299,3 +299,49 @@ fn typing_is_not_the_pointer_leaving(cx: &mut TestAppContext) {
     draw(cx);
     assert_eq!(hovers(&rx), [false]);
 }
+
+/// A web page (an embed, whose producer isn't there) and a view beside it
+/// that changes, as an app's "working" mark does while the page is typed in.
+#[cfg(target_os = "linux")]
+fn page_tree(mark: f32) -> String {
+    format!(
+        r##"{{"type":"view","props":{{"id":"root","fill":true}},"children":[
+  {{"type":"embed","props":{{"id":"page","socket":"/nonexistent/mirin-test/page.sock","width":300,"height":120}}}},
+  {{"type":"view","props":{{"id":"mark","height":{mark}}}}}]}}"##
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn retree(view: &Entity<RootView>, cx: &mut VisualTestContext, json: &str) {
+    let tree = parse_tree(json).expect("the tree parses");
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.set_tree(tree, cx);
+            view.apply_pending_focus(window, cx);
+        })
+    });
+    draw(cx);
+}
+
+#[cfg(target_os = "linux")]
+fn page_has_keyboard(view: &Entity<RootView>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| view.read(cx).embeds.has_keyboard(window, |_| true))
+}
+
+#[cfg(target_os = "linux")]
+#[sumi::test]
+fn a_page_keeps_the_keyboard_when_the_tree_changes_elsewhere(cx: &mut TestAppContext) {
+    let (view, cx, _rx) = open(cx, &page_tree(8.0));
+    press(cx, point(px(50.0), px(50.0)));
+    assert!(page_has_keyboard(&view, cx));
+    // A change beside it: the page's keys stay its own.
+    retree(&view, cx, &page_tree(14.0));
+    assert!(page_has_keyboard(&view, cx));
+    // The page gone: the window takes the keyboard.
+    retree(
+        &view,
+        cx,
+        r##"{"type":"view","props":{"id":"root","fill":true}}"##,
+    );
+    assert!(!page_has_keyboard(&view, cx));
+}
