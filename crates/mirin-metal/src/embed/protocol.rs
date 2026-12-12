@@ -5,7 +5,7 @@
 //!
 //! A `SOCK_SEQPACKET` Unix socket the producer listens on: one message per
 //! packet, little-endian, a `u32` kind first and the fields after it in
-//! order, with no padding. A `frame` carries the buffer's dmabuf as an
+//! order, with no padding. A `frame` carries the buffer's descriptor as an
 //! `SCM_RIGHTS` file descriptor.
 
 /// The version a `hello` names.
@@ -19,7 +19,7 @@ pub(crate) const MAX_MESSAGE: usize = 64;
 pub(crate) enum FromProducer {
     /// `1`: the producer's protocol version, first.
     Hello { version: u32 },
-    /// `2`: a finished frame in `buffer`, whose dmabuf comes with it. A
+    /// `2`: a finished frame in `buffer`, whose descriptor comes with it. A
     /// buffer id names one buffer for the connection's life: the producer
     /// retires it before the id could mean another.
     Frame(FrameInfo),
