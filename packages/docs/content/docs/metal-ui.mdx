@@ -1,50 +1,44 @@
 ---
 title: Metal UI
-description: Build with shadcn/ui components and Tailwind classes on the native renderer.
+description: Build native controls with keyboard behavior and your own styles.
 icon: PanelsTopLeft
 ---
 
-`@mirinjs/metal-ui` ports shadcn/ui to Metal. Its JSX runtime maps tags such
-as `div`, `button`, and `input` to native elements. It translates `className`
-strings into styles without a browser, a stylesheet, or a Tailwind build step.
-
-## Try a component
-
-After the [quickstart](/docs/quickstart), run these commands from the repository root:
-
-```bash
-cd packages/mirin-metal-ui
-bun demo/browser.tsx card-demo
-```
-
-Use the sidebar to compare variants. Try `button-demo`, `input-demo`, and
-`calendar-demo` to see the corresponding components in a native window.
+`@mirinjs/metal-ui` provides unstyled React components. A button handles
+focus and keyboard activation. You choose how it looks. For menus and
+dialogs, compose parts such as a trigger and a content panel.
 
 ## Build a small form
 
-Create `app.tsx` **inside `packages/mirin-metal-ui`**. This package already
-sets `jsx` to `react-jsx` and `jsxImportSource` to `@mirinjs/metal-ui` in
-`tsconfig.json`. Start the app from this directory so Bun uses those settings.
+After the [quickstart](/docs/quickstart), create `app.tsx` inside
+`packages/mirin-metal-ui`. Run it from that directory with `bun app.tsx`.
 
 ```tsx
 import { useState } from "react";
-import { render, spawnNativeHost } from "@mirinjs/metal";
-import { Button, Input, ThemeProvider } from "@mirinjs/metal-ui";
+import { render, spawnNativeHost, Text, View } from "@mirinjs/metal";
+import { Button, Input } from "@mirinjs/metal-ui";
 
 function App() {
   const [name, setName] = useState("");
   return (
-    <ThemeProvider>
-      <div className="flex flex-col gap-4 bg-background p-6">
-        <h1 className="text-xl font-bold">Hello, {name || "Kome"}!</h1>
-        <Input
-          placeholder="Your name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <Button variant="outline" onClick={() => setName("")}>Clear</Button>
-      </div>
-    </ThemeProvider>
+    <View style={{ flex: 1, gap: 16, padding: 24, backgroundColor: "#101114" }}>
+      <Text style={{ color: "#ffffff" }}>Hello, {name || "Kome"}!</Text>
+      <Input
+        placeholder="Your name"
+        value={name}
+        onValueChange={setName}
+        style={{ backgroundColor: "#ffffff", color: "#000000", padding: 12 }}
+      />
+      <Button
+        onPress={() => setName("")}
+        style={({ pressed }) => ({
+          backgroundColor: pressed ? "#39bddb" : "#60e4ff",
+          padding: 12, borderRadius: 8,
+        })}
+      >
+        <Text style={{ color: "#000000" }}>Clear</Text>
+      </Button>
+    </View>
   );
 }
 
@@ -52,17 +46,13 @@ const host = "../../crates/mirin-metal/target/debug/mirin-metal-host";
 render(<App />, spawnNativeHost(host, { title: "Greeting" }));
 ```
 
-```bash
-bun app.tsx
-```
+Type your name, press Tab to focus **Clear**, then press Enter to reset the
+greeting. The button updates its background while pressed.
 
-`ThemeProvider` supplies the design tokens. Metal UI components use familiar
-props like `onClick` and `variant`. The lower-level [native primitives](/docs/primitives)
-use `onPress` and style objects instead.
+## Styling and overlays
 
-## Porting from the web
-
-Start with a self-contained component. Replace its imports, then check the
-layout and keyboard behavior in the native example browser. There is no DOM
-to query. CSS selectors and animations are not generally interchangeable
-with Metal styles. See the [Metal UI compatibility notes](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal-ui/README.md#what-differs-from-the-web).
+Wrap your app in `ThemeProvider` to use theme tokens and add `LayerHost`
+for popups. To use `className`, mount `TailwindStyles` from
+`@mirinjs/metal-ui/tailwind` inside the provider. Explicit styles override
+classes. See the [component gallery](/docs/examples#component-gallery)
+and the [styling limits](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal-ui/README.md#limits).

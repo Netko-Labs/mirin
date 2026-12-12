@@ -17,16 +17,16 @@ bun demo/counter.tsx
 Follow a press from `onPress` to `useState` and back to the number in the
 window. [Read the counter source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/counter.tsx).
 
-## Component browser
+## Component gallery
 
 ```bash
 cd packages/mirin-metal-ui
-bun demo/browser.tsx
+bun gallery/main.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host
 ```
 
-Filter the sidebar by component name. To jump to one example directly,
-pass the file name without `.tsx`, such as `bun demo/browser.tsx dialog-demo`.
-[Browse the example files](https://github.com/Netko-Labs/mirin/tree/main/packages/mirin-metal-ui/demo/examples).
+Compare the same controls styled with objects on the left and Tailwind
+classes on the right. Append `--dark` to try the dark theme.
+[Browse the gallery source](https://github.com/Netko-Labs/mirin/tree/main/packages/mirin-metal-ui/gallery).
 
 ## Typography and motion
 

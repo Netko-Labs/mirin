@@ -33,7 +33,7 @@ const features = [
   {
     icon: PanelsTopLeft,
     title: "Bring your components",
-    body: "Build with the Metal port of shadcn/ui and style it with Tailwind classes.",
+    body: "Style accessible buttons, menus, and dialogs with objects or Tailwind classes.",
     page: "metal-ui",
   },
 ];
