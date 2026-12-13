@@ -67,27 +67,58 @@ function Counter() {
   );
 }
 
-async function invoke(pid: number, title: string): Promise<string> {
-  // PowerShell 7 distributions without the Windows Desktop assemblies can
-  // use the system .NET Framework Automation client. Never replay an Invoke.
-  for (const executable of ["pwsh.exe", "powershell.exe"]) {
-    const client = Bun.spawn(
-      [executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", automation],
-      {
+const clients = ["pwsh.exe", "powershell.exe"].map((executable) => [
+  executable,
+  "-NoLogo",
+  "-NoProfile",
+  "-NonInteractive",
+  "-Command",
+  automation,
+]);
+
+async function invoke(pid: number, title: string, commands = clients): Promise<string> {
+  // Only fall back before Invoke, when PowerShell is missing or the script
+  // could not load the UI Automation assemblies (exit 72).
+  for (const command of commands) {
+    let client: Bun.Subprocess<"ignore", "pipe", "inherit">;
+    try {
+      client = Bun.spawn(command, {
         env: { ...process.env, MIRIN_TEST_PID: String(pid), MIRIN_TEST_TITLE: title },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "inherit",
         timeout: 27_000,
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
+      throw error;
+    }
     const [code, output] = await Promise.all([client.exited, new Response(client.stdout).text()]);
     if (code === 72) continue;
-    expect(code).toBe(0);
+    if (code !== 0) throw new Error(`UI Automation client exited with code ${code}`);
     return output.trim();
   }
-  throw new Error("Windows UI Automation assemblies unavailable");
+  throw new Error("No PowerShell client with Windows UI Automation is available");
 }
+
+test("UI Automation falls back when the first executable or its assemblies are missing", async () => {
+  const fallback = [process.execPath, "-e", "console.log('fallback')"];
+  for (const missing of [
+    [`missing-${crypto.randomUUID()}.exe`],
+    [process.execPath, "-e", "process.exit(72)"],
+  ]) {
+    expect(await invoke(process.pid, "fixture", [missing, fallback])).toBe("fallback");
+  }
+});
+
+test("a failed UI Automation action is never replayed", async () => {
+  await expect(
+    invoke(process.pid, "fixture", [
+      [process.execPath, "-e", "process.exit(1)"],
+      [process.execPath, "-e", "console.log('unexpected retry')"],
+    ]),
+  ).rejects.toThrow("exited with code 1");
+});
 
 test.skipIf(process.platform !== "win32" || !binary)(
   "UI Automation sees the real window's named button and Invoke updates React",
