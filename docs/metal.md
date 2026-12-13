@@ -2135,6 +2135,15 @@ does not track individual video frames. Clear with kind 7 before switching
 pages. The host detaches the layer on clear, disconnect or removal. This
 path requires a matching host and the macOS `CALayerHost` runtime class.
 
+While a kind 9 layer is attached, kind 19 scroll packets also convey
+precise trackpad input. The low four bits of `modifiers` keep their
+keyboard meaning. Bit 4 marks precise deltas. Bits 8–13 and 16–21
+carry the AppKit contact and momentum phase masks respectively
+(began 1, stationary 2, changed 4, ended 8, cancelled 16, may begin 32).
+Zero means no phase information. Preserve zero-distance phase changes.
+Deltas already follow the system scrolling direction and use logical
+pixels at every display scale. Discrete wheels keep the original format.
+
 For kind 8, the host registers a Mach receiver named `dev.netko.toasti.`
 followed by the token in lowercase hex. It replies on the socket with kind
 32, a little-endian `u32` status and the same token. Status 1 means ready,

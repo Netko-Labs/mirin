@@ -93,6 +93,8 @@ pub(crate) enum ToProducer {
     Pointer(Pointer),
     /// `19`: a wheel or touchpad scroll at `x`, `y`, by `dx`, `dy` logical
     /// pixels (positive is right and down, as content moves the other way).
+    /// For macOS remote layers, modifiers also carry precision and gesture
+    /// phases above the keyboard bits (see `embed/scroll.rs`).
     Scroll {
         x: f32,
         y: f32,

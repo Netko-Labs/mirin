@@ -37,6 +37,8 @@ mod link;
 mod link;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod protocol;
+#[cfg(target_os = "macos")]
+mod scroll;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surface;
 

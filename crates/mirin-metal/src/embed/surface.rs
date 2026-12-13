@@ -580,15 +580,22 @@ pub(super) fn render(
                 0,
             );
         })
-        .on_scroll(move |event, _, _| {
+        .on_scroll(move |event, _window, _| {
             let delta = event.delta.pixel_delta(px(40.0));
             let (x, y) = wheel.local(event.position);
+            let modifiers = modifier_bits(&event.modifiers);
+            #[cfg(target_os = "macos")]
+            let modifiers = if event.delta.precise() && wheel.layer.borrow().is_some() {
+                modifiers | super::scroll::precise_flags(_window)
+            } else {
+                modifiers
+            };
             wheel.link.send(&ToProducer::Scroll {
                 x,
                 y,
                 dx: -f32::from(delta.x),
                 dy: -f32::from(delta.y),
-                modifiers: modifier_bits(&event.modifiers),
+                modifiers,
             });
         })
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
