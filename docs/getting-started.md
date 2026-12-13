@@ -49,13 +49,15 @@ To run the native editor regression from the repository root, use
 
 ```sh
 MIRIN_METAL_CHECK=1 MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
-  bun test packages/mirin-metal/test/{editor-native,application-menu,packaged-native}.test.ts
+  bun test packages/mirin-metal/test/{editor-native,application-menu,packaged-native}.test.ts \
+    packages/mirin-metal/test/read-only-native.test.tsx
 ```
 
 The packaged test builds a temporary driver and forwards file arguments
 from a second process. On Windows set the two variables in PowerShell
-and use the `.exe` host path. The Windows CI job runs the launch, editor
-and packaging checks. A native Windows run remains to be confirmed.
+and use the `.exe` host path. The Windows CI job includes launch, editor,
+read-only field, packaging and driver update checks. Windows desktop
+behavior still needs verification on a native machine.
 
 ## Explore the components
 

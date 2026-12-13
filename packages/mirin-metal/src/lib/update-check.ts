@@ -3,18 +3,22 @@ import { join } from "node:path";
 
 import type { UpdateCandidate, UpdateOptions } from "../updates.ts";
 import { privateDirectory } from "./private-directory.ts";
+import { bundleInstaller } from "./update-bundle.ts";
+import { validSizes } from "./update-layout.ts";
 import { driverInstaller } from "./update-linux.ts";
+import { windowsInstaller } from "./update-windows.ts";
 
 type Download = (url: string, options: RequestInit & { decompress: false }) => Promise<Response>;
 type Artifact = Pick<UpdateCandidate, "size" | "sha256" | "release"> & {
   url: string;
   hostSha256?: string;
+  sizes?: number[];
 };
 
 const MANIFEST_LIMIT = 16 * 1024;
 const MIB = 1024 * 1024;
 
-function https(value: unknown): string {
+export function updateUrl(value: unknown): string {
   if (typeof value !== "string" || !/^https:\/\/[^/]/i.test(value) || /[\s\\#]/.test(value)) {
     throw new Error("Expected an HTTPS update URL");
   }
@@ -34,12 +38,17 @@ function decodeBase64(value: unknown, size?: number): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
 
-function record(bytes: Uint8Array, keys: string[], driver = false): Record<string, unknown> {
+function record(bytes: Uint8Array, keys: string[], release = false): Record<string, unknown> {
   const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new Error("Invalid update manifest shape");
+  const version = release && "version" in value ? value.version : undefined;
   const expected =
-    driver && "version" in value && value.version === 2 ? [...keys, "kind", "hostSha256"] : keys;
+    version === 2
+      ? [...keys, "kind", "hostSha256"]
+      : version === 3
+        ? [...keys, "kind", "sizes"]
+        : keys;
   if (
     Object.keys(value).length !== expected.length ||
     !expected.every((key) => Object.hasOwn(value, key))
@@ -57,7 +66,7 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
   );
   const { release, size, sha256 } = value;
   if (
-    (value.version !== 1 && value.version !== 2) ||
+    (value.version !== 1 && value.version !== 2 && value.version !== 3) ||
     value.appId !== id ||
     value.platform !== process.platform ||
     value.arch !== process.arch ||
@@ -73,16 +82,27 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
   ) {
     throw new Error("Invalid release or incompatible update target");
   }
-  const artifact = { release, size, sha256, url: https(value.url) };
+  const artifact = { release, size, sha256, url: updateUrl(value.url) };
   if (value.version === 1) return artifact;
+  if (value.version === 3) {
+    if (value.kind !== "bundle" || !validSizes(value.sizes, size, process.platform))
+      throw new Error("Invalid whole application update");
+    return { ...artifact, sizes: value.sizes };
+  }
   const { hostSha256 } = value;
+  const kind =
+    process.platform === "linux"
+      ? "linux-driver"
+      : process.platform === "win32"
+        ? "windows-driver"
+        : undefined;
   if (
-    process.platform !== "linux" ||
-    value.kind !== "linux-driver" ||
+    !kind ||
+    value.kind !== kind ||
     typeof hostSha256 !== "string" ||
     !/^[0-9a-f]{64}$/.test(hostSha256)
   )
-    throw new Error("Invalid Linux driver update");
+    throw new Error("Invalid driver update");
   return { ...artifact, hostSha256 };
 }
 
@@ -184,7 +204,7 @@ export async function checkPinnedUpdate(
   ]);
   const manifest = new Uint8Array(MANIFEST_LIMIT);
   let offset = 0;
-  await readUpdate(download, https(manifestUrl), MANIFEST_LIMIT, 15_000, (bytes) => {
+  await readUpdate(download, updateUrl(manifestUrl), MANIFEST_LIMIT, 15_000, (bytes) => {
     manifest.set(bytes, offset);
     offset += bytes.byteLength;
   });
@@ -204,7 +224,11 @@ export async function checkPinnedUpdate(
     });
     return pending;
   };
-  const installAndRestart = driverInstaller(appId, artifact, downloadOnce);
+  const installAndRestart = artifact.sizes
+    ? bundleInstaller(appId, { ...artifact, sizes: artifact.sizes }, downloadOnce)
+    : process.platform === "win32"
+      ? windowsInstaller(appId, artifact, downloadOnce)
+      : driverInstaller(appId, artifact, downloadOnce);
   return {
     release: artifact.release,
     size: artifact.size,

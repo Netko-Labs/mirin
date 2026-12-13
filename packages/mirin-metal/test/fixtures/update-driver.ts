@@ -1,4 +1,6 @@
-/** Used only in the temporary Linux installation created by update-linux.test.ts. */
+/** A signed local fixture for driver-only and whole application releases. */
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { checkPinnedUpdate } from "../../src/lib/update-check.ts";
 
 const key = process.env.MIRIN_TEST_UPDATE_KEY;
@@ -12,10 +14,42 @@ const candidate = await checkPinnedUpdate(
   },
   "cache",
   async (url) =>
-    new Response(Bun.file(url.endsWith("/manifest") ? "manifest.json" : "release/app")),
+    new Response(
+      Bun.file(
+        url.endsWith("/manifest")
+          ? "manifest.json"
+          : url.endsWith("/bundle")
+            ? "packed/application.bin"
+            : "release/app",
+      ),
+    ),
 );
-if (!candidate?.installAndRestart) throw new Error("Expected a Linux update");
+if (!candidate?.installAndRestart) throw new Error("Expected an installable update");
 const veto = await candidate.installAndRestart(() => false);
 if (veto !== false) throw new Error("Ignored veto");
+if (process.env.MIRIN_TEST_BUNDLE === "1") {
+  // Change the private staged copy while the application is confirming quit.
+  const next = join(
+    "Original.app.previous",
+    "Original.app",
+    process.platform === "darwin" ? "Contents/MacOS" : "",
+    "mirin-metal-host",
+  );
+  let refused = false;
+  try {
+    await candidate.installAndRestart(async () => {
+      const bytes = await readFile(next);
+      bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
+      await writeFile(next, bytes);
+      return true;
+    });
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes("prepared update changed"))
+      throw error;
+    refused = true;
+  }
+  if (!refused) throw new Error("Accepted a changed update");
+  console.log("rejected changed host");
+}
 await candidate.installAndRestart(() => true);
 throw new Error("Expected a restart");

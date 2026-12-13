@@ -100,11 +100,12 @@ That layer is future work. See [runtime design, section 10](metal/spec.html#conf
 
 ## Desktop services and distribution
 
-The [desktop API proposal](metal/desktop.md) is implemented in the alpha
-and awaits owner sign-off. It covers `createApplication`, named windows,
+The owner approved the [desktop API](metal/desktop.md) and selectable
+read-only fields on 2026-12-12. The alpha includes `createApplication`, named windows,
 cancellable quit, per-host `desktop` services, launch forwarding, app paths,
 login items, native macOS application menus, local crash reports, update
-staging, Linux driver installation and `mirin-metal build`.
+staging, driver updates on Linux and Windows, application updates on macOS
+and Linux, `mirin-metal build` and `mirin-metal pack-update`.
 The menu API replaces a host's command list in one request. A listener
 receives a command ID only for the current accepted menu. The optional
 `UpdateCandidate.installAndRestart` requires explicit quit consent.
@@ -112,6 +113,12 @@ The [editor demo](../packages/mirin-metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`
 with a required `desktop` object. Existing custom transports can omit it.
+
+Use `<TextInput readOnly value={text} />` to keep selection, focus and copy
+while refusing user edits. The application can still change the value.
+`accessibilityState.readonly` alone describes a field to assistive technology
+and does not control editing. See the [field protocol](metal.md#read-only-fields)
+for compatibility with older hosts.
 
 ## 1a2. Embedded surfaces
 

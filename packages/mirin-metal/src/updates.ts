@@ -18,9 +18,9 @@ export interface UpdateCandidate {
   readonly sha256: string;
   /** Download and verify this artifact. Returns a private local filename. */
   stage(): Promise<string>;
-  /** Only for a signed Linux driver release in its matching packaged app.
+  /** Only for a supported signed release in its matching packaged app.
    * Return true from quit once all documents and owned resources are closed.
-   * A veto resolves to false. A successful restart replaces this process. */
+   * A veto resolves to false. A successful restart ends this process. */
   installAndRestart?(quit: () => boolean | Promise<boolean>): Promise<false>;
 }
 

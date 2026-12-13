@@ -78,8 +78,10 @@ Each host negotiates its own desktop request channel. Replies carry a
 request ID scoped to that process. The driver validates them separately
 from tree events. The Rust event loop dispatches requests on the UI thread.
 File choosers can wait for a person without blocking another host or
-stopping rendering. Linux portals and macOS menus, status items and
-global shortcuts send events through the existing host channels. A menu
+stopping rendering. Linux portals, macOS menus and status items, Windows
+tray callbacks and global shortcuts use the existing host channels.
+The Windows host handles native messages on the UI thread and restores
+taskbar progress when Explorer recreates a window's button. A menu
 belongs to a single host, so the active window receives its own commands.
 
 On Linux a host may create a Wayland layer or session-lock surface. Each
@@ -100,8 +102,12 @@ source archive that builds the host offline.
 `mirin-metal build` compiles an app for the current machine and places the
 supplied host beside the standalone driver. The [desktop guide](metal/desktop.md)
 covers the resulting layout, platform integration and update staging.
-The compiler embeds the app ID. A signed Linux driver release can restart
-a matching user-owned installation after its quit handler approves.
+The compiler embeds the app ID. The Bun driver authenticates the update
+manifest and checks the artifact before a matching packaged application
+can install it. Version 2 replaces only the driver on Linux or Windows and
+pins the existing host digest. Version 3 exchanges complete app directories
+on macOS or Linux. Both paths recheck the files after explicit quit consent,
+keep the previous build and attempt rollback on a failed launch.
 
 For automated checks use the host's simulation channel. Set
 `MIRIN_METAL_CHECK=1` for deterministic interactions and wait for the

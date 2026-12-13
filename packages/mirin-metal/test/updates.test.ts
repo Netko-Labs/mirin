@@ -88,7 +88,7 @@ test("verify before exposing an update and stage only after explicit approval", 
   }
 });
 
-test("only a signed Linux driver declaration can request installation", async () => {
+test("Linux driver updates require the exact signed declaration and a compiled app", async () => {
   const driver = { version: 2, kind: "linux-driver", hostSha256: "a".repeat(64) };
   for (const bad of [
     { version: 2 },
@@ -108,6 +108,32 @@ test("only a signed Linux driver declaration can request installation", async ()
   if (process.platform === "linux") {
     const candidate = await request;
     // Even a valid Linux payload cannot install from an unpackaged Bun script.
+    expect(candidate?.release).toBe(4);
+    expect(candidate?.installAndRestart).toBeUndefined();
+  } else await expect(request).rejects.toThrow();
+});
+
+test("whole application releases accept only signed component lengths for this platform", async () => {
+  const sizes = process.platform === "darwin" ? [3, 3, 3, 3] : [6, 6];
+  const bundle = { version: 3, kind: "bundle", sizes };
+  for (const fields of [
+    { ...bundle, kind: "linux-driver" },
+    { ...bundle, paths: ["app"] },
+    { ...bundle, hostSha256: "b".repeat(64) },
+    { ...bundle, sizes: [12] },
+    { ...bundle, sizes: sizes.map(() => 0) },
+    { ...bundle, size: 14 },
+    { ...bundle, version: 2 },
+  ]) {
+    const manifest = await signed(fields);
+    await expect(
+      checkPinnedUpdate(options, cache, async () => Response.json(manifest)),
+    ).rejects.toThrow();
+  }
+  const manifest = await signed(bundle);
+  const request = checkPinnedUpdate(options, cache, async () => Response.json(manifest));
+  if (process.platform === "darwin" || process.platform === "linux") {
+    const candidate = await request;
     expect(candidate?.release).toBe(4);
     expect(candidate?.installAndRestart).toBeUndefined();
   } else await expect(request).rejects.toThrow();

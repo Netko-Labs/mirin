@@ -146,7 +146,9 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
       await signLocalBundle(bundle);
     } else if (process.platform === "linux") {
       const launcher = join(await realpath(parent), basename(output), executable);
-      await writeFile(join(stage, `${id}.desktop`), desktopEntry(options, launcher));
+      await writeFile(join(stage, `${id}.desktop`), desktopEntry(options, launcher), {
+        mode: 0o644,
+      });
     }
     // Reserve a new destination. Never merge with or overwrite an existing build.
     await mkdir(output, { mode: 0o755 });

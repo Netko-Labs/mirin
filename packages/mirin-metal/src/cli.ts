@@ -22,6 +22,7 @@ const USAGE = [
   "usage: mirin-metal run [--dev] [bun flags] <entry> [args…]",
   "       mirin-metal build <entry> --id <app.id> --host <binary> --out <new directory>",
   "       Linux build options: [--scheme <url-scheme>] [--mime <type/subtype>]",
+  "       mirin-metal pack-update <application> --id <app.id> --release <number> --url <https-url> --out <new directory>",
 ].join("\n");
 /** The builder's own verb (`mirin-metal __bundle <entry>`), started by `run`. */
 const BUILD = "__bundle";
@@ -79,6 +80,18 @@ async function buildInBackground(entry: string, env: Record<string, string>): Pr
 }
 
 const [verb, ...rest] = Bun.argv.slice(2);
+if (verb === "pack-update") {
+  const { packUpdate } = await import("./lib/update-pack.ts");
+  try {
+    await packUpdate(rest);
+    console.log("Wrote application.bin and payload.json. Sign the payload before publication.");
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Could not pack the application");
+    console.error(USAGE);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 if (verb === "build") {
   const { buildApplication, parseBuild } = await import("./lib/build-application.ts");
   try {
