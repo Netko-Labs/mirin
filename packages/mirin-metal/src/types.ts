@@ -1185,6 +1185,10 @@ export type NativeEvent =
       desktop?: 1;
       /** This host supports native application menu commands. */
       applicationMenu?: boolean;
+      /** The host understands window bounds and always-on-top requests. */
+      windowPlacement?: boolean;
+      /** The host can report display changes and system sleep and wake events. */
+      desktopEvents?: boolean;
       settle?: boolean;
       activation?: boolean;
       rebase?: boolean;

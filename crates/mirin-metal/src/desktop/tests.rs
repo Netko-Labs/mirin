@@ -27,6 +27,9 @@ fn only_a_single_positive_safe_id_can_name_a_request() {
 fn malformed_operations_keep_their_id_without_triggering_side_effects() {
     for request in [
         json!({"id":1,"op":"unknown"}),
+        json!({"id":1,"op":"setAlwaysOnTop","enabled":1}),
+        json!({"id":1,"op":"setAlwaysOnTop"}),
+        json!({"id":1,"op":"windowBounds","x":1}),
         json!({"id":1,"op":"focus","extra":true}),
         json!({"id":1,"op":"openDialog","directory":false}),
         json!({"id":1,"op":"openDialog","directory":0,"multiple":1}),
@@ -93,6 +96,9 @@ async fn a_hidden_host_answers_clipboard_and_rejects_window_requests(cx: &mut Te
         json!({"id":5, "op":"openDialog", "directory":true, "multiple":true}),
         json!({"id":3, "op":"writeText", "text":1}),
         json!({"id":6, "op":"displays"}),
+        json!({"id":7, "op":"windowBounds"}),
+        json!({"id":10,"op":"setAlwaysOnTop","enabled":true}),
+        json!({"id":11,"op":"setWindowBounds","bounds":{"displayId":0,"x":0,"y":0,"width":700,"height":500}}),
     ] {
         desktop
             .dispatch(parse(command), None, tx.clone(), &mut cx.to_async())
@@ -105,7 +111,10 @@ async fn a_hidden_host_answers_clipboard_and_rejects_window_requests(cx: &mut Te
             other => panic!("unexpected event {other:?}"),
         })
         .collect();
-    assert_eq!(replies.len(), 6);
+    assert_eq!(replies.len(), 9);
+    for (reply, id) in replies[6..].iter().zip([7, 10, 11]) {
+        assert_eq!(*reply, json!({"id":id,"error":"unavailable"}));
+    }
     assert_eq!(replies[0], json!({"id":2,"result":null}));
     assert_eq!(replies[1], json!({"id":9,"result":"α\nβ"}));
     assert_eq!(replies[2], json!({"id":8,"error":"unavailable"}));

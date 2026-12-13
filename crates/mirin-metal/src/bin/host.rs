@@ -386,6 +386,12 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
 
 /// One interaction event as the line the driver reads.
 fn event_line(event: &NativeUiEvent) -> serde_json::Value {
+    if let EventKind::DisplayChange { kind, id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(),"kind":kind,"id":id});
+    }
+    if matches!(event.kind, EventKind::SystemSleep | EventKind::SystemWake) {
+        return serde_json::json!({"type":event.kind.name()});
+    }
     if let EventKind::ApplicationMenu { revision, id } = &event.kind {
         return serde_json::json!({"type":event.kind.name(), "revision":revision, "id":id});
     }
@@ -795,13 +801,10 @@ fn main() {
         "{ACCESS_ROLES_MARKER}: roles, states, values, relations and actions for screen readers; \
          {STATE_LOOKS_MARKER}: pressed and hovered looks the host draws"
     ));
-    write_line(&serde_json::json!({
+    let mut protocol = serde_json::json!({
         "type": "protocol",
         "nodeId": "root",
         "patches": PATCH_PROTOCOL,
-        // Correlated OS service requests. An operation may still be unsupported.
-        "desktop": 1,
-        "applicationMenu": cfg!(target_os = "macos"),
         // This host takes the `settle` simulation and answers `settled`.
         "settle": true,
         // And the `activate` and `deactivate` window simulations.
@@ -907,7 +910,18 @@ fn main() {
         // placed by the app (`Window::set_window_controls_origin`); the
         // `chrome` event says `movable` where the platform does it.
         "windowControlsOrigin": true,
-    }));
+    });
+    // Correlated desktop requests. A platform may lack individual operations.
+    protocol["desktop"] = 1.into();
+    protocol["applicationMenu"] = cfg!(target_os = "macos").into();
+    protocol["windowPlacement"] = cfg!(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "windows"
+    ))
+    .into();
+    protocol["desktopEvents"] = true.into();
+    write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
     // open it again as often as the driver asks (a resident host).
@@ -1116,6 +1130,28 @@ fn initial_tree(options: &NativeUiOptions) -> mirin_metal::NodeSpec {
 #[cfg(test)]
 mod line_tests {
     use super::{parse_host_line, HostLine};
+
+    #[test]
+    fn desktop_notifications_do_not_impersonate_node_events() {
+        use mirin_metal::{DisplayChange, EventKind, NativeUiEvent};
+        use serde_json::json;
+        let emit = |kind| {
+            super::event_line(&NativeUiEvent {
+                kind,
+                node_id: "root".into(),
+                bounds: None,
+            })
+        };
+        assert_eq!(emit(EventKind::SystemSleep), json!({"type":"systemSleep"}));
+        assert_eq!(emit(EventKind::SystemWake), json!({"type":"systemWake"}));
+        assert_eq!(
+            emit(EventKind::DisplayChange {
+                kind: DisplayChange::Removed,
+                id: 0
+            }),
+            json!({"type":"displayChange","kind":"removed","id":0})
+        );
+    }
 
     #[test]
     fn a_settle_is_a_simulation_line() {

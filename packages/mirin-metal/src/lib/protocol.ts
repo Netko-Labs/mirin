@@ -7,6 +7,8 @@ type Capability = Exclude<keyof Protocol, "type" | "nodeId" | "patches" | "deskt
 // A newer host may also send flags this driver doesn't understand.
 const CAPABILITIES = Object.keys({
   applicationMenu: true,
+  windowPlacement: true,
+  desktopEvents: true,
   settle: true,
   activation: true,
   rebase: true,

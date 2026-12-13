@@ -14,6 +14,9 @@ mod launcher;
 mod linux;
 mod menu;
 mod notify;
+mod placement;
+mod signals;
+pub(crate) use signals::observe;
 #[cfg(target_os = "linux")]
 mod screenshot;
 #[cfg(target_os = "macos")]
@@ -196,6 +199,11 @@ impl Desktop {
                         .flatten()
                 });
                 cx.update(|app| display::displays(app, current))
+            }
+            Operation::WindowBounds {}
+            | Operation::SetWindowBounds { .. }
+            | Operation::SetAlwaysOnTop { .. } => {
+                placement::run(op, window.filter(|_| !self.surface), cx).await
             }
             Operation::PowerMode {} => {
                 let mode = cx.update(|app| app.power_mode());

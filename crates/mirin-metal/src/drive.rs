@@ -834,6 +834,8 @@ impl Drive {
         mut asked: UnboundedReceiver<SimCommand>,
         cx: &mut AsyncApp,
     ) {
+        // One set of OS listeners for this host, even across deferred opens.
+        let _observers = cx.update(|app| crate::desktop::observe(app, self.events.clone()));
         loop {
             let mut batch = Vec::new();
             if !self.settle_waits() && !self.after_settle.is_empty() {

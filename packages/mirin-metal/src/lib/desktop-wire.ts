@@ -4,6 +4,7 @@ import {
   type DesktopDisplay,
   DesktopError,
   type DesktopServices,
+  type DesktopWindowBounds,
   type GlobalShortcut,
   type PowerMode,
   type TrayOptions,
@@ -15,6 +16,7 @@ export type DesktopCommand =
       op:
         | "readText"
         | "displays"
+        | "windowBounds"
         | "focus"
         | "minimize"
         | "toggleZoom"
@@ -23,6 +25,8 @@ export type DesktopCommand =
         | "powerMode";
     }
   | { op: "writeText"; text: string }
+  | { op: "setWindowBounds"; bounds: DesktopWindowBounds }
+  | { op: "setAlwaysOnTop"; enabled: boolean }
   | { op: "openExternal"; url: string }
   | { op: "openPath" | "revealPath"; path: string }
   | { op: "openDialog"; directory: boolean; multiple: boolean }
@@ -48,6 +52,9 @@ export type EventServices = Pick<
   | "onGlobalShortcut"
   | "setApplicationMenu"
   | "onApplicationMenu"
+  | "onDisplayChange"
+  | "onSystemSleep"
+  | "onSystemWake"
 >;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,13 +108,33 @@ function hasBounds(value: unknown): boolean {
   );
 }
 
+export function isDisplayId(id: unknown): id is number {
+  return typeof id === "number" && Number.isSafeInteger(id) && id >= 0;
+}
+
+function isWindowBounds(value: unknown): value is DesktopWindowBounds {
+  if (!isRecord(value) || Object.keys(value).length !== 5) return false;
+  const { displayId, x, y, width, height } = value;
+  return (
+    isDisplayId(displayId) &&
+    typeof x === "number" &&
+    Math.abs(x) <= 1_000_000 &&
+    typeof y === "number" &&
+    Math.abs(y) <= 1_000_000 &&
+    typeof width === "number" &&
+    width >= 1 &&
+    width <= 16_384 &&
+    typeof height === "number" &&
+    height >= 1 &&
+    height <= 16_384
+  );
+}
+
 function isDisplay(value: unknown): value is DesktopDisplay {
   if (!isRecord(value) || !hasBounds(value) || !hasBounds(value.workArea)) return false;
   const { id, scale } = value;
   return (
-    typeof id === "number" &&
-    Number.isSafeInteger(id) &&
-    id >= 0 &&
+    isDisplayId(id) &&
     (scale === null || (typeof scale === "number" && Number.isFinite(scale) && scale > 0))
   );
 }
@@ -135,6 +162,15 @@ export function desktopServices(request: DesktopRequest, events: EventServices):
         { op: "displays" },
         (value): value is DesktopDisplay[] => Array.isArray(value) && value.every(isDisplay),
       ),
+    windowBounds: () => request({ op: "windowBounds" }, isWindowBounds),
+    setWindowBounds(value) {
+      if (!isRecord(value)) return invalid();
+      // A queued request must keep the exact frame validated before negotiation.
+      const bounds = { ...value };
+      return isWindowBounds(bounds) ? acknowledge({ op: "setWindowBounds", bounds }) : invalid();
+    },
+    setAlwaysOnTop: (enabled) =>
+      typeof enabled === "boolean" ? acknowledge({ op: "setAlwaysOnTop", enabled }) : invalid(),
     focus: () => acknowledge({ op: "focus" }),
     minimize: () => acknowledge({ op: "minimize" }),
     toggleZoom: () => acknowledge({ op: "toggleZoom" }),

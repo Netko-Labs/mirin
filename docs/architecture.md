@@ -84,6 +84,15 @@ The Windows host handles native messages on the UI thread and restores
 taskbar progress when Explorer recreates a window's button. A menu
 belongs to a single host, so the active window receives its own commands.
 
+A host subscribes to sumi display, sleep and wake notifications once for
+its driver loop. The subscriptions survive a deferred hide and end with the
+loop. The driver can read and change a regular window's outer frame in
+display-local coordinates. The host fits the frame to an available work
+area on each request. Frame changes on AppKit and Win32 can synchronously
+deliver window events, so the host releases the sumi window borrow before
+invoking those native setters. X11 requests run while the borrowed XCB
+connection is live.
+
 On Linux a host may create a Wayland layer or session-lock surface. Each
 targets one output. A lock surface requires an explicit `unlock()`. A host
 exit alone leaves the session locked. The optional `shell.toplevels`

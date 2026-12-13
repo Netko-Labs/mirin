@@ -1,4 +1,5 @@
 import { DesktopError, type DesktopErrorCode, type DesktopServices } from "../desktop.ts";
+import type { NativeEvent } from "../types.ts";
 import { desktopEvents } from "./desktop-events.ts";
 import { type DesktopCommand, desktopServices } from "./desktop-wire.ts";
 
@@ -8,9 +9,14 @@ interface Pending {
   fail(code: DesktopErrorCode): void;
 }
 
+type DesktopCapabilities = Pick<
+  Extract<NativeEvent, { type: "protocol" }>,
+  "applicationMenu" | "windowPlacement" | "desktopEvents"
+>;
+
 interface DesktopChannel {
   services: DesktopServices;
-  announce(version: 1 | undefined, applicationMenu?: boolean): void;
+  announce(version: 1 | undefined, capabilities?: DesktopCapabilities): void;
   command(line: string): void;
   receive(record: Record<string, unknown>): boolean;
   close(): void;
@@ -36,6 +42,8 @@ export function desktopChannel(
   let closed = false;
   let supported: boolean | undefined;
   let menus = false;
+  let placement = false;
+  let notifications = false;
   let nextId = 1;
   let handshake: ReturnType<typeof setTimeout> | undefined;
   const waiting: Array<() => void> = [];
@@ -60,11 +68,21 @@ export function desktopChannel(
     }
   }
 
-  function announce(version: 1 | undefined, applicationMenu = false): void {
+  function announce(version: 1 | undefined, capabilities: DesktopCapabilities = {}): void {
     clearTimeout(handshake);
     supported = version === 1;
-    menus = applicationMenu;
+    menus = capabilities.applicationMenu === true;
+    placement = capabilities.windowPlacement === true;
+    notifications = supported && capabilities.desktopEvents === true;
     for (const send of waiting.splice(0)) send();
+  }
+
+  function supports(op: DesktopCommand["op"]): boolean {
+    if (!supported) return false;
+    if (op === "setApplicationMenu") return menus;
+    if (op === "windowBounds" || op === "setWindowBounds" || op === "setAlwaysOnTop")
+      return placement;
+    return true;
   }
 
   function take(id: number): Pending | undefined {
@@ -84,7 +102,7 @@ export function desktopChannel(
     return new Promise<T>((resolve, reject) => {
       const fail = (code: DesktopErrorCode): void => reject(new DesktopError(code));
       const send = (): void => {
-        if (closed || !supported || (command.op === "setApplicationMenu" && !menus)) {
+        if (closed || !supports(command.op)) {
           fail(closed ? "unavailable" : "unsupported");
           return;
         }
@@ -132,7 +150,7 @@ export function desktopChannel(
       else transmit(line);
     },
     receive(record) {
-      if (record.type !== "desktop") return events.receive(record);
+      if (record.type !== "desktop") return events.receive(record, notifications);
       const { id, result, error } = record;
       if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return true;
       const item = take(id);

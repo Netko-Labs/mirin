@@ -12,6 +12,14 @@ export interface DesktopServices {
   revealPath(path: string): Promise<void>;
   /** A snapshot of the displays the host can see. */
   displays(): Promise<DesktopDisplay[]>;
+  /** Listen for display changes. Call displays() for a fresh snapshot. Returns an unsubscribe function. */
+  onDisplayChange(listener: (change: DesktopDisplayChange) => void): () => void;
+  /** The outer window frame relative to its display in logical pixels. */
+  windowBounds(): Promise<DesktopWindowBounds>;
+  /** Fit the frame to the requested display's work area. A missing display falls back to the current one. */
+  setWindowBounds(bounds: DesktopWindowBounds): Promise<void>;
+  /** Ask the window manager to keep this window above regular windows. */
+  setAlwaysOnTop(enabled: boolean): Promise<void>;
   focus(): Promise<void>;
   minimize(): Promise<void>;
   toggleZoom(): Promise<void>;
@@ -22,6 +30,10 @@ export interface DesktopServices {
   saveDialog(options: SaveDialogOptions): Promise<string | null>;
   notify(title: string, body: string): Promise<void>;
   powerMode(): Promise<PowerMode>;
+  /** Listen for the system going to sleep. Returns an unsubscribe function. */
+  onSystemSleep(listener: () => void): () => void;
+  /** Listen for the system waking from sleep. Returns an unsubscribe function. */
+  onSystemWake(listener: () => void): () => void;
   preventIdleSleep(enabled: boolean): Promise<void>;
   /** Ask the user for a screenshot. Returns an absolute path or null on cancellation. */
   captureScreenshot(): Promise<string | null>;
@@ -106,6 +118,16 @@ export interface DesktopDisplay extends DisplayBounds {
   workArea: DisplayBounds;
   /** May be unknown on displays other than the window's current display. */
   scale: number | null;
+}
+
+export interface DesktopDisplayChange {
+  kind: "added" | "removed" | "changed";
+  id: number;
+}
+
+/** Position from the display's top-left corner. Width and height include window decorations. */
+export interface DesktopWindowBounds extends DisplayBounds {
+  displayId: number;
 }
 
 export type PowerMode = "unknown" | "lowPower" | "balanced" | "highPower";

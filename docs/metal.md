@@ -88,6 +88,26 @@ produces `{"type":"applicationMenu","revision":4,"id":"save"}`, where
 the revision is the request ID of the installation. The driver discards
 stale revisions and unknown or disabled IDs.
 
+`"windowPlacement":true` with `"desktop":1` enables `windowBounds`,
+`setWindowBounds` and `setAlwaysOnTop`. A frame uses named fields and
+logical pixels relative to its display. Display IDs can be zero. Requests
+to an older host fail locally with `unsupported`. These are desktop
+requests, separate from the existing content-size command.
+
+```json
+{"desktop":{"id":3,"op":"windowBounds"}}
+{"type":"desktop","id":3,"result":{"displayId":0,"x":50,"y":60,"width":700,"height":440}}
+{"desktop":{"id":4,"op":"setWindowBounds","bounds":{"displayId":0,"x":80,"y":90,"width":700,"height":440}}}
+{"desktop":{"id":5,"op":"setAlwaysOnTop","enabled":true}}
+```
+
+`"desktopEvents":true` with `"desktop":1` enables host-wide notifications
+without a request ID or node ID. The display ID in
+`{"type":"displayChange","id":0,"kind":"removed"}` identifies the affected
+display. The other kinds are `added` and `changed`. The driver can request
+an updated snapshot with `displays`. Power events use only the type field,
+`{"type":"systemSleep"}` or `{"type":"systemWake"}`.
+
 See the [operation schemas](../crates/mirin-metal/src/desktop/wire.rs)
 and [desktop services guide](metal/desktop.md) for inputs, return values,
 OS requirements and the standalone build flow. Simulated and accessibility

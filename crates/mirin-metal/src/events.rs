@@ -18,8 +18,23 @@ pub struct NativeUiEvent {
     pub bounds: Option<LayoutNode>,
 }
 
+/// A display was added, removed or had its properties changed.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DisplayChange {
+    Added,
+    Removed,
+    Changed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventKind {
+    /// The host's display list or a connected display's properties changed.
+    DisplayChange { id: u64, kind: DisplayChange },
+    /// The OS reports that it is preparing to sleep.
+    SystemSleep,
+    /// The OS reports that it has woken.
+    SystemWake,
     /// A correlated response to the driver's desktop request.
     Desktop(crate::DesktopReply),
     /// The OS activated a global shortcut registered by this host.
@@ -277,6 +292,9 @@ impl EventKind {
         match self {
             EventKind::Press(_) => "press",
             EventKind::Desktop(_) => "desktop",
+            EventKind::DisplayChange { .. } => "displayChange",
+            EventKind::SystemSleep => "systemSleep",
+            EventKind::SystemWake => "systemWake",
             EventKind::GlobalShortcut { .. } => "globalShortcut",
             EventKind::ApplicationMenu { .. } => "applicationMenu",
             EventKind::Tray => "tray",
@@ -317,6 +335,9 @@ impl EventKind {
         match self {
             EventKind::Press(_)
             | EventKind::Desktop(_)
+            | EventKind::DisplayChange { .. }
+            | EventKind::SystemSleep
+            | EventKind::SystemWake
             | EventKind::GlobalShortcut { .. }
             | EventKind::ApplicationMenu { .. }
             | EventKind::Tray

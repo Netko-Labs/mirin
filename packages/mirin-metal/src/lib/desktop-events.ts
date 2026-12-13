@@ -1,10 +1,16 @@
-/** Host-scoped native menu, tray and global shortcut subscriptions. */
-import { type BoundShortcut, DesktopError, type GlobalShortcut } from "../desktop.ts";
+/** Host-scoped native subscriptions. */
+import {
+  type BoundShortcut,
+  type DesktopDisplayChange,
+  DesktopError,
+  type GlobalShortcut,
+} from "../desktop.ts";
 import { parseMenus } from "./desktop-menu.ts";
 import {
   type DesktopRequest,
   type EventServices,
   invalid,
+  isDisplayId,
   isRecord,
   isText,
 } from "./desktop-wire.ts";
@@ -12,7 +18,7 @@ import { tell } from "./transport-listeners.ts";
 
 interface DesktopEvents {
   services: EventServices;
-  receive(record: Record<string, unknown>): boolean;
+  receive(record: Record<string, unknown>, notifications: boolean): boolean;
   close(): void;
 }
 
@@ -61,6 +67,9 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
   const commands = new Set<(id: string) => void>();
   const activations = new Set<() => void>();
   const keys = new Set<(id: string) => void>();
+  const displays = new Set<(change: DesktopDisplayChange) => void>();
+  const sleep = new Set<() => void>();
+  const wake = new Set<() => void>();
 
   function subscribe<T>(
     listeners: Set<(value: T) => void>,
@@ -68,9 +77,8 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
   ): () => void {
     if (closed) throw new DesktopError("unavailable");
     if (typeof listener !== "function") throw new DesktopError("invalid");
-    const receive = (value: T): void => {
-      listener(value);
-    };
+    // Keep each subscription distinct and forward async results to tell().
+    const receive = (value: T): void => listener(value);
     listeners.add(receive);
     return () => {
       listeners.delete(receive);
@@ -79,6 +87,9 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
 
   return {
     services: {
+      onDisplayChange: (listener) => subscribe(displays, listener),
+      onSystemSleep: (listener) => subscribe(sleep, listener),
+      onSystemWake: (listener) => subscribe(wake, listener),
       onApplicationMenu: (listener) => subscribe(commands, listener),
       async setApplicationMenu(groups) {
         const parsed = parseMenus(groups);
@@ -136,7 +147,23 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
         );
       },
     },
-    receive(record) {
+    receive(record, notifications) {
+      if (record.type === "displayChange") {
+        const { kind, id } = record;
+        if (
+          notifications &&
+          Object.keys(record).length === 3 &&
+          isDisplayId(id) &&
+          (kind === "added" || kind === "removed" || kind === "changed")
+        )
+          tell([...displays], { kind, id });
+        return true;
+      }
+      if (record.type === "systemSleep" || record.type === "systemWake") {
+        if (notifications && Object.keys(record).length === 1)
+          tell(record.type === "systemSleep" ? [...sleep] : [...wake], undefined);
+        return true;
+      }
       if (record.type === "applicationMenu") {
         const { revision, id } = record;
         if (revision === menuRevision && typeof id === "string" && enabled.has(id))
@@ -155,6 +182,9 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
     },
     close() {
       closed = true;
+      displays.clear();
+      sleep.clear();
+      wake.clear();
       commands.clear();
       enabled.clear();
       activations.clear();

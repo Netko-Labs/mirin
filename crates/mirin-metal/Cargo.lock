@@ -2192,6 +2192,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "windows",
+ "x11rb",
  "zbus",
 ]
 

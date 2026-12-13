@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::display::Display;
+use super::placement::Frame;
 use super::{menu, shortcuts, tray::TrayOptions};
 
 pub(super) const MAX_ID: u64 = (1 << 53) - 1;
@@ -34,6 +35,14 @@ pub(super) enum Operation {
         path: String,
     },
     Displays {},
+    WindowBounds {},
+    SetWindowBounds {
+        #[serde(deserialize_with = "window_bounds")]
+        bounds: Frame,
+    },
+    SetAlwaysOnTop {
+        enabled: bool,
+    },
     Focus {},
     Minimize {},
     ToggleZoom {},
@@ -103,6 +112,10 @@ pub(super) fn records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 ) -> Result<Vec<T>, D::Error> {
     let records = Vec::<Record<T>>::deserialize(d)?;
     Ok(records.into_iter().map(|r| r.0).collect())
+}
+
+fn window_bounds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Frame, D::Error> {
+    Ok(Record::<Frame>::deserialize(d)?.0)
 }
 
 fn tray_options<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<TrayOptions>, D::Error> {
@@ -192,6 +205,7 @@ impl Operation {
             Self::Notify { title, body } => {
                 !title.trim().is_empty() && !title.contains('\0') && !body.contains('\0')
             }
+            Self::SetWindowBounds { bounds } => bounds.valid(),
             Self::SetTray { tray } => tray.as_ref().is_none_or(TrayOptions::valid),
             Self::SetApplicationMenu { menus } => menu::valid(menus),
             Self::SetGlobalShortcuts { shortcuts } => shortcuts::valid(shortcuts),
@@ -234,6 +248,7 @@ pub(super) enum Payload {
     Text(Option<String>),
     Paths(Option<Vec<String>>),
     Displays(Vec<Display>),
+    Frame(Frame),
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     Shortcuts(Vec<shortcuts::BoundShortcut>),
 }

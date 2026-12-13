@@ -47,7 +47,7 @@ test("only enabled menu commands from the last accepted revision can fire", asyn
   const stop = services.onApplicationMenu((id) => seen.push(id));
   const first = services.setApplicationMenu([file]);
   expect(lines).toEqual([]);
-  announce(1, true);
+  announce(1, { applicationMenu: true });
   expect(lines).toEqual([
     {
       desktop: {
@@ -102,7 +102,7 @@ test("only enabled menu commands from the last accepted revision can fire", asyn
 
 test("menu validation rejects malformed labels, duplicated shortcuts and duplicate IDs", async () => {
   const { announce, services, lines } = recording();
-  announce(1, true);
+  announce(1, { applicationMenu: true });
   for (const input of [
     null,
     [file, file],

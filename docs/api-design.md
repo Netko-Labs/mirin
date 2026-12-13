@@ -114,6 +114,15 @@ window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`
 with a required `desktop` object. Existing custom transports can omit it.
 
+Window placement belongs to `host.desktop`. `windowBounds()` and
+`setWindowBounds()` use the same `DesktopWindowBounds` shape so an app
+can save and restore a frame. The position is relative to one display,
+including when displays have different scales. `setAlwaysOnTop()` requests
+a stacking level. The app decides which positions to remember. Subscribe
+with `onDisplayChange`, `onSystemSleep` and `onSystemWake`. See the
+[placement contract](metal/desktop.md#window-placement) for fallback
+behavior and platform limits.
+
 Use `<TextInput readOnly value={text} />` to keep selection, focus and copy
 while refusing user edits. The application can still change the value.
 `accessibilityState.readonly` alone describes a field to assistive technology

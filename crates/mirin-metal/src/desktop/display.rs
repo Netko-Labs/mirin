@@ -1,6 +1,6 @@
 //! Logical display coordinates and work areas from the active backend.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sumi::{App, Bounds, DisplayId, Pixels};
 
 use super::wire::{DesktopError, Payload, MAX_ID};
@@ -16,16 +16,16 @@ pub(super) struct Display {
     scale: Option<f32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-struct Rect {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Rect {
+    pub(super) x: f32,
+    pub(super) y: f32,
+    pub(super) width: f32,
+    pub(super) height: f32,
 }
 
 impl Rect {
-    fn read(bounds: Bounds<Pixels>) -> Result<Self, DesktopError> {
+    pub(super) fn read(bounds: Bounds<Pixels>) -> Result<Self, DesktopError> {
         let x = f32::from(bounds.origin.x);
         let y = f32::from(bounds.origin.y);
         let width = f32::from(bounds.size.width);
