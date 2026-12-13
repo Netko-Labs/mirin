@@ -16,8 +16,8 @@ Mirin's engine derived from Zed's GPUI. Presses, edits and other input travel
 back to your React handlers.
 
 **Alpha.** Linux is the primary target, with Wayland and X11 support. CI
-also builds and tests the native crate on Apple Silicon. Windows remains
-unverified. See [platform support](packages/docs/content/docs/platform-support.mdx).
+also builds and tests the native crate on Apple Silicon. The Windows job
+checks document editing, UI Automation, app launches and driver updates. See [platform support](packages/docs/content/docs/platform-support.mdx).
 
 This checkout now contains only Mirin Metal. The deprecated browser runtime
 and its app tooling are available in Git history. Existing apps need a Metal

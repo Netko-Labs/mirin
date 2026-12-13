@@ -47,7 +47,13 @@ jobs:
       - name: Whitespace check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: git diff --check "$BASE_SHA" HEAD
+        run: |
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            # A newly created ref has no previous tip to diff against.
+            git show --check --format= --diff-merges=first-parent HEAD
+          else
+            git diff --check "$BASE_SHA" HEAD
+          fi
 
   metal:
     name: Metal (${{ matrix.name }})
@@ -110,7 +116,7 @@ jobs:
           cargo build --locked --manifest-path crates/mirin-metal/Cargo.toml --bin mirin-metal-host
           bun install --frozen-lockfile
 
-      - name: Test native window placement and restore
+      - name: Test native editor, accessibility, timing and window placement
         working-directory: .
         env:
           MIRIN_METAL_CHECK: "1"
@@ -124,10 +130,10 @@ jobs:
               if xprop -root _NET_SUPPORTED | grep -q _NET_WM_STATE_ABOVE; then break; fi
               sleep 0.1
             done
-            MIRIN_REQUIRE_WM=1 bun test packages/mirin-metal/test/window-placement-native.test.tsx
+            MIRIN_REQUIRE_WM=1 bun test packages/mirin-metal/test/{window-placement-native.test.tsx,read-only-native.test.tsx,editor-native.test.ts,event-timeline-native.test.tsx,packaged-native.test.ts}
           CHECK
           else
-            bun test packages/mirin-metal/test/window-placement-native.test.tsx
+            bun test packages/mirin-metal/test/{window-placement-native.test.tsx,read-only-native.test.tsx,editor-native.test.ts,event-timeline-native.test.tsx,packaged-native.test.ts}
           fi
 
       - name: Test macOS application updates
@@ -181,6 +187,8 @@ jobs:
         run: >-
           bun test packages/mirin-metal/test/single-instance.test.ts
           packages/mirin-metal/test/editor-native.test.ts
+          packages/mirin-metal/test/event-timeline-native.test.tsx
+          packages/mirin-metal/test/windows-accessibility-native.test.tsx
           packages/mirin-metal/test/window-placement-native.test.tsx
           packages/mirin-metal/test/read-only-native.test.tsx
           packages/mirin-metal/test/packaged-native.test.ts

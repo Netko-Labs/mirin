@@ -2,7 +2,9 @@
 
 Use the Bun packages and Rust host from the same checkout. The alpha runs
 on a Linux desktop with Wayland or X11 and a working Vulkan driver. CI also
-builds and tests on Apple Silicon. Windows remains unverified.
+builds and tests on Apple Silicon and Windows. See
+[platform support](../packages/docs/content/docs/platform-support.mdx)
+for checks that need a physical desktop.
 
 ## Prerequisites
 
@@ -42,22 +44,24 @@ use development React.
 After building the debug host, run `bun demo/editor.tsx` from
 `packages/mirin-metal`. Linux file selection needs a session bus and
 an XDG FileChooser portal. See the [desktop guide](metal/desktop.md)
-for file handling, single-instance launches, macOS application menus
-and packaging.
+for file handling, single-instance launches, menus and packaging.
+For tray actions, progress and a scoped wake guard, run
+`bun demo/background.tsx`. Try native file transfers with
+`bun demo/file-transfers.tsx`.
 
 To run the native editor regression from the repository root, use
 
 ```sh
 MIRIN_METAL_CHECK=1 MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
   bun test packages/mirin-metal/test/{editor-native,application-menu,packaged-native}.test.ts \
-    packages/mirin-metal/test/{read-only-native,window-placement-native}.test.tsx
+    packages/mirin-metal/test/{read-only-native,window-placement-native,event-timeline-native}.test.tsx
 ```
 
 The packaged test builds a temporary driver and forwards file arguments
 from a second process. On Windows set the two variables in PowerShell
 and use the `.exe` host path. The Windows CI job includes launch, editor,
-read-only field, window placement, packaging and driver update checks.
-Windows desktop behavior still needs verification on a native machine.
+read-only field, UI Automation, window placement, packaging, frame
+timing and driver update checks.
 
 The placement test opens a real window, checks movement and resizing,
 and reopens the editor using a private preferences directory. Run it in

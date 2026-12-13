@@ -32,12 +32,36 @@ the window and select **Restore**. The position also returns on your next
 launch until you choose **Forget**. This works on macOS and X11. Wayland
 compositors control placement. Windows still needs native verification.
 
-Use **Open** and **Save as** to try the native file picker. Linux needs a
+Choose **Edit** or right-click for **Undo** and **Redo**. **Revert** asks
+for confirmation in the current window. Use **Save** to update the current
+file and **Save As** to choose another destination. Linux needs a
 session bus and an XDG FileChooser portal. On macOS the **File** menu
 acts on the active document. Launch the demo again with a text file to
 open another document in the running app. Windows launch forwarding
 still needs verification on Windows.
 [Read the editor source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/editor.tsx).
+
+## Background job
+
+```bash
+cd packages/mirin-metal
+bun demo/background.tsx
+```
+
+Start a job and choose **Hide to tray** when the desktop supports it. Choose
+**Show** to check progress or cancel the job. **Quit** closes the host.
+A notification click can also reopen the window. macOS requires a packaged
+app for notifications.
+
+## File transfers
+
+```bash
+cd packages/mirin-metal
+bun demo/file-transfers.tsx
+```
+
+Drop files on the window. Try dragging a file back to the desktop and
+cancelling the drag. X11 supports incoming drops only.
 
 ## Component gallery
 
