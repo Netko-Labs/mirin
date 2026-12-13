@@ -182,9 +182,16 @@ impl RootView {
             .inputs
             .values()
             .any(|state| state.focus.is_focused(window));
-        if field || self.focus.focused_view(window).is_some() {
+        if field || self.focus.focused_view(window).is_some() || self.embed_focused(window) {
             window.focus(&self.focus.root, cx);
         }
+    }
+
+    // An embed takes focus on a press and can pass shortcuts to the root.
+    // Keep it separate from text_focused, which consumes those shortcuts.
+    fn embed_focused(&self, window: &Window) -> bool {
+        self.embeds
+            .holds_focus(window, &self.tree, self.focus.order.trap())
     }
 
     /// A field or a key-taking view has the keyboard: its keys are its own.
@@ -225,7 +232,7 @@ impl RootView {
     pub(crate) fn settle_focus(&mut self, window: &mut Window, cx: &mut App) {
         let lost = match self.focus.focused_view(window) {
             Some(id) => !self.focus.order.reachable(id),
-            None => !self.text_focused(window),
+            None => !self.text_focused(window) && !self.embed_focused(window),
         };
         if lost {
             window.focus(&self.focus.root, cx);

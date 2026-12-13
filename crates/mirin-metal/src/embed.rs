@@ -71,6 +71,15 @@ pub(crate) struct Embeds {}
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl Embeds {
     pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
+
+    pub(crate) fn holds_focus(
+        &self,
+        _window: &sumi::Window,
+        _tree: &crate::patch::Document,
+        _trap: Option<&str>,
+    ) -> bool {
+        false
+    }
 }
 
 /// The box an embed takes, without its content.

@@ -78,6 +78,31 @@ struct Embed {
 }
 
 impl Embeds {
+    /// A patch is applied before paint retires old connections. Only the
+    /// same page inside the current focus trap may keep the keyboard.
+    pub(crate) fn holds_focus(
+        &self,
+        window: &Window,
+        tree: &crate::patch::Document,
+        trap: Option<&str>,
+    ) -> bool {
+        let Some((id, embed)) = self.embeds.iter().find(|(_, e)| e.focus.is_focused(window)) else {
+            return false;
+        };
+        if !matches!(tree.find(id), Some(NodeSpec::Embed { props }) if props.socket == embed.link.path)
+        {
+            return false;
+        }
+        let Some(trap) = trap else {
+            return true;
+        };
+        let mut ids = Vec::new();
+        if let Some(node) = tree.find(trap) {
+            collect_ids(node, &mut ids);
+        }
+        ids.contains(&id.as_str())
+    }
+
     fn get_or_open(&mut self, props: &EmbedProps, cx: &mut Context<RootView>) -> Rc<Embed> {
         if let Some(embed) = self.embeds.get(&props.id) {
             if embed.link.path == props.socket {
