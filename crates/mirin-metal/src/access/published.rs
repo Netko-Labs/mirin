@@ -25,7 +25,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use accesskit::{Action, Affine, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use accesskit::Tree as TreeInfo;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+use accesskit::TreeInfo;
+use accesskit::{Action, Affine, Node, NodeId, Role, TreeId, TreeUpdate};
 
 use super::follow::Frames;
 use super::fragment::Fragment;

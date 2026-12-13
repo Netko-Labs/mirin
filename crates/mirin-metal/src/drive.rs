@@ -67,13 +67,18 @@ pub enum HostMessage {
     Hide,
 }
 
-/// The application, on the platform the engine picks, with the engine's own
-/// AccessKit adapter off: mirin's `access/` tree is the one screen readers
-/// get (it is incremental and survives retained subtrees, which the engine's
-/// is not and does not), so the engine's would only publish a second, empty
-/// application (docs/metal/gpui-next.md, "Round 5: a small app's footprint").
+/// Linux uses our incremental AT-SPI publisher. Running the engine's adapter
+/// alongside it would register a second application on the same bus.
 fn application() -> sumi::Application {
-    sumi::Application::new_inaccessible(sumi_platform::current_platform(false))
+    let platform = sumi_platform::current_platform(false);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if std::env::var(crate::ACCESSIBLE_MARKER).is_ok_and(|value| value == "0") {
+        sumi::Application::new_inaccessible(platform)
+    } else {
+        sumi::Application::with_platform(platform)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    sumi::Application::new_inaccessible(platform)
 }
 
 /// Open the native window and hand the calling thread to GPUI's event loop.

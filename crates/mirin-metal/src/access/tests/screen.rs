@@ -8,7 +8,11 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use accesskit::{Node, NodeId, Rect};
-use accesskit_consumer::{common_filter, NodeRef, Tree, TreeChangeHandler};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use accesskit_consumer::Node as NodeRef;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+use accesskit_consumer::NodeRef;
+use accesskit_consumer::{common_filter, Tree, TreeChangeHandler};
 use sumi::{point, px, size, Bounds, Pixels};
 
 use super::super::published::Published;
