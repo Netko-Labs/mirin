@@ -12,8 +12,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
+import { loginService } from "../src/lib/macos-login.ts";
+import { loginEntry } from "../src/lib/windows-login.ts";
 import { xdgLoginItem } from "../src/lib/xdg-login.ts";
+import { getLoginItem, setLoginItem } from "../src/login-item.ts";
 
 const appId = "dev.netko.test";
 const executable = '/tmp/fake editor 100%/$"name"/app';
@@ -67,4 +69,77 @@ unix("reject invalid paths, injected keys and symlinked autostart folders", () =
   symlinkSync(config, folder);
   expect(() => xdgLoginItem(config, appId, executable, true)).toThrow("Unsafe");
   expect(readdirSync(config)).toEqual(["autostart"]);
+});
+
+test("development processes cannot use the login API", () => {
+  expect(() => getLoginItem(appId)).toThrow("packaged");
+  expect(() => setLoginItem(appId, true)).toThrow("packaged");
+});
+
+test("Service Management preserves user approval and confirms state changes", () => {
+  let state = 0;
+  const operations: boolean[] = [];
+  const apply = (enabled?: boolean): boolean =>
+    loginService(
+      () => state,
+      (value) => {
+        operations.push(value);
+        state = Number(value);
+        return true;
+      },
+      enabled,
+    );
+  expect(apply()).toBe(false);
+  expect(apply(false)).toBe(false);
+  expect(apply(true)).toBe(true);
+  expect(apply(true)).toBe(true);
+  state = 2;
+  expect(apply()).toBe(false);
+  expect(() => apply(true)).toThrow("Approve");
+  expect(apply(false)).toBe(false);
+  state = 3;
+  expect(() => apply(true)).toThrow("unavailable");
+  expect(operations).toEqual([true, false]);
+  expect(() =>
+    loginService(
+      () => 0,
+      () => false,
+      true,
+    ),
+  ).toThrow("change");
+  expect(() =>
+    loginService(
+      () => 0,
+      () => true,
+      true,
+    ),
+  ).toThrow("confirm");
+});
+
+test("Windows login registration only removes its exact, quoted executable", () => {
+  const app = "C:\\Users\\tester\\My App\\app.exe";
+  let existing: Buffer | null = null;
+  const operations: (Buffer | null)[] = [];
+  const apply = (enabled?: boolean): boolean =>
+    loginEntry(
+      app,
+      existing,
+      (value) => {
+        existing = value;
+        operations.push(value);
+      },
+      enabled,
+    );
+  expect(apply()).toBe(false);
+  expect(apply(false)).toBe(false);
+  expect(apply(true)).toBe(true);
+  expect(apply(true)).toBe(true);
+  expect(apply()).toBe(true);
+  expect(apply(false)).toBe(false);
+  const bytes = Buffer.from(`"${app}"\0`, "utf16le");
+  expect(operations).toEqual([bytes, null]);
+  existing = Buffer.from(`"${app}" --foreign\0`, "utf16le");
+  for (const enabled of [undefined, true, false]) expect(() => apply(enabled)).toThrow("unrelated");
+  expect(() => loginEntry(`${app}"`, null, () => {}, true)).toThrow("executable");
+  expect(operations).toEqual([bytes, null]);
 });

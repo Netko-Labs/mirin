@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApplication, desktopEntry, parseBuild } from "../src/lib/build-application.ts";
+import { bundleInfo, validateIdentity, windowsInstaller } from "../src/lib/build-identity.ts";
 
 const args = ["app.tsx", "--host", "host", "--id", "dev.mirin.editor", "--out", "Editor.app"];
 
@@ -60,4 +61,60 @@ test("a broken build leaves existing output intact", async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("portable identity flags safely declare opt-in document types and protocols", () => {
+  const options = parseBuild([
+    ...args,
+    "--scheme",
+    "example-notes",
+    "--mime",
+    "text/plain",
+    "--extension",
+    "txt",
+    "--name",
+    "Mirin Notes",
+  ]);
+  const plist = bundleInfo(options);
+  expect(plist).toContain("<key>CFBundleDisplayName</key><string>Mirin Notes</string>");
+  expect(plist).toContain("<key>CFBundleURLSchemes</key><array><string>example-notes</string>");
+  expect(plist).toContain("<key>CFBundleTypeExtensions</key><array><string>txt</string>");
+  expect(plist).toContain("<key>CFBundleTypeMIMETypes</key><array><string>text/plain</string>");
+  expect(plist).toContain("<key>LSHandlerRank</key><string>Alternate</string>");
+  expect(desktopEntry(options, "/folder/app")).toContain("Name=Mirin Notes\n");
+  expect(bundleInfo(parseBuild(args))).not.toContain("CFBundleURLTypes");
+  const installer = windowsInstaller(options);
+  expect(installer).toContain("PrivilegesRequired=lowest");
+  expect(installer).toContain('AppUserModelID: "dev.mirin.editor"');
+  expect(installer).toContain('Subkey: "Software\\RegisteredApplications"');
+  expect(installer).toContain('Capabilities\\URLAssociations"');
+  expect(installer).toContain('Capabilities\\FileAssociations"');
+  expect(installer).toContain('Software\\Classes\\.txt\\OpenWithProgids"');
+  expect(installer).toContain('ValueData: """{app}\\app.exe"" ""%1"""');
+  expect(installer).not.toContain('Subkey: "Software\\Classes\\.txt"');
+  expect(installer).not.toContain("UserChoice");
+  expect(installer).not.toContain("HKLM");
+  expect(windowsInstaller(parseBuild(args))).not.toContain("[Registry]");
+});
+
+test("reject markup, installer directives, alternate streams and unsafe flags", () => {
+  const options = parseBuild(args);
+  for (const properties of [
+    { name: 'Notes"\n[Run]' },
+    { name: "A <tag>" },
+    { name: "{app}" },
+    { name: "NUL" },
+    { scheme: "file" },
+    { scheme: "javascript" },
+    { scheme: "notes;command" },
+    { extension: ".txt" },
+    { extension: "file:stream" },
+    { extension: "*" },
+    { mime: "text/foo%1" },
+  ]) {
+    expect(() => windowsInstaller({ ...options, ...properties })).toThrow();
+    expect(() => bundleInfo({ ...options, ...properties })).toThrow();
+  }
+  expect(() => validateIdentity({ ...options, extension: "txt" }, "linux")).toThrow("--mime");
+  expect(() => parseBuild([...args, "--resources", "a", "--resources", "b"])).toThrow();
 });

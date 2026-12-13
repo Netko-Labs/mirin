@@ -105,8 +105,27 @@ test.skipIf(!posix || !process.geteuid?.())(
         output: root,
       });
       const entry = join(dir, "new.ts");
-      await writeFile(entry, 'console.log("new application")');
-      await buildApplication({ id, entry, host: "/usr/bin/false", output: release });
+      const resources = join(dir, "assets");
+      await mkdir(resources);
+      await writeFile(join(resources, "message.txt"), "new application");
+      const packaged = join(import.meta.dir, "../src/packaged.ts");
+      await writeFile(
+        entry,
+        `import { packagedResourcePath } from ${JSON.stringify(packaged)};
+        console.log(await Bun.file(packagedResourcePath("message.txt")).text());`,
+      );
+      await buildApplication({
+        id,
+        entry,
+        host: "/usr/bin/false",
+        output: release,
+        resources,
+        name: "Mirin Test",
+        scheme: "mirin-test",
+        extension: "txt",
+        mime: "text/plain",
+      });
+      await rm(resources, { recursive: true });
       if (!mac) expect((await stat(join(root, `${id}.desktop`))).mode & 0o022).toBe(0);
       const old = await digest(join(root, binary));
       const args = [release, ...flags, "--out", packed];

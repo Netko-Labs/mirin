@@ -50,7 +50,7 @@ export {
 export { type NativeHostOptions, type SurfaceOptions, spawnNativeHost } from "./host.ts";
 export { type DriverEnvOptions, driverEnv } from "./launch.ts";
 export { getLoginItem, setLoginItem } from "./login-item.ts";
-export { packagedHostPath } from "./packaged.ts";
+export { packagedHostPath, packagedResourcePath } from "./packaged.ts";
 export { createPortal, render } from "./render.ts";
 export { useWindowScale } from "./scale.ts";
 export { type InstanceLock, requestSingleInstance, type SecondLaunch } from "./single-instance.ts";

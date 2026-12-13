@@ -9,6 +9,7 @@ import {
   type Receiver,
 } from "./lib/instance-launch.ts";
 import { requestMailbox, windowsInstancePath } from "./lib/instance-mailbox.ts";
+import { packagedOpenEvents } from "./lib/macos-open.ts";
 
 /** Untrusted input from a second launch by the same OS user. */
 export interface SecondLaunch {
@@ -38,7 +39,12 @@ function runtimeDirectory(appId: string): string {
   return directory;
 }
 
-function listen(db: Database, socket: string, receive: Receiver): InstanceLock {
+function listen(
+  db: Database,
+  socket: string,
+  receive: Receiver,
+  stopEvents?: () => void,
+): InstanceLock {
   // Only the current owner may remove an abandoned endpoint after a crash.
   const info = lstatSync(socket, { throwIfNoEntry: false });
   if (info) {
@@ -68,7 +74,10 @@ function listen(db: Database, socket: string, receive: Receiver): InstanceLock {
   let releasing: Promise<void> | undefined;
   return {
     release() {
-      releasing ??= server.stop(true).finally(() => db.close());
+      if (!releasing) {
+        stopEvents?.();
+        releasing = server.stop(true).finally(() => db.close());
+      }
       return releasing;
     },
   };
@@ -96,9 +105,12 @@ export async function requestSingleInstance(
   for (;;) {
     const db = await claim(`${directory}/owner.db`);
     if (db) {
+      let stopEvents: (() => void) | undefined;
       try {
-        return listen(db, socket, onLaunch);
+        stopEvents = packagedOpenEvents(appId, onLaunch);
+        return listen(db, socket, onLaunch, stopEvents);
       } catch (error) {
+        stopEvents?.();
         db.close();
         throw error;
       }

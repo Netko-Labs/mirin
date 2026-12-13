@@ -13,16 +13,20 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { validateAppId } from "./app-directories.ts";
+import {
+  type BuildIdentity,
+  bundleInfo,
+  validateIdentity,
+  windowsInstaller,
+} from "./build-identity.ts";
+import { buildResources } from "./build-resources.ts";
 import { desktopExecutable } from "./desktop-executable.ts";
 
-interface BuildOptions {
+interface BuildOptions extends BuildIdentity {
   entry: string;
   host: string;
   output: string;
-  id: string;
-  scheme?: string;
-  mime?: string;
+  resources?: string;
 }
 
 export function parseBuild(args: readonly string[]): BuildOptions {
@@ -34,7 +38,16 @@ export function parseBuild(args: readonly string[]): BuildOptions {
     const value = flags[i + 1];
     if (
       !flag ||
-      !["--id", "--host", "--out", "--scheme", "--mime"].includes(flag) ||
+      ![
+        "--id",
+        "--host",
+        "--out",
+        "--scheme",
+        "--mime",
+        "--resources",
+        "--extension",
+        "--name",
+      ].includes(flag) ||
       !value ||
       value.startsWith("-") ||
       values.has(flag)
@@ -48,22 +61,28 @@ export function parseBuild(args: readonly string[]): BuildOptions {
   const out = values.get("--out");
   const scheme = values.get("--scheme");
   const mime = values.get("--mime");
+  const resources = values.get("--resources");
   if (!id || !host || !out) throw new Error("Provide --id, --host and --out");
-  validateAppId(id);
-  if (!/^[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)+$/.test(id) || id.length > 200) {
-    throw new Error("Expected a reverse-domain application id");
-  }
-  if (scheme && !/^[a-z][a-z0-9+.-]*$/.test(scheme)) throw new Error("Invalid URL scheme");
-  if (mime && !/^[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9.+-]*$/.test(mime))
-    throw new Error("Invalid MIME type");
-  if ((scheme || mime) && process.platform !== "linux")
-    throw new Error("Desktop entry options require Linux");
+  const name = values.get("--name");
+  const extension = values.get("--extension");
+  validateIdentity({ id, name, scheme, mime, extension }, process.platform);
   if (process.platform === "darwin" && !out.endsWith(".app"))
     throw new Error("Use a .app output directory on macOS");
-  return { id, host: resolve(host), entry: resolve(entry), output: resolve(out), scheme, mime };
+  return {
+    id,
+    host: resolve(host),
+    entry: resolve(entry),
+    output: resolve(out),
+    name,
+    extension,
+    scheme,
+    mime,
+    resources: resources && resolve(resources),
+  };
 }
 
 export function desktopEntry(options: BuildOptions, executable: string): string {
+  validateIdentity(options, "linux");
   const path = desktopExecutable(executable);
   const types = [options.mime, options.scheme && `x-scheme-handler/${options.scheme}`].filter(
     Boolean,
@@ -71,27 +90,13 @@ export function desktopEntry(options: BuildOptions, executable: string): string 
   return [
     "[Desktop Entry]",
     "Type=Application",
-    `Name=${options.id}`,
+    `Name=${options.name ?? options.id}`,
     `Exec="${path}" %U`,
     "Terminal=false",
     `StartupWMClass=${options.id}`,
     ...(types.length ? [`MimeType=${types.join(";")};`] : []),
     "",
   ].join("\n");
-}
-
-function bundleInfo(id: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0">
-<dict>
-  <key>CFBundleExecutable</key><string>app</string>
-  <key>CFBundleIdentifier</key><string>${id}</string>
-  <key>CFBundleName</key><string>${id}</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>\n`;
 }
 
 // Seal the finished bundle after replacing the executable's embedded data.
@@ -106,6 +111,7 @@ async function signLocalBundle(bundle: string): Promise<void> {
 
 export async function buildApplication(options: BuildOptions): Promise<string> {
   const { entry, host, output, id } = options;
+  validateIdentity(options, process.platform);
   if (!(await stat(host)).isFile() || !(await stat(entry)).isFile()) {
     throw new Error("Entry and host must be files");
   }
@@ -124,10 +130,14 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
     const result = await Bun.build({
       target: "bun",
       entrypoints: [entry],
+      plugins: options.resources ? [await buildResources(options.resources, stage)] : [],
       define: {
         "process.env.NODE_ENV": '"production"',
         "process.env.MIRIN_METAL_PACKAGED": '"1"',
         MIRIN_COMPILED_APP_ID: JSON.stringify(id),
+        MIRIN_COMPILED_SCHEME: JSON.stringify(options.scheme ?? ""),
+        MIRIN_COMPILED_DOCUMENTS: JSON.stringify(Boolean(options.mime || options.extension)),
+        MIRIN_COMPILED_EXTENSION: JSON.stringify(options.extension ?? ""),
       },
       compile: {
         outfile,
@@ -135,6 +145,9 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
         autoloadBunfig: false,
         autoloadTsconfig: false,
         autoloadPackageJson: false,
+        ...(process.platform === "win32" && {
+          windows: { title: options.name ?? id, description: options.name ?? id },
+        }),
       },
     });
     if (!result.success) throw new Error(result.logs.map(String).join("\n"));
@@ -142,8 +155,10 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
     await copyFile(host, native, constants.COPYFILE_EXCL);
     await chmod(native, 0o755);
     if (mac) {
-      await writeFile(join(bundle, "Contents", "Info.plist"), bundleInfo(id));
+      await writeFile(join(bundle, "Contents", "Info.plist"), bundleInfo(options));
       await signLocalBundle(bundle);
+    } else if (process.platform === "win32") {
+      await writeFile(join(stage, "setup.iss"), windowsInstaller(options));
     } else if (process.platform === "linux") {
       const launcher = join(await realpath(parent), basename(output), executable);
       await writeFile(join(stage, `${id}.desktop`), desktopEntry(options, launcher), {
@@ -154,7 +169,11 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
     await mkdir(output, { mode: 0o755 });
     const files = mac
       ? ["Contents"]
-      : [executable, basename(native), ...(process.platform === "linux" ? [`${id}.desktop`] : [])];
+      : [
+          executable,
+          basename(native),
+          ...(process.platform === "linux" ? [`${id}.desktop`] : ["setup.iss"]),
+        ];
     for (const file of files) await rename(join(bundle, file), join(output, file));
     return mac ? output : join(output, executable);
   } finally {

@@ -21,7 +21,8 @@ import { cachedBundle, claimBuild } from "./lib/bundle-cache.ts";
 const USAGE = [
   "usage: mirin-metal run [--dev] [bun flags] <entry> [args…]",
   "       mirin-metal build <entry> --id <app.id> --host <binary> --out <new directory>",
-  "       Linux build options: [--scheme <url-scheme>] [--mime <type/subtype>]",
+  "       [--name <display-name>] [--resources <directory>]",
+  "       [--scheme <url-scheme>] [--mime <type/subtype>] [--extension <ext>]",
   "       mirin-metal pack-update <application> --id <app.id> --release <number> --url <https-url> --out <new directory>",
 ].join("\n");
 /** The builder's own verb (`mirin-metal __bundle <entry>`), started by `run`. */

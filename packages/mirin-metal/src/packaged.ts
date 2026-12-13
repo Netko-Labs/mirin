@@ -1,7 +1,17 @@
 import { dirname, join } from "node:path";
+import { resourceIndex } from "./lib/resource-index.ts";
 
 /** Resolve the host next to a driver compiled by `mirin-metal build`. */
 export function packagedHostPath(): string {
   const binary = process.platform === "win32" ? "mirin-metal-host.exe" : "mirin-metal-host";
   return join(dirname(process.execPath), binary);
+}
+
+/** Look up a file embedded by `mirin-metal build --resources <directory>`.
+ * Use a slash-separated relative name and read the returned path with Bun.file.
+ * Missing resources never fall back to the working directory. */
+export function packagedResourcePath(name: string): string {
+  const path = typeof name === "string" && resourceIndex.get(name.normalize("NFC"));
+  if (!path) throw new Error("Unknown packaged resource");
+  return path;
 }
