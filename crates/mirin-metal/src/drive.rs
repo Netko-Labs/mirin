@@ -304,6 +304,10 @@ fn open_window(
     let unified = !is_layer && options.title_bar == TitleBar::Unified;
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        // Unified windows route title-bar gestures through the app's drag
+        // regions. AppKit must not also act on clicks along the top edge.
+        #[cfg(target_os = "macos")]
+        app_owns_titlebar_drag: unified,
         titlebar: Some(TitlebarOptions {
             title: Some(options.title.clone()),
             // The unified style: GPUI's Wayland backend asks Dashi

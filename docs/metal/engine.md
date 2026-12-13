@@ -142,6 +142,15 @@ What it should fix: select in a scroll view (the one bench still behind),
 the last tenths of a millisecond on a keystroke, and the two trees
 accessibility keeps today.
 
+### Unified title bars on macOS
+
+Mirin owns dragging in unified windows so AppKit and the custom toolbar
+cannot both handle a double-click. The innermost eligible drag region
+calls sumi's title-bar action. AppKit handles zoom and minimize. On
+macOS 27, Fill only enlarges the window. Sumi remembers its previous
+frame and restores it on a second Fill while the window remains zoomed
+on the same visible screen. Standard title bars remain under AppKit control.
+
 ### Shared page textures on macOS
 
 For a remote Core Animation tree the host places a clipped AppKit view

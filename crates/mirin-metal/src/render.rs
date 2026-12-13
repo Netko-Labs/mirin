@@ -14,6 +14,7 @@ use sumi::{
 use crate::edges::{apply_box_edges, shadow_preset};
 use crate::input::render_input;
 use crate::media::{render_image, render_svg};
+use crate::press::DragAction;
 use crate::tree::{
     parse_color, Align, Direction, Justify, NodeSpec, TextAlign, TextProps, ViewProps, Weight,
 };
@@ -459,7 +460,6 @@ fn render_view_content(
         element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, event: &MouseDownEvent, _window, _cx| {
-                view.press_claimed = true;
                 // A nested `onPointer` view already has it (press.rs).
                 if !view.claims.claim_pointer(&pointer_id) {
                     return;
@@ -548,7 +548,6 @@ fn render_view_content(
         element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _event: &MouseDownEvent, _window, _cx| {
-                view.press_claimed = true;
                 view.claims.claim_press(&press_id);
             }),
         );
@@ -566,20 +565,16 @@ fn render_view_content(
         ));
     }
     if props.drag_region {
-        // Like a title bar: a press starts a compositor-driven move (the
-        // pointer grab goes to the compositor, `xdg_toplevel.move`), a
-        // double click zooms. Listeners run deepest first, so a descendant
-        // that took the press has already said so (`press_claimed`).
         element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, event: &MouseDownEvent, window, _cx| {
-                if view.press_claimed {
-                    return;
-                }
-                if event.click_count >= 2 {
-                    window.zoom_window();
-                } else {
-                    window.start_window_move();
+                match view.claims.claim_drag_region(event.click_count) {
+                    Some(DragAction::Move) => window.start_window_move(),
+                    #[cfg(target_os = "macos")]
+                    Some(DragAction::DoubleClick) => window.titlebar_double_click(),
+                    #[cfg(not(target_os = "macos"))]
+                    Some(DragAction::DoubleClick) => window.zoom_window(),
+                    None => {}
                 }
             }),
         );

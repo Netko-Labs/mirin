@@ -1598,11 +1598,12 @@ places them (below).
   "controls":{"x":0,"y":0,"width":80,"height":28}}`, when the window opens and
   on every change; `useWindowChrome()` returns `{ titleBar, controls }` and
   re-renders on it.
-- **Drag regions.** `<View dragRegion>`: a press there starts a compositor move
-  (`window.start_window_move()`), a double click zooms
-  (`window.zoom_window()`). A descendant with `onPress`, `onPointer`, or a
-  `TextInput` keeps its clicks: those handlers run first and mark the press
-  taken, and the region ignores a taken press.
+- **Drag regions.** A press on a `<View dragRegion>` starts a window move.
+  Only the innermost eligible region handles each press. Buttons, pointer
+  handlers and text fields keep their clicks. On macOS, unified windows
+  handle their own title-bar gestures, including along the top edge.
+  Double-clicking a drag region follows the macOS title-bar setting
+  (zoom, fill, minimize or do nothing). Other platforms use window zoom.
 - **Fallback.** On a compositor without the protocol (KDE, GNOME) the window
   keeps the standard server-side title bar, `titleBar` reports `"standard"`,
   and `controls` is `null`. The same holds if Dashi does not honor the style

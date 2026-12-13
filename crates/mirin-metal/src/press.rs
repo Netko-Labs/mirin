@@ -13,6 +13,13 @@
 //! claims reset in the capture phase of each press (`pointer.rs`), before any
 //! view's listener runs. Views behind an `occlude` view never hear it.
 
+/// Each pair of presses in a multi-click sequence performs one title-bar action.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DragAction {
+    Move,
+    DoubleClick,
+}
+
 /// The views that took the current presses, by handler.
 #[derive(Debug, Default)]
 pub(crate) struct Claims {
@@ -20,6 +27,8 @@ pub(crate) struct Claims {
     press: Option<String>,
     /// The `onPointer` view capturing the current left press.
     pointer: Option<String>,
+    /// A text field or an inner drag region already handled this press.
+    drag_blocked: bool,
     /// The `onContextMenu` view the current right press belongs to.
     menu: Option<String>,
 }
@@ -29,6 +38,7 @@ impl Claims {
     pub(crate) fn begin_left(&mut self) {
         self.press = None;
         self.pointer = None;
+        self.drag_blocked = false;
     }
 
     /// A right press begins: nobody has it yet.
@@ -53,6 +63,23 @@ impl Claims {
         claim(&mut self.pointer, id)
     }
 
+    pub(crate) fn prevent_window_drag(&mut self) {
+        self.drag_blocked = true;
+    }
+
+    /// Only the first eligible region may act. A second zoom would undo the first.
+    pub(crate) fn claim_drag_region(&mut self, clicks: usize) -> Option<DragAction> {
+        if self.drag_blocked || self.press.is_some() || self.pointer.is_some() {
+            return None;
+        }
+        self.prevent_window_drag();
+        Some(if clicks >= 2 && clicks.is_multiple_of(2) {
+            DragAction::DoubleClick
+        } else {
+            DragAction::Move
+        })
+    }
+
     /// An `onContextMenu` view heard the right button go down over it. True
     /// when the menu is its to open.
     pub(crate) fn claim_menu(&mut self, id: &str) -> bool {
@@ -72,7 +99,36 @@ fn claim(slot: &mut Option<String>, id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::Claims;
+    use super::{Claims, DragAction};
+
+    #[test]
+    fn nested_drag_regions_handle_each_press_once() {
+        let mut claims = Claims::default();
+        for clicks in 1..=4 {
+            claims.begin_left();
+            let expected = if clicks == 2 || clicks == 4 {
+                DragAction::DoubleClick
+            } else {
+                DragAction::Move
+            };
+            assert_eq!(claims.claim_drag_region(clicks), Some(expected));
+            assert_eq!(claims.claim_drag_region(clicks), None);
+        }
+    }
+
+    #[test]
+    fn controls_inside_a_drag_region_keep_double_clicks() {
+        let mut claims = Claims::default();
+        claims.begin_left();
+        claims.claim_press("button");
+        assert_eq!(claims.claim_drag_region(2), None);
+        claims.begin_left();
+        claims.claim_pointer("slider");
+        assert_eq!(claims.claim_drag_region(2), None);
+        claims.begin_left();
+        claims.prevent_window_drag();
+        assert_eq!(claims.claim_drag_region(2), None);
+    }
 
     #[test]
     fn the_innermost_pressable_takes_the_press() {

@@ -427,7 +427,7 @@ pub(crate) fn render_input(
     element = element.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, event: &MouseDownEvent, window, cx| {
-            view.press_claimed = true;
+            view.claims.prevent_window_drag();
             if let Some(state) = view.inputs.get(&focus_id) {
                 window.focus(&state.focus, cx);
             }

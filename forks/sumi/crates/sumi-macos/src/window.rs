@@ -73,6 +73,9 @@ use std::{
 use sumi_apple::display_link::MetalFrameSource;
 use sumi_util::ResultExt;
 
+// mirin: AppKit's Fill action needs a per-window restore frame.
+mod fill;
+
 const WINDOW_STATE_IVAR: &CStr = c"windowState";
 
 static RESTORES_WORKSPACE_AT_LAUNCH_DEFAULT: Once = Once::new();
@@ -696,6 +699,8 @@ struct MacWindowState {
     // the titlebar or delay titlebar clicks (a delay first observed on macOS 27). Such
     // windows draw their own titlebar and move the window via `start_window_move`.
     app_owns_titlebar_drag: bool,
+    // mirin: keep title-bar Fill separate from native and simple fullscreen.
+    fill: fill::Fill,
     fullscreen_restore_bounds: Bounds<Pixels>,
     is_exiting_fullscreen: bool,
     simple_fullscreen_state: Option<SimpleFullscreenState>,
@@ -1203,6 +1208,7 @@ impl MacWindow {
                 external_files_dragged: false,
                 first_mouse: false,
                 app_owns_titlebar_drag,
+                fill: fill::Fill::default(), // mirin: no previous Fill yet.
                 fullscreen_restore_bounds: Bounds::default(),
                 is_exiting_fullscreen: false,
                 simple_fullscreen_state: None,
@@ -2308,8 +2314,10 @@ impl PlatformWindow for MacWindow {
     }
 
     fn titlebar_double_click(&self, is_resizable: bool, is_minimizable: bool) {
+        // mirin: defer any resize until the input callback has returned.
+        let state = Rc::downgrade(&self.0);
         let this = self.0.lock();
-        if this.simple_fullscreen_state.is_some() {
+        if this.simple_fullscreen_state.is_some() || this.is_fullscreen() {
             return;
         }
         let window = this.native_window;
@@ -2355,7 +2363,20 @@ impl PlatformWindow for MacWindow {
                                     // "Tiled windows have margins" setting.
                                     let responds_to_zoom_fill: Bool =
                                         msg_send![window, respondsToSelector: sel!(_zoomFill:)];
-                                    if responds_to_zoom_fill == Bool::YES {
+                                    // mirin: Fill alone is one-way on macOS 27. Restore
+                                    // only while the window still occupies that screen.
+                                    if responds_to_zoom_fill == Bool::YES && let Some(state) = state.upgrade() {
+                                        // SAFETY: The main-thread closure checked the window is
+                                        // open. The host owns this NSWindow or NSPanel.
+                                        let native = &*window.cast::<NSWindow>();
+                                        let frame = native.frame();
+                                        let screen = native.screen().map(|s| s.visibleFrame());
+                                        let zoomed = native.isZoomed();
+                                        let restore = state.lock().fill.toggle(frame, screen, zoomed);
+                                        if let Some(saved) = restore {
+                                            native.setFrame_display_animate(saved, true, true);
+                                            return;
+                                        }
                                         let _: () = msg_send![window, _zoomFill: ptr::null_mut::<AnyObject>()];
                                     } else {
                                         let _: () = msg_send![window, zoom: ptr::null_mut::<AnyObject>()];

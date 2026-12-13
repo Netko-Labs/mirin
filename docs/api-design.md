@@ -88,8 +88,9 @@ const panel = spawnNativeHost(binary, {
   placing the toolbar beneath native controls. Other platforms fall back to
   the standard title bar. `useWindowChrome()` reports the effective style,
   occupied bounds and whether the controls can move. Set `dragRegion` on
-  a view to let the user move or zoom the window. Interactive children
-  keep their own presses.
+  a view to let the user move the window. Double-clicking zooms the window
+  or follows the title-bar preference on macOS. Interactive children keep
+  their own presses.
 - `useHideWindowControls(hidden)` requests hidden controls while any
   mounted component asks for them. `useWindowControlsOrigin({ x, y } | null)`
   requests a position in window pixels when the compositor supports it.

@@ -676,10 +676,10 @@ export interface ViewProps extends AccessibilityProps {
    */
   occlude?: boolean;
   /**
-   * Behaves like a title bar: pressing here moves the window, double-clicking
-   * zooms it. Descendants with their own `onPress`, `onPointer`, or a
-   * `TextInput` keep the clicks on them. Use it on a unified toolbar's empty
-   * areas (see `useWindowChrome`).
+   * Drag here to move the window. Double-clicking follows the macOS title-bar
+   * preference or zooms the window on other platforms. Only the innermost
+   * region acts. Descendants with `onPress`, `onPointer`, or a `TextInput`
+   * keep their clicks. See `useWindowChrome` for unified toolbars.
    */
   dragRegion?: boolean;
   /** Called with the view's painted bounds whenever they change. */

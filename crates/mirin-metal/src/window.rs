@@ -171,10 +171,6 @@ pub(crate) struct RootView {
     pub(crate) layout: LayoutMap,
     /// Node currently capturing the pointer (`onPointer`), until release.
     pub(crate) dragging: Option<String>,
-    /// A descendant of a drag region took the current left press (a button,
-    /// an input), so the region must not start moving the window. Reset on
-    /// every press before it dispatches; deeper nodes handle it first.
-    pub(crate) press_claimed: bool,
     /// The current press landed in a `keepsFocus` view or in the focused
     /// field: whatever has the keyboard keeps it. Set in the capture phase,
     /// before the window's own capture listener reads it (`focus/`).
@@ -271,7 +267,6 @@ impl RootView {
             inputs: HashMap::new(),
             layout,
             dragging: None,
-            press_claimed: false,
             press_keeps_focus: false,
             claims: crate::press::Claims::default(),
             scrolls: HashMap::new(),
