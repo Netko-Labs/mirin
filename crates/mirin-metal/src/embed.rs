@@ -1,6 +1,6 @@
 //! Embedded surfaces (`embed`): a box showing what another process draws,
-//! such as a browser engine's web page, as GPU buffers (dmabufs) the
-//! renderer samples without a copy (`Window::paint_dmabuf`). Metal draws
+//! such as a browser engine's web page, from GPU buffers on Linux or
+//! compressed frames on macOS. Metal draws
 //! everything around and over it in the same frame: corners, clipping,
 //! opacity, whatever overlaps it.
 //!
@@ -9,7 +9,7 @@
 //! their buffers. The embed tells the producer its size and scale, the keys,
 //! pointer and the wheel, and when it is done reading a buffer
 //! (`embed/protocol.rs`; the specification is `docs/metal.md`, "Embedded
-//! surfaces"). Linux only: elsewhere the box stays empty.
+//! surfaces"). On other platforms the box stays empty.
 //!
 //! Software frames are copied from shared memory on the link thread.
 //! A dmabuf is released one paint after a newer one was first painted, so
@@ -22,16 +22,19 @@ use sumi::{div, prelude::*, px, AnyElement, Context};
 
 use crate::window::RootView;
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 mod compose;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 mod keys;
 #[cfg(target_os = "linux")]
 mod link;
-#[cfg(target_os = "linux")]
-mod linux;
+#[cfg(target_os = "macos")]
+#[path = "embed/macos.rs"]
+mod link;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod protocol;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod surface;
 
 /// In the host binary while it draws `embed` nodes.
 pub const EMBED_MARKER: &str = "MIRIN_METAL_EMBED";
@@ -54,16 +57,16 @@ pub struct EmbedProps {
     pub pass_keys: Vec<String>,
 }
 
-/// The embeds of a window, by id, with their connections (Linux).
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Embeds;
+/// The embeds of a window, by id, with their connections.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use surface::Embeds;
 
 /// Elsewhere there is nothing to connect: an embed is an empty box.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[derive(Default)]
 pub(crate) struct Embeds {}
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl Embeds {
     pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
 }
@@ -100,11 +103,11 @@ pub(crate) fn render_embed(
     if props.id.is_empty() || props.socket.is_empty() {
         return div().into_any_element();
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        linux::render(props, sized(props), view, cx)
+        surface::render(props, sized(props), view, cx)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = (view, cx);
         sized(props).into_any_element()

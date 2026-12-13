@@ -1,4 +1,4 @@
-//! The embed on Linux: its connection, its paint, and the input it sends.
+//! The embed on Linux and macOS: its connection, its paint, and the input it sends.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,20 +9,37 @@ use std::sync::Arc;
 use futures::StreamExt as _;
 use sumi::{
     canvas, point, prelude::*, px, size, AnyElement, App, Bounds, ContentMask, Context, Corners,
-    CursorStyle, Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
-    Modifiers, ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
+    CursorStyle, Div, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
 use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
-use super::link::{FrameImage, Link};
+use super::link::Link;
 use super::protocol::{
-    modifiers, KeyAction, KeyValue, ModifierList, Pointer, PointerAction, ToProducer,
-    MODIFIERS_PER_MESSAGE,
+    modifiers, FrameInfo, KeyAction, KeyValue, Pointer, PointerAction, ToProducer,
 };
+#[cfg(target_os = "linux")]
+use super::protocol::{ModifierList, MODIFIERS_PER_MESSAGE};
 use super::EmbedProps;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
+#[cfg(target_os = "linux")]
+use sumi::DmaBufImage;
+
+/// The newest frame a producer sent.
+#[derive(Clone)]
+pub(crate) struct Frame {
+    pub(crate) info: FrameInfo,
+    pub(crate) image: FrameImage,
+}
+
+#[derive(Clone)]
+pub(crate) enum FrameImage {
+    #[cfg(target_os = "linux")]
+    Gpu(Arc<DmaBufImage>),
+    Software(Arc<sumi::RenderImage>),
+}
 
 /// The embeds of a window, by id.
 #[derive(Default)]
@@ -254,6 +271,7 @@ impl Embed {
 
     /// Tells the producer the buffer layouts (DRM format modifiers) the
     /// renderer imports, for each format it draws.
+    #[cfg(target_os = "linux")]
     fn announce_modifiers(&self, window: &Window) {
         for fourcc in [DmaBufImage::ARGB8888, DmaBufImage::ABGR8888] {
             let modifiers = window.dmabuf_modifiers(fourcc);
@@ -280,7 +298,13 @@ impl Embed {
             (f32::from(bounds.size.height) * scale).round() as u32,
             scale.to_bits(),
         );
+        #[cfg(target_os = "macos")]
+        if self.link.new_peer() {
+            self.told.set(None);
+            self.painted.set(None);
+        }
         if self.link.is_connected() && self.told.get() != Some(size) {
+            #[cfg(target_os = "linux")]
             if self.told.get().is_none() {
                 // A new connection: the layouts first, so the producer's
                 // first buffers can use them.
@@ -299,7 +323,11 @@ impl Embed {
             crate::trace::log(format_args!("embed: buffer {buffer} released"));
             self.link.send(&ToProducer::Release { buffer });
         }
+        #[cfg(target_os = "linux")]
         let (frame, gone) = self.link.take();
+        #[cfg(target_os = "macos")]
+        let frame = self.link.take();
+        #[cfg(target_os = "linux")]
         for id in gone {
             window.release_dmabuf(id);
         }
@@ -324,6 +352,7 @@ impl Embed {
         let draw = frame_bounds(bounds, scale, frame.info.width, frame.info.height);
         let corners = Corners::all(px(radius));
         let paint = |window: &mut Window| match &frame.image {
+            #[cfg(target_os = "linux")]
             FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
             FrameImage::Software(image) => window
                 .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
@@ -391,6 +420,20 @@ fn frame_bounds(bounds: Bounds<Pixels>, scale: f32, width: u32, height: u32) -> 
     let fits = |wanted: f32, got: u32| (wanted - got as f32).abs() <= 1.0;
     if fits(wanted(bounds.size.width), width) && fits(wanted(bounds.size.height), height) {
         return bounds;
+    }
+    // A compressed Mac stream can be capped below Retina resolution.
+    // Scale it up only when it has the viewport's aspect ratio (allow
+    // rounding to even dimensions). A stale short frame stays short.
+    #[cfg(target_os = "macos")]
+    {
+        let w = f32::from(bounds.size.width);
+        let h = f32::from(bounds.size.height);
+        if w > 0.0 && h > 0.0 {
+            let ratio = (width as f32 / w).min(height as f32 / h);
+            if (w * ratio - width as f32).abs() <= 2.0 && (h * ratio - height as f32).abs() <= 2.0 {
+                return bounds;
+            }
+        }
     }
     Bounds::new(
         bounds.origin,
@@ -672,8 +715,17 @@ fn cursor_style(cursor: u32) -> CursorStyle {
     }
 }
 
+// A monotonic presentation timestamp relative to the first frame.
+#[cfg(target_os = "macos")]
+fn monotonic_ns() -> u64 {
+    use std::time::Instant;
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
 /// Now on `CLOCK_MONOTONIC`, the clock producers time frames on (Chromium's
 /// `base::TimeTicks` on Linux).
+#[cfg(target_os = "linux")]
 fn monotonic_ns() -> u64 {
     let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
@@ -683,6 +735,14 @@ fn monotonic_ns() -> u64 {
 mod frame_tests {
     use super::frame_bounds;
     use sumi::{point, px, size, Bounds};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_capped_stream_fills_the_viewport_while_a_short_startup_frame_does_not() {
+        let bounds = Bounds::new(point(px(250.0), px(8.0)), size(px(1022.0), px(804.0)));
+        assert_eq!(frame_bounds(bounds, 2.0, 1022, 804), bounds);
+        assert_eq!(frame_bounds(bounds, 2.0, 2044, 691).size.height, px(345.5));
+    }
 
     #[test]
     fn a_frame_is_never_stretched() {

@@ -210,7 +210,7 @@ patches change it in place, in order (section "Patches").
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
   below), `transitionMs` (offsets and opacity eased to new ones, "Motion"
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
-  draws, "Glass (Dashi)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
+  draws, "Glass (Dashi)" and "Glass (macOS)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
   every node.
 - Looks for a state (`src/render/looks.rs`), drawn by the host with no round
@@ -355,8 +355,8 @@ patches change it in place, in order (section "Patches").
   headColor headRing cells opacity />`.
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
-  `fill`, `cornerRadius`, `opacity`. Linux only; see "Embedded surfaces
-  (Linux)". `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
+  `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces (Linux)" and
+  "Embedded surfaces (macOS)". `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
   borderRadius, opacity }} />`, named by its instance, so the connection
   lasts while it stays mounted.
 - `input`: `id` (required), `value`, `placeholder`, `multiline`, `secure`
@@ -1646,6 +1646,23 @@ places them (below).
   (sumi's `set_traffic_light_position` would move the native buttons once it
   does). A resident host keeps the place across `hide()` and `open()`.
 
+### Glass (macOS)
+
+A root `View` with `material` requests a blurred window background. The host
+switches sumi to `WindowBackgroundAppearance::Blurred` on the UI thread.
+AppKit draws an `NSVisualEffectView` behind the Metal layer, with the
+behind-window blending mode. Solid children shield page content and other
+parts of the window. Nested material views keep their fallback fills.
+There is no separate blur of content inside the window.
+
+AppKit controls the blur radius. The root's `backgroundColor` supplies a
+tint at 20, 35, 55, 75 or 90 percent of its alpha for `veil`, `thin`,
+`regular`, `thick` or `paper`. With `materialTint={false}`, the root fill
+is absent while drawing glass, so the app can paint its own tint. The
+`glass` event reports `drawing`, `untinted: true` and a null tone on
+transitions. Removing the material restores an opaque window. When macOS
+Reduce Transparency is enabled, the next render uses the normal solid fill.
+
 ### Glass (Dashi)
 
 A view with `material` is a pane of glass: the compositor fills it with that
@@ -2084,6 +2101,33 @@ updates described below apply to Linux.
   a label's text as runs, tables, a value's step (`numeric_value_step`), and
   scrolling a node into view on request.
 
+### Embedded surfaces (macOS)
+
+The same `Embed` and input handling work with a macOS stream producer.
+The producer listens on a private Unix `SOCK_STREAM` socket. Every packet
+in either direction begins with a little-endian `u32` byte length excluding
+the length field. The payload starts with the version 1 `u32` kind from
+the Linux table below. The first producer message must be `hello` (1)
+with version 1. Cursor (4) and text input (5) use the same layouts.
+
+| Kind | Payload following the kind |
+| --- | --- |
+| 6 | A little-endian `u64` sequence, then a complete JPEG of the viewport |
+| 7 | No payload. Clear the previous page when switching targets |
+
+There are no file descriptors, modifier lists or buffer imports. The host
+accepts at most 16 MiB per packet, 8192 pixels per dimension and 16,777,216
+pixels per frame. A background thread validates the dimensions and decodes
+directly into BGRA. The UI thread paints the latest image across the embed
+bounds with the normal corner radii, clipping and opacity. A new frame
+replaces its predecessor's atlas entry. A broken connection is retried.
+
+Host messages use the same fields as on Linux. `configure` carries physical
+pixels and the window scale. Input positions and wheel deltas are logical
+pixels. The frame sequence doubles as its buffer id. `presented` acknowledges
+the first paint of a sequence, timed from the first presentation in the
+host process. A producer can use this to bound the number of pending frames.
+
 ### Embedded surfaces (Linux)
 
 An `embed` node shows what another process draws (a browser engine's web
@@ -2098,8 +2142,8 @@ page gets corner radii, clipping, opacity and overlap like any image.
 Props: `id` (the connection is kept by it across frames), `socket` (the
 producer's absolute socket path), `width`, `height`, `fill`, `cornerRadius`,
 `opacity`. A host that takes it names `MIRIN_METAL_EMBED` and says
-`"embed": true` in its `protocol` line. Linux only; elsewhere the box stays
-empty. In React:
+`"embed": true` in its `protocol` line. macOS uses the stream above.
+Other platforms show an empty box. In React:
 
 ```tsx
 import { Embed } from "@mirinjs/metal";

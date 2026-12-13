@@ -218,6 +218,8 @@ pub(crate) struct RootView {
     pub(crate) motions: crate::motion::Motions,
     /// Until this window's first paint, which is reported (`frame`).
     first_frame: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) blurred: bool,
     /// The scale factor last told to the driver (`scale`), so only a new one is said.
     said_scale: Option<f32>,
     /// The tree shown is the host's placeholder, not one the driver sent.
@@ -286,6 +288,8 @@ impl RootView {
             heights: Heights::default(),
             motions: crate::motion::Motions::default(),
             first_frame: true,
+            #[cfg(target_os = "macos")]
+            blurred: false,
             said_scale: None,
             placeholder,
             content_painted: false,
@@ -574,6 +578,8 @@ impl Render for RootView {
         self.text_group = None;
         self.pulses.begin(cx.background_executor().now());
         self.caret_blink.begin();
+        #[cfg(target_os = "macos")]
+        crate::glass::update_backdrop(self, window);
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);

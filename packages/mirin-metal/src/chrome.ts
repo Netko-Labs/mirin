@@ -2,7 +2,7 @@
  * The window as the native side reports it. Its chrome: which title bar style
  * the window effectively has and the area the compositor's window controls
  * (the traffic lights) cover when the app asked for a unified title bar
- * (`useWindowChrome()`). Its glass (Dashi): whether its host takes `material`
+ * (`useWindowChrome()`). Its glass (Dashi or macOS): whether its host takes `material`
  * at all (its `protocol` line says `glass`), whether the compositor draws the
  * panes now (`drawing`: while it does not, a material view paints its own
  * `backgroundColor`), and the colour behind the first pane (`tone`,
@@ -96,13 +96,13 @@ export function useWindowChrome(): WindowChrome {
 export interface WindowGlass {
   /** The host takes a view's `material` (an older one refuses a tree with it). */
   available: boolean;
-  /** The compositor draws the panes now: a material view paints no fill. */
+  /** The compositor draws glass now. On macOS this applies to the root. */
   drawing: boolean;
   /** The colour behind the first pane, `#rrggbb`, or null until it says. */
   tone: string | null;
   /**
    * A `materialTint: false` view's pane is drawn without the compositor's
-   * tint (Dashi's `dashi-chrome-v1` v5, on a host that takes `materialTint`):
+   * tint (Dashi v5 or an AppKit window backdrop), so
    * the view lays the whole tint itself. False: every pane is tinted.
    */
   untinted: boolean;

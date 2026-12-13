@@ -2202,6 +2202,7 @@ dependencies = [
  "wl-clipboard-rs",
  "x11rb",
  "zbus",
+ "zune-jpeg",
 ]
 
 [[package]]

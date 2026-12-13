@@ -44,6 +44,9 @@ accesskit_consumer = "0.39"
 
 # The same AppKit bindings as sumi, for native menu and Dock integration.
 [target.'cfg(target_os = "macos")'.dependencies]
+# Decode compressed embed frames straight into the renderer's BGRA layout.
+image = { version = "0.25", default-features = false }
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 # Access the host's own AppKit view for window placement.
 raw-window-handle = "0.6"
 # A private destination for a user-selected screenshot.
@@ -56,7 +59,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSBundle", "NSString", "NSGeometry", "NSObject", "NSArray", "NSDictionary", "NSValue", "NSData", "NSURL", "std",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "NSBitmapImageRep", "NSImageRep", "objc2-core-graphics",
+    "NSAccessibility", "NSBitmapImageRep", "NSImageRep", "objc2-core-graphics",
     "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "NSPasteboardItem", "NSWorkspace",
     "NSApplication", "NSButton", "NSCell", "NSControl", "NSDockTile", "NSEvent", "NSImage",
     "NSImageView", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder",

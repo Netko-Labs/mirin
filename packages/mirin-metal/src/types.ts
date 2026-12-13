@@ -745,8 +745,9 @@ export interface ViewProps extends AccessibilityProps {
    * Glass: the compositor fills the view with this material (what is behind
    * the window, blurred and tinted), rounded at the style's `borderRadius`,
    * in the same frame that draws the view, so a panel that resizes never
-   * shows glass a frame behind. Linux, on Dashi (`dashi-chrome-v1` v2 and
-   * `ext-background-effect-v1`). Where the compositor draws no glass, the
+   * shows glass a frame behind on Dashi. On macOS a root material uses
+   * AppKit's behind-window blur. Nested views and windows with Reduce
+   * Transparency keep the solid fallback. Where the host draws no glass, the
    * view paints its `backgroundColor` instead: give it the material's solid
    * twin. Needs a host whose `protocol` event says `glass` (an older one
    * refuses the tree).
@@ -758,7 +759,7 @@ export interface ViewProps extends AccessibilityProps {
    * grain and the edges only), and the view's children lay their own tint
    * and keep their own words' contrast (an app whose person picks its
    * glass's colour). Only where the compositor can (`useWindowGlass().untinted`;
-   * Dashi's `dashi-chrome-v1` v5): elsewhere the pane keeps its tint. Needs
+   * Dashi v5 or the macOS root). Other panes keep their tint. Needs
    * a host whose `protocol` event says `materialTint` (an older one refuses
    * the tree). `true`, or left out: tinted.
    */
@@ -1062,16 +1063,13 @@ export interface ImageProps {
 }
 
 /**
- * What another process draws, shown in the box without a copy: a browser
- * engine's page, a video. The producer listens on `socket` (a
- * `SOCK_SEQPACKET` Unix socket) and sends its frames as GPU buffers
- * (dmabufs); the host tells it the box's size and scale, and sends it the
- * pointer, the wheel and the keys straight from the host (a press on the
- * embed gives it the keyboard), not through the app. The protocol is in
- * `docs/metal.md`, "Embedded surfaces (Linux)". The connection lasts while
- * the element stays mounted, and connects again when the producer comes
- * back. Linux only: elsewhere the box stays empty. Needs a host whose
- * `protocol` event says `embed` (an older one refuses the tree).
+ * A page or other surface from a producer listening on a Unix socket.
+ * Linux accepts shared buffers over SOCK_SEQPACKET. macOS accepts framed
+ * JPEGs over SOCK_STREAM. The host sends the box's size and scale and
+ * forwards pointer, wheel and key events. A press gives the embed focus.
+ * See "Embedded surfaces" in `docs/metal.md` for each platform's wire format.
+ * The host reconnects while the element stays mounted. Other platforms
+ * leave the box empty. Requires a host whose protocol event says `embed`.
  */
 export interface EmbedProps {
   /** The producer's socket: an absolute path. */
@@ -1289,7 +1287,7 @@ export type NativeEvent =
   | { type: "layout"; nodeId: "root"; nodes: LayoutNode[] }
   | ({ type: "chrome"; nodeId: "root" } & WindowChrome)
   /**
-   * The window's glass, on Dashi (`useWindowGlass`): whether the compositor
+   * The window's glass on Dashi or macOS (`useWindowGlass`): whether the compositor
    * draws its `material` views' panes, and the colour behind the first one
    * (`#rrggbb`; null until it says). Sent when either changes; a host whose
    * `protocol` event says `focusGap` sends it.

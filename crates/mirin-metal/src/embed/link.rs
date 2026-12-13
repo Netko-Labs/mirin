@@ -21,21 +21,10 @@ use sumi::{DmaBufImage, RenderImage};
 
 use super::protocol::{self, FrameInfo, FromProducer, TextInput, ToProducer, MAX_MESSAGE, VERSION};
 
+use super::surface::{Frame, FrameImage};
+
 /// How long to wait before connecting again to a producer that isn't there.
 const RETRY: Duration = Duration::from_millis(250);
-
-/// The newest frame a producer sent.
-#[derive(Clone)]
-pub(crate) struct Frame {
-    pub(crate) info: FrameInfo,
-    pub(crate) image: FrameImage,
-}
-
-#[derive(Clone)]
-pub(crate) enum FrameImage {
-    Gpu(Arc<DmaBufImage>),
-    Software(Arc<RenderImage>),
-}
 
 enum Buffer {
     Gpu(Arc<DmaBufImage>),

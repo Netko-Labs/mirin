@@ -87,7 +87,7 @@ pub(crate) fn render_node(
 /// A `div` carrying every layout and appearance prop of a view (not its
 /// children, identity, or interaction). `background` is left out where the
 /// compositor fills the view with its material (`glass.rs`).
-fn styled_view(props: &ViewProps, paints_background: bool) -> Div {
+fn styled_view(props: &ViewProps, background_alpha: f32) -> Div {
     let mut element = div();
     element = match props.direction {
         Direction::Column => element.flex().flex_col(),
@@ -202,10 +202,12 @@ fn styled_view(props: &ViewProps, paints_background: bool) -> Div {
     if let Some(color) = props
         .background
         .as_deref()
-        .filter(|_| paints_background)
+        .filter(|_| background_alpha > 0.0)
         .and_then(parse_color)
     {
-        element = element.bg(rgba(color));
+        let mut fill = rgba(color);
+        fill.a *= background_alpha;
+        element = element.bg(fill);
     }
     if props.corner_radius > 0.0 {
         element = element.rounded(px(props.corner_radius));
@@ -270,7 +272,7 @@ fn render_view_content(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> AnyElement {
-    let mut element = styled_view(props, crate::glass::paints_background(props, window));
+    let mut element = styled_view(props, crate::glass::background_alpha(props, window, view));
     // Where a moving view is drawn this frame: its eased offsets and opacity
     // take the place of its props' (`motion.rs`).
     let mut opacity = props.opacity;
