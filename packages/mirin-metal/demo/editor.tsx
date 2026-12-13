@@ -8,6 +8,7 @@ import {
   requestSingleInstance,
   type SecondLaunch,
 } from "../src/index.ts";
+import type { EditorDraft } from "./editor-draft.ts";
 import { loadDocument } from "./editor-file.ts";
 import { editorPlacement } from "./editor-placement.ts";
 import { openEditor } from "./editor-window.tsx";
@@ -22,10 +23,17 @@ const app = createApplication({ binaryPath, appId });
 let sequence = 0;
 let opening = 0;
 
-function add(doc: { text: string; path?: string }): void {
+function add(doc: { text: string; path?: string } | EditorDraft): void {
   const slot = ++sequence;
   const placement = editorPlacement(appPaths(appId).config, slot);
-  const { host } = openEditor(app, String(slot), doc, add, placement);
+  const { host } = openEditor(
+    app,
+    String(slot),
+    doc,
+    add,
+    placement,
+    process.env.MIRIN_EDITOR_RECOVER === "1" ? add : undefined,
+  );
   host.onExit(() => {
     if (!opening && !app.list().length) void instance?.release();
   });

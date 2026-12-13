@@ -1,7 +1,7 @@
 /** Plain text only. Keep the file being replaced intact if writing fails. */
 import { constants } from "node:fs";
-import { lstat, open, rename, unlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { link, lstat, open, rename, unlink } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 const LIMIT = 1024 * 1024;
 
@@ -31,14 +31,30 @@ export async function loadDocument(path: string): Promise<Document> {
   }
 }
 
-export async function saveDocument(path: string, text: string): Promise<void> {
+const writing = new Set<string>();
+
+/** An open document supplies its last saved text so stale windows cannot replace a newer edit. */
+export async function saveDocument(path: string, text: string, expected?: string): Promise<void> {
   if (text.includes("\0") || !text.isWellFormed() || Buffer.byteLength(text) > LIMIT)
     throw new Error("Save plain UTF-8 text up to 1 MiB.");
+  const key = resolve(path);
+  if (writing.has(key)) throw new Error("Already saving this file. Try again.");
+  writing.add(key);
+  try {
+    await replace(path, text, expected);
+  } finally {
+    writing.delete(key);
+  }
+}
+
+async function replace(path: string, text: string, expected?: string): Promise<void> {
   const original = await lstat(path).catch((error: unknown) => {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     throw error;
   });
   if (original && !original.isFile()) throw new Error("Choose a regular file.");
+  const conflict = new Error("File changed on disk. Revert or save as a new file.");
+  if (!original && expected !== undefined) throw conflict;
   const temp = join(dirname(path), `.mirin-${crypto.randomUUID()}.tmp`);
   const handle = await open(temp, "wx", 0o600);
   try {
@@ -49,7 +65,25 @@ export async function saveDocument(path: string, text: string): Promise<void> {
     } finally {
       await handle.close();
     }
-    await rename(temp, path);
+    if (original) {
+      if (expected !== undefined && (await loadDocument(path)).text !== expected) throw conflict;
+      // Recheck after the async write and read. Another editor may have
+      // replaced the file or modified the same inode during either step.
+      const now = await lstat(path);
+      if (
+        !now.isFile() ||
+        now.ino !== original.ino ||
+        now.dev !== original.dev ||
+        now.ctimeMs !== original.ctimeMs ||
+        now.size !== original.size
+      )
+        throw conflict;
+      await rename(temp, path);
+    } else {
+      // Installing a new name must fail if somebody created it meanwhile.
+      await link(temp, path);
+      await unlink(temp);
+    }
   } catch (error) {
     await unlink(temp).catch(() => {});
     throw error;

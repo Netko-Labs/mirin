@@ -1,10 +1,10 @@
-/** Each open file has its own host. Save As always asks before writing to disk. */
-
+/** One native host and one independent editing history per window. */
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useReducer, useState } from "react";
 import {
   type Application,
+  type Bounds,
   type DesktopHostTransport,
   type NativeRoot,
   render,
@@ -13,30 +13,15 @@ import {
   View,
 } from "../src/index.ts";
 import { Action } from "./editor-action.tsx";
-import { type Document, loadDocument, saveDocument } from "./editor-file.ts";
+import { EditorDraft } from "./editor-draft.ts";
+import { type Document, loadDocument } from "./editor-file.ts";
+import { EditPanel, type MenuPoint, useEditorMenu } from "./editor-menu.tsx";
 import type { EditorPlacement } from "./editor-placement.ts";
 import { WindowTools } from "./editor-tools.tsx";
 
-const menus = [
-  {
-    label: "Mirin Editor",
-    items: [{ type: "command", id: "quit", label: "Quit Mirin Editor", shortcut: "Cmd+Q" }],
-  },
-  {
-    label: "File",
-    items: [
-      { type: "command", id: "new", label: "New", shortcut: "Cmd+N" },
-      { type: "command", id: "open", label: "Open…", shortcut: "Cmd+O" },
-      { type: "command", id: "save", label: "Save As…", shortcut: "Cmd+Shift+S" },
-      { type: "separator" },
-      { type: "command", id: "close", label: "Close Window", shortcut: "Cmd+W" },
-    ],
-  },
-] as const;
-
 interface WindowState {
-  dirty: boolean;
   busy: boolean;
+  discardRevision?: number;
   confirmDiscard: () => void;
 }
 
@@ -44,21 +29,29 @@ interface EditorProps {
   app: Application;
   host: DesktopHostTransport;
   id: string;
-  initial: Document;
+  draft: EditorDraft;
+  recovered: boolean;
   state: WindowState;
   placement?: EditorPlacement;
   newWindow: (doc: Document) => void;
 }
 
-function Editor({ app, host, id, initial, state, newWindow, placement }: EditorProps) {
+const DEFAULT_STATUS = "Plain text  ·  UTF-8";
+
+function Editor({ app, host, id, draft, recovered, state, newWindow, placement }: EditorProps) {
   const [tools, setTools] = useState(false);
-  const [laidOut, setLaidOut] = useState(false);
-  const [doc, setDoc] = useState(initial);
-  const [saved, setSaved] = useState(initial.text);
+  const [bounds, setBounds] = useState<Bounds>();
+  const [point, setPoint] = useState<MenuPoint>();
   const [readOnly, setReadOnly] = useState(false);
-  const [status, setStatus] = useState("Plain text  ·  UTF-8");
+  const [status, setStatus] = useState(
+    recovered ? "Recovered draft  ·  Review before saving" : DEFAULT_STATUS,
+  );
   const [discard, setDiscard] = useState(false);
-  state.confirmDiscard = () => setDiscard(true);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  state.confirmDiscard = () => {
+    setPoint(undefined);
+    setDiscard(true);
+  };
 
   const run = useCallback(
     (task: () => Promise<void>): void => {
@@ -75,125 +68,137 @@ function Editor({ app, host, id, initial, state, newWindow, placement }: EditorP
     [state],
   );
 
+  function changed(message = DEFAULT_STATUS): void {
+    setDiscard(false);
+    setStatus(message);
+    refresh();
+  }
+
   async function open(): Promise<void> {
     const [path] = (await host.desktop.openDialog()) ?? [];
     if (path) newWindow(await loadDocument(path));
   }
 
-  async function save(): Promise<void> {
-    const path = await host.desktop.saveDialog({
-      directory: doc.path ? dirname(doc.path) : homedir(),
-      name: doc.path ? basename(doc.path) : "Untitled.txt",
-    });
+  async function save(as: boolean): Promise<void> {
+    const path =
+      !as && draft.path
+        ? draft.path
+        : await host.desktop.saveDialog({
+            directory: draft.path ? dirname(draft.path) : homedir(),
+            name: draft.path ? basename(draft.path) : "Untitled.txt",
+          });
     if (!path) return;
-    // The user may keep typing while a portal is open. Only mark the
-    // snapshot we actually wrote as saved.
-    const written = doc.text;
-    await saveDocument(path, written);
-    setSaved(written);
-    setDoc((current) => ({ ...current, path }));
-    setStatus("Saved a copy");
+    await draft.save(path);
+    changed(draft.dirty ? "Saved earlier revision" : "Saved");
     host.setTitle(basename(path));
   }
 
-  // Install once per host. Subscribe to the latest committed document so a
-  // menu action uses the same draft and close checks as a toolbar click.
-  useLayoutEffect(() =>
-    host.desktop.onApplicationMenu((command) => {
-      if (command === "open") run(open);
-      if (command === "save") run(save);
-      if (command === "new") newWindow({ text: "" });
-      if (command === "close") void app.close(id);
-      if (command === "quit") void app.quit();
-      if (command === "preview") setReadOnly((value) => !value);
-    }),
-  );
-  useEffect(() => {
-    if (process.platform !== "darwin") return;
-    void host.desktop
-      .setApplicationMenu([
-        ...menus,
-        {
-          label: "View",
-          items: [
-            {
-              type: "command",
-              id: "preview",
-              label: "Read Only",
-              shortcut: "Cmd+Shift+R",
-              checked: readOnly,
-            },
-          ],
-        },
-      ])
-      .catch(() => setStatus("Use toolbar controls"));
-  }, [host, readOnly]);
+  function execute(command: string): void {
+    setPoint(undefined);
+    switch (command) {
+      case "open":
+        run(open);
+        break;
+      case "new":
+        newWindow({ text: "" });
+        break;
+      case "close":
+        void app.close(id);
+        break;
+      case "quit":
+        void app.quit();
+        break;
+      case "preview":
+        setReadOnly((value) => !value);
+        break;
+      case "save":
+      case "saveAs":
+        run(() => save(command === "saveAs"));
+        break;
+      case "copyAll":
+        run(async () => {
+          await host.desktop.writeText(draft.text);
+          setStatus("Copied to clipboard");
+        });
+        break;
+      case "revert":
+        if (!readOnly) run(async () => changed(await draft.revert(host.desktop)));
+        break;
+      case "undo":
+      case "redo":
+        if (!readOnly) {
+          draft.step(command);
+          changed();
+        }
+        break;
+    }
+  }
 
-  state.dirty = doc.text !== saved;
+  const menu = useEditorMenu(host, draft, readOnly, execute);
   return (
     <View
-      onLayout={() => setLaidOut(true)}
-      style={{ flex: 1, padding: 18, gap: 13, backgroundColor: "#101725" }}
+      onLayout={setBounds}
+      style={{ position: "relative", flex: 1, padding: 18, gap: 13, backgroundColor: "#101725" }}
     >
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 }}>
-        <Action label="New" press={() => newWindow({ text: "" })} />
-        <Action label="Open…" press={() => run(open)} />
-        <Action label="Save as…" press={() => run(save)} />
+        <Action label="New" press={() => execute("new")} />
+        <Action label="Open…" press={() => execute("open")} />
+        <Action label="Save" press={() => execute("save")} />
         <Action
-          label="Copy all"
-          press={() =>
-            run(async () => {
-              await host.desktop.writeText(doc.text);
-              setStatus("Copied to clipboard");
-            })
+          label="Edit"
+          pressed={!!point}
+          press={({ bounds: button }) =>
+            setPoint(button ? { x: button.x, y: button.y + button.height + 4 } : { x: 150, y: 54 })
           }
         />
-        {doc.path && (
-          <Action label="Reveal" press={() => run(() => host.desktop.revealPath(doc.path ?? ""))} />
+        {draft.path && (
+          <Action
+            label="Reveal"
+            press={() => run(() => host.desktop.revealPath(draft.path ?? ""))}
+          />
         )}
         <View style={{ flex: 1 }} />
         <Action label="Window" pressed={tools} press={() => setTools((value) => !value)} />
-        <Action label="Read only" pressed={readOnly} press={() => setReadOnly((value) => !value)} />
-        <Action
-          label="Quit"
-          press={() => {
-            void app.quit();
-          }}
-        />
+        <Action label="Read only" pressed={readOnly} press={() => execute("preview")} />
+        <Action label="Quit" press={() => execute("quit")} />
       </View>
       <WindowTools
         desktop={host.desktop}
-        placement={laidOut ? placement : undefined}
+        placement={bounds ? placement : undefined}
         visible={tools}
         status={setStatus}
         run={run}
       />
-      <TextInput
-        testID="editor"
-        accessibilityLabel="Document text"
-        autoFocus
-        multiline
-        readOnly={readOnly}
-        value={doc.text}
-        placeholder="Start writing…"
-        onChangeText={(text) => {
-          state.dirty = text !== saved;
-          setDoc((current) => ({ ...current, text }));
-          setDiscard(false);
-          setStatus("Plain text  ·  UTF-8");
-        }}
-        style={{
-          flex: 1,
-          width: "100%",
-          padding: 18,
-          borderRadius: 10,
-          fontSize: 17,
-          backgroundColor: "#182338",
-          color: "#ebf0fc",
-          focusBorderColor: "#70d6ec",
-        }}
-      />
-      {discard && state.dirty ? (
+      <View
+        testID="editor-area"
+        style={{ flex: 1 }}
+        onContextMenu={({ x, y }) => setPoint({ x, y })}
+      >
+        <TextInput
+          testID="editor"
+          accessibilityLabel="Document text"
+          autoFocus
+          multiline
+          readOnly={readOnly}
+          value={draft.text}
+          placeholder="Start writing…"
+          onChangeText={(text) => {
+            draft.edit(text);
+            changed();
+          }}
+          style={{
+            flex: 1,
+            width: "100%",
+            padding: 18,
+            borderRadius: 10,
+            fontSize: 17,
+            backgroundColor: "#182338",
+            color: "#ebf0fc",
+            focusBorderColor: "#70d6ec",
+          }}
+        />
+      </View>
+      {discard && draft.dirty ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={{ color: "#ffda96" }}>Unsaved changes</Text>
           <View style={{ flex: 1 }} />
@@ -202,7 +207,7 @@ function Editor({ app, host, id, initial, state, newWindow, placement }: EditorP
             label="Discard and close"
             press={() => {
               if (!state.busy) {
-                state.dirty = false;
+                state.discardRevision = draft.revision;
                 void app.close(id);
               }
             }}
@@ -213,10 +218,19 @@ function Editor({ app, host, id, initial, state, newWindow, placement }: EditorP
           <Text style={{ color: "#a6b5cf", fontSize: 13 }}>{status}</Text>
           <Text style={{ color: "#81d2e6", fontSize: 13 }}>
             {readOnly ? "Read only  ·  " : ""}
-            {state.dirty ? "Unsaved  ·  " : ""}
-            {doc.text.length} characters
+            {draft.dirty ? "Unsaved  ·  " : ""}
+            {draft.text.length} characters
           </Text>
         </View>
+      )}
+      {point && bounds && (
+        <EditPanel
+          items={menu}
+          point={point}
+          bounds={bounds}
+          execute={execute}
+          dismiss={() => setPoint(undefined)}
+        />
       )}
     </View>
   );
@@ -225,25 +239,36 @@ function Editor({ app, host, id, initial, state, newWindow, placement }: EditorP
 export function openEditor(
   app: Application,
   id: string,
-  initial: Document,
+  initial: Document | EditorDraft,
   newWindow: EditorProps["newWindow"],
   placement?: EditorPlacement,
+  recover?: (draft: EditorDraft) => void,
 ): { host: DesktopHostTransport; root: NativeRoot } {
-  const state: WindowState = { busy: false, dirty: false, confirmDiscard: () => {} };
+  const state: WindowState = { busy: false, confirmDiscard: () => {} };
+  const recovered = initial instanceof EditorDraft;
+  const draft = recovered ? initial : new EditorDraft(initial);
   const host = app.open(id, {
-    title: initial.path ? basename(initial.path) : `Untitled · ${id}`,
+    title: draft.path ? basename(draft.path) : `Untitled · ${id}`,
     width: 780,
     height: 510,
     minWidth: 560,
     minHeight: 280,
     beforeClose: () => {
       if (state.busy) return false;
-      if (state.dirty) state.confirmDiscard();
-      return !state.dirty;
+      if (!draft.dirty || state.discardRevision === draft.revision) return true;
+      state.confirmDiscard();
+      return false;
     },
   });
+  if (recover && !recovered) {
+    host.onExit((exit) => {
+      if (state.discardRevision === draft.revision) return;
+      const copy = draft.recover(exit);
+      if (copy) recover(copy);
+    });
+  }
   const root = render(
-    <Editor {...{ app, host, id, initial, state, newWindow, placement }} />,
+    <Editor {...{ app, host, id, draft, recovered, state, newWindow, placement }} />,
     host,
   );
   return { host, root };

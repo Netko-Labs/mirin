@@ -16,13 +16,18 @@ bun packages/mirin-metal/demo/editor.tsx
 
 Two windows open. Type into one, press **Quit** and check that both
 windows stay open. Choose **Keep editing** or **Discard and close**.
-**Open** creates another document. **Save as** takes a snapshot of the text,
-asks for a destination and replaces the file only after writing a temporary
-sibling. Edits made while the chooser is open stay unsaved. The demo
-accepts UTF-8 text files up to 1 MiB. Run the same command with a file path
-or local file URL to open it in the running app. On macOS the active
-window's File menu uses the same actions as its toolbar. Try Command-N
-to open a document and Command-Q to check the unsaved document prompt.
+**Open** creates another document. **Save** writes the current file after
+checking for outside changes. **Save As** asks for a destination. Each save
+writes a temporary sibling before replacing the file. A newer draft stays
+unsaved. The demo accepts UTF-8 text up to 1 MiB. Pass a path or local file
+URL to open another file in the running app.
+
+Use **Edit** or right-click to undo and redo changes. Try Command-Z and
+Command-Shift-Z on macOS or Ctrl-Z and Ctrl-Shift-Z on Linux and Windows.
+**Revert** prompts in the current window. The other window remains usable.
+Set `MIRIN_EDITOR_RECOVER=1` to reopen an unsaved draft once if its native
+host fails. Recovery keeps the draft in the running Bun process and cannot
+survive a driver exit.
 
 Press **Read only** to lock one document. Select and copy text, try typing
 or pasting, then turn the toggle off to resume editing. On macOS the
@@ -54,7 +59,9 @@ const locations = await main.desktop.displays();
 Each regular window owns a native host. `app.open` requires a unique name.
 `app.list()` returns names in opening order and `app.get(name)` returns the
 host until it exits. Deferred windows and shell surfaces still use
-`spawnNativeHost` directly. There is no parent-child modality between hosts.
+`spawnNativeHost` directly. Use `await host.desktop.confirm(message, detail)` to ask for a decision in
+one regular window. Each host owns its own prompt. Other document windows
+stay interactive. This does not establish arbitrary child window ownership.
 
 - `app.close(name)` and OS close requests share one pending decision.
   Return true from `beforeClose("close")` to close. An exception rejects
@@ -83,17 +90,23 @@ methods, which return an unsubscribe function.
 | `setAlwaysOnTop(enabled)` | Request a floating or ordinary stacking level for a visible regular window. |
 | `onDisplayChange(listener)` | Receive a display ID and change kind. Call `displays()` to refresh the snapshot. |
 | `onSystemSleep(listener)`, `onSystemWake(listener)` | Observe sleep and wake notifications on this host. The OS controls their timing. |
-| `readText()`, `writeText(text)` | Access the system text clipboard without a focused input. Read returns null when there is no text. |
+| `readText()`, `writeText(text)` | Read and write text on the system clipboard. Wayland can require a focused window. |
+| `readHTML()`, `writeHTML(html, text)`, `readImage()`, `writeImage(png)` | [Formatted clipboard](clipboard.md) with a text fallback and bounded PNG data. Treat incoming content as untrusted. |
+| `confirm(message, detail?)` | Show an OK and Cancel prompt in the requesting window. Only OK returns true. |
 | `openDialog({directory, multiple})` | Both options default to false. Returns an array of absolute paths or null on cancellation. |
 | `saveDialog({directory, name})` | Supply an absolute starting directory and a plain filename. Returns one path or null. The caller writes the file. |
 | `openExternal(url)`, `openPath(path)`, `revealPath(path)` | Open a credential-free HTTP or HTTPS URL, open an absolute local path with its handler, or reveal it in the file manager. Only submit destinations the user means to open. |
-| `notify(title, body)` | Submit an OS notification. Delivery depends on user settings. macOS requires a bundle and Windows needs an app ID. No action callbacks. |
+| `notify(title, body, onActivate?)` | Submit a notification. Delivery depends on user settings. macOS requires a bundle and Windows needs an app ID. The optional callback runs once on activation. |
+| `idleSeconds()`, `watchIdle(seconds, listener)` | Observe time since user input on macOS, Windows or X11. Await the unsubscribe function. See [Background jobs](#background-jobs). |
+| `withIdleSleepPrevented(job)` | Hold an idle guard while the job runs and release it when all jobs finish. |
 | `powerMode()`, `preventIdleSleep(enabled)` | Query unknown, lowPower, balanced or highPower. Request idle inhibition for a running task. Release it in a finally block. The guard belongs to the host. |
-| `setApplicationMenu(menus)`, `onApplicationMenu(listener)` | Replace the macOS menu bar for this host. The listener gets the selected command ID. Pass an empty array to restore the original menu. |
-| `setTray({title, icon, tooltip})`, `onTray(listener)` | On Linux supply a theme icon for [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest-single/) using the [KDE watcher](https://raw.githubusercontent.com/KDE/kstatusnotifieritem/master/src/kstatusnotifieritem.cpp). On macOS supply an SF Symbol such as `doc.text`. Unknown symbols show the title. Windows uses a stock icon and tooltip. Activation emits a click. Pass null to remove. There is no tray menu. |
+| `setApplicationMenu(menus)`, `onApplicationMenu(listener)` | Replace this host’s menu and keyboard shortcuts. The listener gets the selected command ID. Pass an empty array to restore the original menu. |
+| `setTray({title, icon, tooltip, menu})`, `onTray(listener)`, `onTrayQuit(listener)` | On Linux supply a theme icon for [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest-single/) using the [KDE watcher](https://raw.githubusercontent.com/KDE/kstatusnotifieritem/master/src/kstatusnotifieritem.cpp). On macOS supply an SF Symbol such as `doc.text`. Unknown symbols show the title. Windows uses a stock icon and tooltip. Activation emits a click. Pass null to remove. Use `menu: true` to offer [Show and Quit](tray.md). |
 | `setGlobalShortcuts(keys)`, `onGlobalShortcut(listener)` | Replace up to 64 shortcuts with unique IDs and descriptions. Activation delivers the ID. Pass an empty array to unregister. Linux uses the GlobalShortcuts portal. macOS and Windows require explicit triggers. |
+| `setBadge(count)` | Display an integer count on the macOS Dock or Linux Unity launcher. Pass null to clear. Other desktops return an error. |
+| `shareWindow()` | The [macOS 14+ picker](sharing.md) returns a session with `frame()` and `stop()`, or null on cancellation. |
 | `setProgress(value)` | Draw progress on a visible Windows taskbar button, the macOS Dock icon or a Linux Unity launcher with a matching application ID. Supply a fraction from 0 to 1 or null to restore the previous state. |
-| `captureScreenshot()` | Request an interactive still through the macOS selection tool or the Linux Screenshot portal v2 or later. Returns a local path or null on cancellation. There is no video capture. |
+| `captureScreenshot()` | Request an interactive still through the macOS selection tool or the Linux Screenshot portal v2 or later. Returns a local path or null on cancellation. |
 
 On macOS, use Space to switch between a region and a window, or Escape to
 cancel. A clipboard-only selection can also return null. The app owns the
@@ -166,6 +179,22 @@ per host, including deferred hosts. Use one host for app-wide handling.
 Save important work as it changes since sleep may occur before a callback
 finishes.
 
+### Background jobs
+
+Run `bun packages/mirin-metal/demo/background.tsx`. Start the job and hide
+the window. Show it from the tray while it runs, cancel it, then quit from
+the tray. A successful hidden job requests a notification. A notification
+click reopens the same host. OS policy can still suppress a submitted
+notification. Only the 64 latest actionable requests on a live host retain
+callbacks. Exiting the host drops them.
+
+`await desktop.watchIdle(60, callback)` delivers the initial state and
+changes across the one-minute threshold. It samples once a second while
+subscribed. A temporarily lost sample produces null. Call the returned
+function to unsubscribe. Wayland sessions do not expose session-wide idle
+time through this method. A manual `preventIdleSleep(true)` outlives scoped
+jobs until paired with `preventIdleSleep(false)`.
+
 ### Native application menus
 
 ```ts
@@ -189,8 +218,10 @@ application menu. Each of up to 16 groups contains 1 to 64 items. Use
 `disabled`. Its unique ID takes 1 to 64 ASCII letters, digits, underscores
 or hyphens. Labels take up to 256 UTF-8 bytes. Optional shortcuts use
 `Cmd+` or `Cmd+Shift+` followed by one uppercase letter or digit, once per
-menu bar. Call `unsubscribe()` to detach the handler. Other hosts reject
-installation with `unsupported`. Keep in-window controls available.
+menu bar. The same shortcut uses Ctrl on Linux and Windows. Windows uses
+the regular window’s native menu. On X11 a compatible desktop can import
+the menu. Shortcuts work independently of the Linux menu service. Keep
+in-window controls available. Call `unsubscribe()` to detach the handler.
 
 ### Availability and cancellation
 
@@ -224,10 +255,10 @@ secrets. The working directory must be a local, drive-absolute Windows
 path. The primary claims each message before invoking application code.
 An interrupted callback is never replayed.
 
-Packaged Linux apps can read `getLoginItem(appId)` and call
-`setLoginItem(appId, enabled)` in response to an explicit preference.
-These functions manage the current executable's XDG autostart entry.
-They refuse to overwrite a different entry.
+For a packaged app, read `getLoginItem(appId)` and call
+`setLoginItem(appId, enabled)` only in response to an explicit preference.
+See [distribution](distribution.md) for the macOS, Windows and Linux
+requirements, bundled resources, file associations and URL handlers.
 
 ## Build a standalone app
 
@@ -242,7 +273,8 @@ bun packages/mirin-metal/src/cli.ts build packages/mirin-metal/demo/editor.tsx \
 
 Use a new output directory for each build. The driver embeds Bun, uses
 production React and can call `packagedHostPath()` to locate the adjacent
-host. The compiler sets `process.env.MIRIN_METAL_PACKAGED` to `"1"` in
+host. Pass `--resources <directory>` to bundle files and use
+`packagedResourcePath("images/icon.png")` with `Bun.file`. The compiler sets `process.env.MIRIN_METAL_PACKAGED` to `"1"` in
 the compiled code. Only compiled assets and the supplied host travel with
 the app. Use the native build for the current OS and architecture.
 
@@ -261,10 +293,12 @@ the app. Use the native build for the current OS and architecture.
 
 ## Diagnostics and signed updates
 
-`attachCrashReporter(host, {appId, appVersion, maxReports})` resolves on
+Use the opt-in [event timeline](diagnostics.md) to inspect a control by
+test ID, its bounds and its latency to a subsequent host frame. A local
+reporter, `attachCrashReporter(host, {appId, appVersion, maxReports})`, resolves on
 host exit. A normal or intentional close returns null. Unexpected native
 exits produce a private JSON file in the app data directory containing
-identity, version, time, OS, architecture, exit code and signal. Retention
+app identity, app version, host version when announced, time, OS, architecture, exit code and signal. Retention
 defaults to 10 and allows 1 to 100. The SDK does not upload reports.
 
 `checkForUpdate({appId, currentRelease, manifestUrl, publicKey, maxBytes})`
