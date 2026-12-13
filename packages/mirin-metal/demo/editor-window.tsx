@@ -37,15 +37,24 @@ interface WindowState {
   confirmDiscard: () => void;
 }
 
-function Action({ label, press }: { label: string; press: () => void }) {
+function Action({
+  label,
+  press,
+  pressed,
+}: {
+  label: string;
+  press: () => void;
+  pressed?: boolean;
+}) {
   return (
     <View
       testID={label}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={pressed === undefined ? undefined : { pressed }}
       focusable
       onPress={press}
-      style={{ padding: 9, borderRadius: 8, backgroundColor: "#25324b" }}
+      style={{ padding: 9, borderRadius: 8, backgroundColor: pressed ? "#216076" : "#25324b" }}
     >
       <Text style={{ color: "#e1eaff", fontSize: 13 }}>{label}</Text>
     </View>
@@ -64,6 +73,7 @@ interface EditorProps {
 function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
   const [doc, setDoc] = useState(initial);
   const [saved, setSaved] = useState(initial.text);
+  const [readOnly, setReadOnly] = useState(false);
   const [status, setStatus] = useState("Plain text  ·  UTF-8");
   const [discard, setDiscard] = useState(false);
   state.confirmDiscard = () => setDiscard(true);
@@ -110,12 +120,29 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
       if (command === "new") newWindow({ text: "" });
       if (command === "close") void app.close(id);
       if (command === "quit") void app.quit();
+      if (command === "preview") setReadOnly((value) => !value);
     }),
   );
   useEffect(() => {
     if (process.platform !== "darwin") return;
-    void host.desktop.setApplicationMenu(menus).catch(() => setStatus("Use toolbar controls"));
-  }, [host]);
+    void host.desktop
+      .setApplicationMenu([
+        ...menus,
+        {
+          label: "View",
+          items: [
+            {
+              type: "command",
+              id: "preview",
+              label: "Read Only",
+              shortcut: "Cmd+Shift+R",
+              checked: readOnly,
+            },
+          ],
+        },
+      ])
+      .catch(() => setStatus("Use toolbar controls"));
+  }, [host, readOnly]);
 
   state.dirty = doc.text !== saved;
   return (
@@ -137,6 +164,7 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
           <Action label="Reveal" press={() => run(() => host.desktop.revealPath(doc.path ?? ""))} />
         )}
         <View style={{ flex: 1 }} />
+        <Action label="Read only" pressed={readOnly} press={() => setReadOnly((value) => !value)} />
         <Action
           label="Quit"
           press={() => {
@@ -149,6 +177,7 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
         accessibilityLabel="Document text"
         autoFocus
         multiline
+        readOnly={readOnly}
         value={doc.text}
         placeholder="Start writing…"
         onChangeText={(text) => {
@@ -187,6 +216,7 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={{ color: "#a6b5cf", fontSize: 13 }}>{status}</Text>
           <Text style={{ color: "#81d2e6", fontSize: 13 }}>
+            {readOnly ? "Read only  ·  " : ""}
             {state.dirty ? "Unsaved  ·  " : ""}
             {doc.text.length} characters
           </Text>

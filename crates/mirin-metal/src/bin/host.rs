@@ -833,6 +833,8 @@ fn main() {
         // (AT-SPI `Text`, `EditableText`) and takes the `settext` and
         // `inserttext` simulations (`edit.rs`).
         "fieldText": true,
+        // A driver can send a selectable, read-only input instead of static text.
+        "readOnly": true,
         // This host draws a run's `mono` (a run's own family) and takes a
         // field's `shiftTabKey` (Shift+Tab to the driver, `onShiftTab`); one
         // from before refuses a tree with either.

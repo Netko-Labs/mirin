@@ -37,6 +37,9 @@ const BULLET: char = '\u{2022}';
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Field {
     pub(crate) buffer: String,
+    /// Kept on the current field so even a listener from the previous frame
+    /// sees the latest mode after a patch.
+    pub(crate) read_only: bool,
     /// Caret position as a char index into `buffer`: the selection's moving end.
     pub(crate) cursor: usize,
     /// Where the selection began (a char index); the selection is between it

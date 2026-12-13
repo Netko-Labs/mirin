@@ -5,9 +5,6 @@
  * its field's label gives it the keyboard. `Textarea` is the same, on
  * several lines.
  *
- * Metal's field can't be made read-only yet (engine gap E7): a disabled or
- * read-only input refuses each edit by writing its value back.
- *
  *   <Input value={name} onValueChange={setName} placeholder="Name" style={…} />
  */
 
@@ -53,7 +50,6 @@ function inputPrimitive(name: string, multiline: boolean) {
       required: options.required ?? false,
       name: options.name,
       focused: false,
-      revision: 0,
     }),
     sync: (options) => ({
       ...(options.value === undefined ? {} : { value: options.value }),
@@ -64,11 +60,8 @@ function inputPrimitive(name: string, multiline: boolean) {
       name: options.name,
     }),
     api: (context) => ({
-      /** Typed text; `refused` (disabled or read-only, here or by the field) writes the value back. */
       type: (text: string, refused: boolean) => {
-        // No `editable` in Metal yet: bumping the revision writes the value over what was typed.
-        if (refused) context.set({ revision: context.state().revision + 1 });
-        else context.change("value", text, { reason: "type" });
+        if (!refused) context.change("value", text, { reason: "type" });
       },
       focused: (focused: boolean) => context.set({ focused }),
       reset: () => context.change("value", context.state().initial, { reason: "reset" }),
@@ -86,7 +79,7 @@ function inputPrimitive(name: string, multiline: boolean) {
         as: TextInput as unknown as (props: Record<string, unknown>) => null,
         props: {
           value: state.value,
-          valueRevision: state.revision,
+          readOnly: disabled || readOnly,
           multiline,
           ref: (value: unknown) => {
             handle.current = value as FocusTarget | null;
@@ -107,7 +100,7 @@ export const textareaDefinition = inputPrimitive("textarea", true);
 
 /** What an input part takes: its options, Metal's field props, and a part's styling. */
 export type InputProps = InputOptions &
-  Omit<TextInputProps, "value" | "onChangeText" | "style" | "multiline"> & {
+  Omit<TextInputProps, "value" | "readOnly" | "onChangeText" | "style" | "multiline"> & {
     /** A text field's style (`color`, `placeholderColor`, …), or a function of its state. */
     style?: TextInputStyle | ((state: InputState) => TextInputStyle);
     className?: ClassInput<InputState>;

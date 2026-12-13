@@ -3,7 +3,7 @@
 //! and commits text through, and asks where the caret is to put its
 //! candidates under it.
 //!
-//! The handler is set while painting the focused field, never a secure one:
+//! The handler is set while painting the focused, editable field, never a secure one:
 //! a password field takes no input method (GPUI turns text input off while
 //! no handler is set; forks/gpui/MIRIN.md), so what is typed there never
 //! reaches one. Plain typing still arrives as keys (`input.rs`); a commit
@@ -58,6 +58,11 @@ impl FieldInput {
             let Some(state) = view.inputs.get_mut(&id) else {
                 return;
             };
+            // The driver can lock the field after the handler was installed
+            // and before a composition is delivered or committed.
+            if state.field.read_only {
+                return;
+            }
             if edit(&mut state.field) {
                 trace_once();
                 if on_change {
@@ -180,3 +185,56 @@ impl InputHandler for FieldInput {
 /// Where the caret was last told to the input method, per field: told
 /// again only when it moves.
 pub(crate) type CaretReported = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use sumi::{InputHandler, TestAppContext, TextLayout};
+
+    use super::FieldInput;
+    use crate::events::{EventKind, EventSender};
+    use crate::patch::Document;
+    use crate::sim::LayoutMap;
+    use crate::tree::parse_tree;
+    use crate::window::RootView;
+
+    #[sumi::test]
+    fn read_only_ignores_an_input_handler_from_the_previous_frame(cx: &mut TestAppContext) {
+        let editable =
+            parse_tree(r#"{"type":"input","props":{"id":"a","value":"draft","onChange":true}}"#)
+                .unwrap();
+        let locked = parse_tree(
+            r#"{"type":"input","props":{"id":"a","value":"draft","onChange":true,"readOnly":true}}"#,
+        )
+        .unwrap();
+        let layout = LayoutMap::default();
+        let (tx, rx) = mpsc::channel();
+        let events = EventSender::new(tx, layout.clone());
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            RootView::new(Document::new(editable), false, events, layout, cx)
+        });
+        cx.update(|window, cx| {
+            let mut handler = FieldInput {
+                view: view.clone(),
+                id: "a".into(),
+                multiline: false,
+                on_change: true,
+                drawn: view.read(cx).inputs["a"].field.clone(),
+                text: "draft".into(),
+                layout: TextLayout::default(),
+            };
+            handler.replace_and_mark_text_in_range(None, "に", None, window, cx);
+            assert!(handler.marked_text_range(window, cx).is_some());
+            view.update(cx, |view, cx| view.set_tree(locked, cx));
+            handler.replace_and_mark_text_in_range(Some(0..2), "日", None, window, cx);
+            handler.unmark_text(window, cx);
+            handler.replace_text_in_range(Some(0..5), "日本", window, cx);
+            assert_eq!(handler.marked_text_range(window, cx), None);
+            assert_eq!(view.read(cx).inputs["a"].field.buffer, "draft");
+            assert!(!rx
+                .try_iter()
+                .any(|e| matches!(e.kind, EventKind::Change { .. })));
+        });
+    }
+}

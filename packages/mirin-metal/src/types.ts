@@ -848,6 +848,12 @@ export interface TextInputProps extends AccessibilityProps {
   valueRevision?: number;
   placeholder?: string;
   multiline?: boolean;
+  /**
+   * Show the controlled value without accepting edits. The field still takes
+   * focus, selection and copy (except secure text). Tab moves focus. A host
+   * without the `readOnly` capability gets static text instead.
+   */
+  readOnly?: boolean;
   /** Mask the text (passwords). */
   secureTextEntry?: boolean;
   autoFocus?: boolean;
@@ -1189,6 +1195,8 @@ export type NativeEvent =
       imageError?: boolean;
       opaqueSurface?: boolean;
       fieldText?: boolean;
+      /** The host supports selectable, read-only input fields. */
+      readOnly?: boolean;
       runFont?: boolean;
       shiftTabKey?: boolean;
       fontWeights?: boolean;

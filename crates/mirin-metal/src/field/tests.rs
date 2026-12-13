@@ -3,6 +3,7 @@ use std::ops::Range;
 use super::{Clipboard, Display, Edit, Field, KeyEnv, Lines, Vertical};
 use sumi::{Keystroke, Modifiers};
 
+mod read_only;
 mod selection;
 
 /// A key as GPUI reports it on Linux: its name and the text it types.

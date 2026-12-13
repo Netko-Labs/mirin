@@ -58,6 +58,7 @@ interface InputNodeProps {
   align?: "right";
   placeholder?: string;
   multiline?: boolean;
+  readOnly?: boolean;
   secure?: boolean;
   mono?: boolean;
   size?: number;
@@ -210,6 +211,7 @@ export interface HeadOptions {
   imageErrors?: boolean;
   focusEvents?: boolean;
   accessActions?: boolean;
+  readOnly?: boolean;
 }
 
 /**
@@ -244,6 +246,11 @@ function head(
     case "text":
       return serializeText(node, id);
     case "input":
+      if (node.props.readOnly === true && !options.readOnly) {
+        const { value, secureTextEntry, style, multiline } = node.props;
+        const text = secureTextEntry ? "•".repeat(Array.from(value).length) : value;
+        return textNode(style ?? {}, multiline ? undefined : 1, [text], id);
+      }
       return { type: "input", props: inputProps(node, options.focusEvents === true) };
     case "svg":
       return serializeSvg(node, id);
@@ -425,6 +432,7 @@ function inputProps(instance: InputInstance, focusEvents: boolean): InputNodePro
   const props: InputNodeProps = { id, value: input.value };
   if (input.placeholder !== undefined) props.placeholder = input.placeholder;
   if (input.multiline) props.multiline = true;
+  if (input.readOnly === true) props.readOnly = true;
   if (input.secureTextEntry) props.secure = true;
   if (input.autoFocus) props.autofocus = true;
   if (input.valueRevision !== undefined) props.revision = input.valueRevision;

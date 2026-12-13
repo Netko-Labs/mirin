@@ -366,8 +366,8 @@ pub(crate) fn render_input(
         .size_0(),
     );
 
-    // The focused field takes an input method's text (never a secure one).
-    if focused && !props.secure {
+    // Only an editable, non-secure field takes an input method's text.
+    if focused && !props.secure && !field.read_only {
         let handler = FieldInput {
             view: cx.entity(),
             id: props.id.clone(),

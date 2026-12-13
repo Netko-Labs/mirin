@@ -198,6 +198,36 @@ fn an_agent_sets_a_fields_text_and_selection() {
 }
 
 #[test]
+fn read_only_retracts_edit_actions_but_preserves_focus_and_selection() {
+    let mut screen = Screen::new(FORM);
+    screen.update();
+    screen.patch(
+        r#"{"op":"set","id":"sum","node":{"type":"input","props":{"id":"sum","value":"492","readOnly":true}}}"#,
+    );
+    screen.update();
+    let sum = node_id("sum");
+    let node = screen.heard(sum).unwrap();
+    assert!(node.is_read_only());
+    assert!(node.supports_action(Action::Focus));
+    assert!(node.supports_action(Action::SetTextSelection));
+    let set = ActionData::Value("changed".into());
+    for action in [Action::SetValue, Action::ReplaceSelectedText] {
+        assert!(!node.supports_action(action));
+        assert_eq!(screen.targets().request(action, sum, Some(&set)), None);
+    }
+    let selection = ActionData::SetTextSelection(TextSelection {
+        anchor: position(&screen, "sum", 0, 0),
+        focus: position(&screen, "sum", 0, 2),
+    });
+    assert_eq!(
+        screen
+            .targets()
+            .request(Action::SetTextSelection, sum, Some(&selection)),
+        Some(Request::Select("sum", 0, 2))
+    );
+}
+
+#[test]
 fn a_fields_text_is_offered_for_editing() {
     let mut screen = Screen::new(FORM);
     screen.update();

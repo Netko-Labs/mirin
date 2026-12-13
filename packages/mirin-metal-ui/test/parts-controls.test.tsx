@@ -24,6 +24,7 @@ import {
   Slider,
   stepHighlight,
   Tabs,
+  Textarea,
   Toast,
 } from "../src/parts/index.ts";
 import { type Harness, mount, type TreeNode } from "./harness.ts";
@@ -315,7 +316,7 @@ describe("Combobox", () => {
     expect(h.hasText("Bogotá")).toBe(false);
   });
 
-  test("a disabled field writes its text back over typing", async () => {
+  test("a disabled combobox refuses typing", async () => {
     const heard = mock((_text: string) => {});
     const h = await open(
       <Combobox.Root disabled defaultInputValue="Lima" onInputValueChange={heard}>
@@ -359,16 +360,28 @@ describe("Input and forms", () => {
     expect(h.texts()).toContain("Ada");
   });
 
-  test("a disabled field refuses edits by writing its value back", async () => {
+  test("disabled and read-only controls request native protection, including inherited flags", async () => {
     const changed = mock(() => {});
     const h = await open(
-      <Field.Root disabled>
-        <Input testID="name" defaultValue="Ada" onValueChange={changed} />
-      </Field.Root>,
+      <View>
+        <Field.Root disabled>
+          <Input testID="name" defaultValue="Ada" onValueChange={changed} />
+        </Field.Root>
+        <Field.Root readOnly>
+          <Textarea testID="notes" defaultValue="Notes" onValueChange={changed} />
+        </Field.Root>
+        <Input testID="direct" readOnly defaultValue="ID" onValueChange={changed} />
+        <Combobox.Root disabled defaultInputValue="City" onInputValueChange={changed}>
+          <Combobox.Input testID="city" readOnly={false} />
+        </Combobox.Root>
+      </View>,
     );
-    await h.type("name", "Adx");
+    for (const id of ["name", "notes", "direct", "city"]) {
+      expect(find(h.tree(), h.nodeId(id))?.props.readOnly).toBe(true);
+      await h.type(id, "edit");
+    }
     expect(changed).not.toHaveBeenCalled();
-    expect(h.texts()).toContain("Ada");
+    expect(h.texts()).toEqual(["Ada", "Notes", "ID", "City"]);
   });
 
   test("a field's error shows only while it is invalid", async () => {

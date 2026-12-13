@@ -17,6 +17,7 @@ const CAPABILITIES = Object.keys({
   imageError: true,
   opaqueSurface: true,
   fieldText: true,
+  readOnly: true,
   runFont: true,
   shiftTabKey: true,
   fontWeights: true,

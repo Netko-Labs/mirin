@@ -38,6 +38,23 @@ what was carried over is in `forks/sumi/MIRIN.md` and
   in section 6. Section 3 distinguishes the current host from the proposed
   in-process runtime.
 
+## Read-only fields
+
+The host advertises `"readOnly":true` on the protocol event. When a
+`TextInput` has `readOnly` set, the driver sends the controlled value and
+the flag. The native field keeps focus, selection, navigation and copy
+for ordinary text. Tab moves focus even in a multiline field configured
+to insert tabs. A non-editing submit action still works. Keyboard edits,
+cut, paste, IME edits, simulated replacements and accessibility edits are
+blocked. Locking a field discards pending composition. The driver can
+still change its value or unlock it.
+
+The host also reports the read-only state to assistive technology.
+Setting accessibility metadata alone never changes editing behavior.
+Without the capability, the driver renders static text without focus or
+selection and masks secure text. Metal UI uses this behavior for locked
+inputs and textareas and for the text field of a disabled combobox.
+
 ## Desktop request protocol
 
 The host announces `"desktop":1` on its existing protocol event. The
@@ -1315,10 +1332,9 @@ measured; window keys go only to the last `onWindowKeyDown` view, so only an
 open layer (or a listbox with `typeahead`) takes them; nothing animates yet,
 so `usePresence` unmounts at once and keeps room for exits.
 
-Limits: popups stay inside the window (no popup surfaces); no open or close
-animation; long lists are not virtualized; no right-to-left mirroring; no
-two-dimensional arrows; a `TextInput` can't be made read-only, so a disabled
-or read-only `Input` writes its value back over an edit.
+Popups stay inside the window. Open and close animations, long-list
+virtualization, right-to-left mirroring and two-dimensional arrow
+navigation are still missing.
 
 Tests: `cd packages/mirin-metal-ui && bun test` mounts parts on a fake
 transport (`test/harness.ts`: press with modifiers, pointer, hover, type,
@@ -1330,10 +1346,6 @@ trigger), a dialog keeping Tab inside, a select stepped while closed and
 opened on its value, a slider's arrow, a press outside a popover.
 `bench/gallery-shot.tsx <host> <dir>` saves pictures of the gallery, light
 and dark, with its layers open, through the compositor's `capture`.
-
-Not yet in the engine: `TextInput` has no `editable` (E7 of the plan), so a
-read-only field refuses an edit by writing its value back (`valueRevision`)
-rather than never taking it.
 
 ## 3. Process model
 
