@@ -338,6 +338,8 @@ fn open_window(
     let close_events = event_sender.clone();
     let visibility_events = event_sender.clone();
     let opened = cx.open_window(window_options, |_window, cx| {
+        #[cfg(target_os = "windows")]
+        crate::desktop::watch_taskbar(_window);
         cx.new(|cx| RootView::new(tree, placeholder, event_sender, layout, cx))
     });
     let window = match opened {

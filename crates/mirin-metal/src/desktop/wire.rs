@@ -234,7 +234,7 @@ pub(super) enum Payload {
     Text(Option<String>),
     Paths(Option<Vec<String>>),
     Displays(Vec<Display>),
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     Shortcuts(Vec<shortcuts::BoundShortcut>),
 }
 

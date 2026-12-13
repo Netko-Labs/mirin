@@ -1,16 +1,19 @@
 //! A host owns at most one tray item. It can remain active while the window is hidden.
 
+#[cfg(not(target_os = "windows"))]
 use std::{future::Future, sync::mpsc::Sender};
 
+#[cfg(not(target_os = "windows"))]
 use super::DesktopError;
+#[cfg(not(target_os = "windows"))]
 use crate::NativeUiEvent;
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TrayOptions {
-    title: String,
-    icon: String,
-    tooltip: String,
+    pub(super) title: String,
+    pub(super) icon: String,
+    pub(super) tooltip: String,
 }
 
 impl TrayOptions {
@@ -33,16 +36,18 @@ impl TrayOptions {
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "windows")]
+pub(super) use super::win32::Tray;
 #[cfg(target_os = "macos")]
 pub(super) use macos::Tray;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 #[derive(Default)]
 pub(super) struct Tray {
     _private: (),
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 impl Tray {
     pub(super) fn set(
         &mut self,

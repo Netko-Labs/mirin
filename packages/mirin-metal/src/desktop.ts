@@ -60,7 +60,7 @@ export type ApplicationMenuItem =
 
 export interface TrayOptions {
   title: string;
-  /** A Linux theme icon name or macOS SF Symbol. macOS falls back to the title. */
+  /** Linux theme icon, macOS SF Symbol or Windows stock icon (e.g. information). */
   icon: string;
   /** Defaults to the title. */
   tooltip?: string;
@@ -70,7 +70,7 @@ export interface GlobalShortcut {
   /** Up to 64 ASCII letters, digits, underscores and hyphens. Unique per host. */
   id: string;
   description: string;
-  /** Suggested on Linux. Required on macOS, for example Ctrl+Shift+K. */
+  /** Suggested on Linux. Required on macOS and Windows, for example Ctrl+Shift+K. */
   trigger?: string;
 }
 

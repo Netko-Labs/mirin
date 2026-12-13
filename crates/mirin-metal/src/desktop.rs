@@ -22,7 +22,12 @@ mod screenshot;
 mod shell;
 mod shortcuts;
 mod tray;
+#[cfg(target_os = "windows")]
+mod win32;
 mod wire;
+
+#[cfg(target_os = "windows")]
+pub(crate) use win32::taskbar::watch_taskbar;
 
 use std::sync::mpsc::Sender;
 use sumi::{AsyncApp, ClipboardItem, PowerMode, WindowHandle};
@@ -85,7 +90,9 @@ impl Desktop {
             }
             #[cfg(target_os = "macos")]
             Operation::SetProgress { value } => self.dock.set(value).map(|_| Payload::Done),
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            #[cfg(target_os = "windows")]
+            Operation::SetProgress { value } => win32::taskbar::set(window, value, cx),
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
             Operation::SetProgress { .. } => Err(DesktopError::Unsupported),
             Operation::SetTray { tray } => {
                 let set = self.tray.set(tray, events);

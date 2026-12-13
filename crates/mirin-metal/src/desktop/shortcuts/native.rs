@@ -1,15 +1,19 @@
-//! Exclusive application hot keys. macOS requires an explicit trigger.
+//! Transactional hot key replacement on platforms with explicit triggers.
 
 use std::collections::HashMap;
 
 use super::{BoundShortcut, DesktopError, HashSet, NativeUiEvent, Payload, Sender, Shortcut};
 
-mod carbon;
+#[cfg(target_os = "macos")]
+#[path = "macos/carbon.rs"]
+mod platform;
+#[cfg(target_os = "windows")]
+use crate::desktop::win32::keys as platform;
 
 pub(super) struct Listener {
     // Release the keys before removing their event handler.
-    keys: HashMap<Chord, carbon::HotKey>,
-    handler: carbon::Handler,
+    keys: HashMap<Chord, platform::HotKey>,
+    handler: platform::Handler,
 }
 
 pub(super) fn replace(
@@ -46,7 +50,7 @@ pub(super) fn replace(
     } else {
         initial.insert(Listener {
             keys: HashMap::new(),
-            handler: carbon::Handler::install()?,
+            handler: platform::Handler::install()?,
         })
     };
     let mut added = HashMap::new();
@@ -69,18 +73,19 @@ pub(super) fn replace(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-struct Chord {
-    modifiers: u32,
-    code: u32,
+pub(in crate::desktop) struct Chord {
+    pub(in crate::desktop) modifiers: u32,
+    pub(in crate::desktop) code: u32,
 }
 
-// Modifier bits and virtual key codes from HIToolbox/Events.h. Letter and
-// number names refer to physical US ANSI keys, independent of input source.
 fn parse(trigger: &str) -> Option<Chord> {
+    // HIToolbox/Events.h modifier bits.
+    #[cfg(target_os = "macos")]
     const CMD: u32 = 1 << 8;
-    const SHIFT: u32 = 1 << 9;
-    const ALT: u32 = 1 << 11;
-    const CTRL: u32 = 1 << 12;
+    #[cfg(target_os = "macos")]
+    let (shift, alt, ctrl) = (1 << 9, 1 << 11, 1 << 12);
+    #[cfg(target_os = "windows")]
+    let (shift, alt, ctrl) = platform::MODIFIERS;
     if trigger.len() > 64 || !trigger.is_ascii() {
         return None;
     }
@@ -90,10 +95,11 @@ fn parse(trigger: &str) -> Option<Chord> {
     let mut modifiers = 0;
     for part in parts {
         let bit = match part {
-            "CTRL" | "CONTROL" => CTRL,
-            "ALT" | "OPTION" => ALT,
+            "CTRL" | "CONTROL" => ctrl,
+            "ALT" | "OPTION" => alt,
+            #[cfg(target_os = "macos")]
             "CMD" | "COMMAND" | "SUPER" | "LOGO" | "META" => CMD,
-            "SHIFT" => SHIFT,
+            "SHIFT" => shift,
             _ => return None,
         };
         if modifiers & bit != 0 {
@@ -102,7 +108,7 @@ fn parse(trigger: &str) -> Option<Chord> {
         modifiers |= bit;
     }
     // Never capture ordinary typing globally, even with Shift.
-    if modifiers & (CTRL | CMD | ALT) == 0 {
+    if modifiers & !shift == 0 {
         return None;
     }
     Some(Chord {
@@ -111,6 +117,11 @@ fn parse(trigger: &str) -> Option<Chord> {
     })
 }
 
+#[cfg(target_os = "windows")]
+use platform::key_code;
+
+// HIToolbox/Events.h addresses the physical US ANSI key positions.
+#[cfg(target_os = "macos")]
 fn key_code(key: &str) -> Option<u32> {
     const LETTERS: [u32; 26] = [
         0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F,
@@ -153,6 +164,7 @@ fn key_code(key: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn accepts_ansi_positions_and_modifier_aliases() {
         assert_eq!(
@@ -165,8 +177,21 @@ mod tests {
         assert_eq!(parse("ctrl+ALT+Enter"), parse("option+control+return"));
         assert_eq!(parse("Ctrl+0").unwrap().code, 0x1D);
         assert_eq!(parse("Alt+F20").unwrap().code, 0x5A);
+        assert_eq!(parse("Alt+F21"), None);
         assert_eq!(parse("Cmd+Down").unwrap().code, 0x7D);
         assert_eq!(parse("Cmd+F").unwrap().code, 0x03);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn accepts_windows_chords_and_skips_reserved_keys() {
+        assert_eq!(parse("Shift+Alt+k"), parse("OPTION+SHIFT+K"));
+        assert_eq!(parse("Ctrl+K").unwrap().code, u32::from(b'K'));
+        assert_eq!(parse("Alt+F24").unwrap().code, 0x87);
+        assert_eq!(parse("CTRL+Delete").unwrap().code, 0x2e);
+        assert!(parse("Ctrl+F12").is_none());
+        assert!(parse("Win+A").is_none());
+        assert!(parse("Super+Alt+A").is_none());
     }
 
     #[test]
@@ -180,7 +205,7 @@ mod tests {
             "cmd+command+X",
             "Ctrl+F00",
             "Alt+F01",
-            "Alt+F21",
+            "Alt+F25",
             "Alt+F1a",
             "Alt+ß",
             "Meta+Tab+K",
@@ -198,8 +223,8 @@ mod tests {
             trigger: trigger.map(String::from),
         };
         let (tx, _) = std::sync::mpsc::channel();
-        for invalid in [None, Some("Shift+a"), Some("SHIFT+command+k")] {
-            let keys = vec![make("one", Some("Cmd+Shift+K")), make("two", invalid)];
+        for invalid in [None, Some("Shift+a"), Some("SHIFT+control+k")] {
+            let keys = vec![make("one", Some("Ctrl+Shift+K")), make("two", invalid)];
             assert_eq!(
                 replace(&mut None, keys, tx.clone()),
                 Err(DesktopError::Invalid)

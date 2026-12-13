@@ -7,8 +7,10 @@ use sumi::AsyncApp;
 
 use super::{DesktopError, NativeUiEvent, Payload};
 
-#[cfg(target_os = "macos")]
-mod macos;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod native;
+#[cfg(target_os = "windows")]
+pub(super) use native::Chord;
 #[cfg(target_os = "linux")]
 mod portal;
 
@@ -41,7 +43,7 @@ pub(super) fn valid(keys: &[Shortcut]) -> bool {
         })
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct BoundShortcut {
     id: String,
@@ -52,8 +54,8 @@ pub(super) struct BoundShortcut {
 pub(super) struct Shortcuts {
     #[cfg(target_os = "linux")]
     session: Option<portal::Listener>,
-    #[cfg(target_os = "macos")]
-    session: Option<macos::Listener>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    session: Option<native::Listener>,
 }
 
 impl Shortcuts {
@@ -74,12 +76,12 @@ impl Shortcuts {
                 answer,
             ));
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             let _ = cx;
-            answer(macos::replace(&mut self.session, keys, events));
+            answer(native::replace(&mut self.session, keys, events));
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         {
             let _ = (keys, events, cx);
             answer(Err(DesktopError::Unsupported));

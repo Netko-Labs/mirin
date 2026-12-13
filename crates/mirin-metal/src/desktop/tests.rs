@@ -269,9 +269,9 @@ async fn removing_global_shortcuts_always_replies(cx: &mut TestAppContext) {
         let EventKind::Desktop(reply) = rx.try_recv().unwrap().kind else {
             panic!("expected desktop reply")
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         assert_eq!(json!(reply), json!({"id":id,"result":[]}));
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         assert_eq!(json!(reply), json!({"id":id,"error":"unsupported"}));
     }
 }
