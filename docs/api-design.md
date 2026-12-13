@@ -84,8 +84,8 @@ const panel = spawnNativeHost(binary, {
   screen to cover multiple outputs.
 - `capabilities: ["shell.toplevels"]` enables the Linux taskbar API
   (`onToplevel` and `toplevel`).
-- `titleBar` defaults to `"standard"`. Dashi supports `"unified"`, placing
-  the toolbar beneath compositor controls. Other compositors fall back to
+- `titleBar` defaults to `"standard"`. Dashi and macOS support `"unified"`,
+  placing the toolbar beneath native controls. Other platforms fall back to
   the standard title bar. `useWindowChrome()` reports the effective style,
   occupied bounds and whether the controls can move. Set `dragRegion` on
   a view to let the user move or zoom the window. Interactive children

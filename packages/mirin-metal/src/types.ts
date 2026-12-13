@@ -463,9 +463,9 @@ export interface WindowChrome {
    */
   controls: Bounds | null;
   /**
-   * The app can place the controls (`useWindowControlsOrigin`): Dashi's
-   * `dashi-chrome-v1` v6, on a host that takes the line. Absent or false,
-   * they stay where `controls` says, and the app lays out around them.
+   * The app can place the controls with `useWindowControlsOrigin` on macOS
+   * and Dashi (dashi-chrome-v1 v6). When absent or false, the app lays out
+   * around the fixed `controls` bounds.
    */
   movable?: boolean;
 }

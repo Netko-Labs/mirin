@@ -7,7 +7,11 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{Action, DesktopError, Frame, Rect};
 
-fn native(window: &sumi::Window) -> Result<Retained<NSWindow>, DesktopError> {
+pub(crate) fn appkit_window(window: &sumi::Window) -> Option<Retained<NSWindow>> {
+    window_handle(window).ok()
+}
+
+fn window_handle(window: &sumi::Window) -> Result<Retained<NSWindow>, DesktopError> {
     MainThreadMarker::new().ok_or(DesktopError::Unavailable)?;
     let handle = HasWindowHandle::window_handle(window).map_err(|_| DesktopError::Unavailable)?;
     let RawWindowHandle::AppKit(raw) = handle.as_raw() else {
@@ -16,7 +20,11 @@ fn native(window: &sumi::Window) -> Result<Retained<NSWindow>, DesktopError> {
     // SAFETY: sumi supplies a live NSView for this borrow. Only touch the
     // view on the main thread and retain its window before leaving the call.
     let view = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
-    let window = view.window().ok_or(DesktopError::Unavailable)?;
+    view.window().ok_or(DesktopError::Unavailable)
+}
+
+fn native(window: &sumi::Window) -> Result<Retained<NSWindow>, DesktopError> {
+    let window = window_handle(window)?;
     if window.isMiniaturized() {
         return Err(DesktopError::Unavailable);
     }

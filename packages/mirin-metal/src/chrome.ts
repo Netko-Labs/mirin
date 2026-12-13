@@ -80,9 +80,9 @@ export function withChrome(store: ChromeStore, children: ReactNode): ReactNode {
  * compositor's window controls cover (window pixels, top-left): keep it
  * empty and start toolbar content past `controls.x + controls.width`.
  *
- * `controls` is `null` for the standard title bar, on compositors without
- * Dashi's chrome protocol (where `titleBar: "unified"` falls back to the
- * standard title bar), and until the compositor reports.
+ * Dashi includes margins in the bounds. AppKit reports the button row
+ * without margins. `controls` is `null` for a standard title bar and until
+ * the platform reports its controls.
  */
 export function useWindowChrome(): WindowChrome {
   const store = useContext(ChromeContext);

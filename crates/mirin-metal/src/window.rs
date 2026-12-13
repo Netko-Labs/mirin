@@ -220,6 +220,9 @@ pub(crate) struct RootView {
     first_frame: bool,
     #[cfg(target_os = "macos")]
     pub(crate) blurred: bool,
+    /// AppKit's original unified window controls, before the driver moves them.
+    #[cfg(target_os = "macos")]
+    pub(crate) native_controls: Option<crate::titlebar::Controls>,
     /// The scale factor last told to the driver (`scale`), so only a new one is said.
     said_scale: Option<f32>,
     /// The tree shown is the host's placeholder, not one the driver sent.
@@ -290,6 +293,8 @@ impl RootView {
             first_frame: true,
             #[cfg(target_os = "macos")]
             blurred: false,
+            #[cfg(target_os = "macos")]
+            native_controls: None,
             said_scale: None,
             placeholder,
             content_painted: false,

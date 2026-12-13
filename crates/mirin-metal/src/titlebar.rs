@@ -2,8 +2,8 @@
 //! `MIRIN_METAL_TITLEBAR`). `unified` asks a compositor that supports it
 //! (Dashi's `dashi-chrome-v1`) to drop its title bar and draw only the window
 //! controls over the app's own toolbar; the compositor then reports the area
-//! the controls cover. Any other compositor keeps the standard title bar and
-//! reports no area.
+//! the controls cover. On macOS the host measures AppKit's standard buttons
+//! in the unified title bar and can position them through sumi.
 
 /// The title bar style an app asks for, or the one a window effectively has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -75,6 +75,59 @@ impl Chrome {
             },
         }
     }
+}
+
+/// Measure the entire row of native buttons in top-left logical points.
+/// AppKit supplies their sizes and spacing, which can vary with the OS.
+#[cfg(target_os = "macos")]
+pub(crate) fn appkit_controls(window: &sumi::Window) -> Option<Controls> {
+    use objc2_app_kit::NSWindowButton;
+
+    let native = crate::desktop::appkit_window(window)?;
+    let content = native.contentView()?;
+    let button_bounds = |kind| {
+        let button = native.standardWindowButton(kind)?;
+        Some(button.convertRect_toView(button.bounds(), Some(&content)))
+    };
+    let close = button_bounds(NSWindowButton::CloseButton)?;
+    let zoom = button_bounds(NSWindowButton::ZoomButton)?;
+    let left = close.origin.x.min(zoom.origin.x);
+    let right = (close.origin.x + close.size.width).max(zoom.origin.x + zoom.size.width);
+    let top = if content.isFlipped() {
+        close.origin.y
+    } else {
+        content.bounds().size.height - close.origin.y - close.size.height
+    };
+    Some(Controls {
+        x: left as f32,
+        y: top as f32,
+        width: (right - left) as f32,
+        height: close.size.height as f32,
+    })
+}
+
+/// Apply both live requests and the last origin saved across a window hide.
+pub(crate) fn set_origin(
+    _view: &crate::window::RootView,
+    window: &sumi::Window,
+    origin: Option<(f32, f32)>,
+) {
+    use sumi::{point, px};
+    #[cfg(target_os = "macos")]
+    if let Some(home) = _view.native_controls {
+        let (x, y) = origin.unwrap_or((home.x, home.y));
+        let size = window.viewport_size();
+        let x = x.clamp(0.0, (f32::from(size.width) - home.width).max(0.0));
+        let y = y.clamp(0.0, (f32::from(size.height) - home.height).max(0.0) / 2.0);
+        window.set_traffic_light_position(point(px(x), px(y)));
+        _view.events.chrome(Chrome::effective(
+            TitleBar::Unified,
+            Some(Controls { x, y, ..home }),
+            true,
+        ));
+        return;
+    }
+    window.set_window_controls_origin(origin.map(|(x, y)| point(px(x), px(y))));
 }
 
 #[cfg(test)]

@@ -1564,7 +1564,7 @@ swash (rasterising), in `forks/sumi/crates/sumi-wgpu`.
   with small fonts cut from Noto Sans, Noto Sans Symbols and Noto Color
   Emoji (`tests/fonts/`).
 
-### Unified title bar (Dashi)
+### Unified title bar (Dashi and macOS)
 
 Apps such as macOS Notes put their own toolbar in the title bar: the sidebar and
 toolbar run to the top edge and the window controls float over the content.
@@ -1590,8 +1590,10 @@ places them (below).
   press on a light goes to the compositor, everything else to the app. The
   app moves the window with `xdg_toplevel.move` and zooms it with
   `set_maximized` / `unset_maximized`.
-- **The controls area.** `controls` is the rectangle (window coordinates) the
-  lights occupy, with margins; the app keeps it empty. The host sends it as a
+- **The controls area.** The app keeps the `controls` rectangle empty. Dashi
+  includes the margins. On macOS the host measures AppKit's button frames in
+  logical points from the top left of the content view, without margins.
+  The host sends it as a
   `chrome` event, `{"type":"chrome","nodeId":"root","titleBar":"unified",
   "controls":{"x":0,"y":0,"width":80,"height":28}}`, when the window opens and
   on every change; `useWindowChrome()` returns `{ titleBar, controls }` and
@@ -1622,8 +1624,7 @@ places them (below).
   lights out (about 140 ms) and gives presses there to the window; an older
   Dashi keeps showing them, with no error. On macOS the native title bar's
   traffic lights are hidden, only on a window whose title bar appears
-  transparent (`titleBar: "unified"`); a standard title bar stays whole (not
-  yet checked on a Mac). `controls` keeps reporting their area while they are
+  transparent (`titleBar: "unified"`). A standard title bar stays whole. `controls` keeps reporting their area while they are
   hidden, so an app can lay out for their return. A resident host keeps the
   word across `hide()` and `open()`.
 - **Placing the controls.** An app whose sidebar holds the controls in its
@@ -1640,11 +1641,11 @@ places them (below).
   and takes their presses there at once (not on the next commit) and reports
   `controls` at the new place. Then the `chrome` event carries
   `"movable": true` and `useWindowChrome().movable` is true, so an app lays
-  out for lights it places and keeps its old layout where it can't (an older
-  Dashi, macOS, other platforms: nothing moves). macOS is a no-op for now:
-  the host reports no controls' area there for an app to place them by
-  (sumi's `set_traffic_light_position` would move the native buttons once it
-  does). A resident host keeps the place across `hide()` and `open()`.
+  out for lights it places. On macOS a unified window reports `movable`
+  when the host can measure the native buttons. The host uses sumi's
+  `set_traffic_light_position`, keeping the row and its symmetric vertical
+  padding inside the window. Passing `null` restores the original AppKit
+  position. A resident host keeps the place across `hide()` and `open()`.
 
 ### Glass (macOS)
 
@@ -3991,7 +3992,8 @@ the new title (a terminal's running program and grid size).
 `MIRIN_METAL_MIN_SIZE=274x436` (`minWidth` and `minHeight`, both or neither)
 is the smallest the person can make the window: GPUI's `window_min_size`,
 which Wayland sends as `xdg_toplevel.set_min_size`, so the compositor stops a
-resize there. For an app whose layout stops working below a size (Dashi's
+resize there. On macOS the host uses AppKit's `contentMinSize` and clamps
+driver resize requests to that minimum too. For an app whose layout stops working below a size (Dashi's
 Calculator); anything but `WxH` with both at least 1 is an error, and a
 surface ignores it. A `{"size":{"width":W,"height":H}}` stdin line resizes the
 window afterwards (`setSize()` on the transport), in logical px: an app
