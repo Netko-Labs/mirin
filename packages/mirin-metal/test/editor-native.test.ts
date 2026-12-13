@@ -155,9 +155,12 @@ test.skipIf(!binaryPath)(
       expect(first.root.lastTree()).toContain("edited here");
 
       await key("s");
-      for (let attempt = 0; attempt < 20 && first.root.lastTree()?.includes("Unsaved"); attempt++) {
-        await paint(first);
-      }
+      // Settled frames can arrive while the driver is still syncing the file.
+      const deadline = performance.now() + 4000;
+      while (!first.root.lastTree()?.includes('"Saved"') && performance.now() < deadline)
+        await Bun.sleep(15);
+      expect(first.root.lastTree()).toContain('"Saved"');
+      expect(first.root.lastTree()).not.toContain("Unsaved");
       expect(await Bun.file(firstPath).text()).toBe("edited here");
       expect(await Bun.file(secondPath).text()).toBe("second original");
       expect(second.root.lastTree()).toContain("second original");
