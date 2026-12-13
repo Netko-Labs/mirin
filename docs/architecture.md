@@ -68,15 +68,19 @@ The driver receives exit information through `onExit` and closure through
 `onClose`. Native closure unmounts the React root once and runs effect
 cleanup. The optional `createApplication` registry in Bun owns one transport
 per named regular window, asks for close consent and coordinates quit.
-On macOS and Linux a primary instance can use a SQLite write transaction
-for process ownership and a private Unix socket for launch arguments.
+A primary instance holds a SQLite write transaction for process ownership.
+macOS and Linux deliver arguments over a private Unix socket. Windows
+uses a separate SQLite database under the current user's local profile.
+The primary claims a request before invoking app code and acknowledges
+it only after the callback succeeds.
 
 Each host negotiates its own desktop request channel. Replies carry a
 request ID scoped to that process. The driver validates them separately
 from tree events. The Rust event loop dispatches requests on the UI thread.
 File choosers can wait for a person without blocking another host or
-stopping rendering. Linux portal and status item callbacks send events
-through the existing host channels.
+stopping rendering. Linux portals and macOS menus, status items and
+global shortcuts send events through the existing host channels. A menu
+belongs to a single host, so the active window receives its own commands.
 
 On Linux a host may create a Wayland layer or session-lock surface. Each
 targets one output. A lock surface requires an explicit `unlock()`. A host

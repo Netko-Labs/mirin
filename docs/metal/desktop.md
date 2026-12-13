@@ -135,13 +135,19 @@ An OS action may already have taken effect. Avoid automatically replaying it.
 
 `appPaths(appId)` returns absolute data, config and cache paths without
 creating directories. Use a stable reverse-domain app ID throughout.
-On macOS and Linux, `await requestSingleInstance(appId, onLaunch)` returns an
+`await requestSingleInstance(appId, onLaunch)` returns an
 owner lock or null when the primary has acknowledged a second launch.
 The primary handles its initial arguments itself. Later launches provide
 `{args, cwd}` from the other process. Validate those arguments before
 using them. Messages are limited to 64 KiB. A five-second acknowledgement
 timeout can occur after delivery, so do not resubmit on timeout.
 Call `await lock.release()` at shutdown.
+
+macOS and Linux use a private Unix socket. Windows uses a SQLite mailbox
+under the user's local profile. Arguments briefly reach disk. Do not pass
+secrets. The working directory must be a local, drive-absolute Windows
+path. The primary claims each message before invoking application code.
+An interrupted callback is never replayed.
 
 Packaged Linux apps can read `getLoginItem(appId)` and call
 `setLoginItem(appId, enabled)` in response to an explicit preference.

@@ -1,6 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { lstatSync, mkdirSync, unlinkSync } from "node:fs";
-import { validateAppId } from "./lib/app-directories.ts";
+import {
+  claim,
+  encodeLaunch,
+  instanceKey,
+  MAX_BYTES,
+  parseLaunch,
+  type Receiver,
+} from "./lib/instance-launch.ts";
+import { requestMailbox, windowsInstancePath } from "./lib/instance-mailbox.ts";
 
 /** Untrusted input from a second launch by the same OS user. */
 export interface SecondLaunch {
@@ -13,59 +21,21 @@ export interface InstanceLock {
   release(): Promise<void>;
 }
 
-type Receiver = (launch: SecondLaunch) => void | Promise<void>;
-const MAX_BYTES = 64 * 1024;
 const ROUTE = "/v1/launch";
 
 /** A short, owner-only directory keeps the socket within sockaddr_un limits. */
 function runtimeDirectory(appId: string): string {
-  validateAppId(appId);
   const uid = process.geteuid?.();
   if (uid === undefined || (process.platform !== "darwin" && process.platform !== "linux")) {
-    throw new Error("Single-instance delivery requires macOS or Linux");
+    throw new Error("Single-instance delivery requires macOS, Linux or Windows");
   }
-  const key = new Bun.CryptoHasher("sha256").update(appId).digest("hex").slice(0, 32);
-  const directory = `/tmp/mirin-${uid}-${key}`;
+  const directory = `/tmp/mirin-${uid}-${instanceKey(appId)}`;
   mkdirSync(directory, { mode: 0o700, recursive: true });
   const info = lstatSync(directory);
   if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o077) !== 0) {
     throw new Error("Expected a private user-owned instance directory");
   }
   return directory;
-}
-
-function parseLaunch(value: unknown): SecondLaunch | null {
-  if (typeof value !== "object" || value === null || !("cwd" in value) || !("args" in value)) {
-    return null;
-  }
-  const { args, cwd } = value;
-  if (
-    typeof cwd !== "string" ||
-    !cwd.startsWith("/") ||
-    cwd.includes("\0") ||
-    !Array.isArray(args) ||
-    !args.every((a: unknown): a is string => typeof a === "string" && !a.includes("\0"))
-  ) {
-    return null;
-  }
-  return { cwd, args };
-}
-
-/** The OS releases SQLite's write lock on process exit, including SIGKILL.
- * Never remove its file. A new inode would give a new process a second lock. */
-async function claim(path: string): Promise<Database | null> {
-  const { Database, SQLiteError } = await import("bun:sqlite");
-  const info = lstatSync(path, { throwIfNoEntry: false });
-  if (info && !info.isFile()) throw new Error("Invalid instance lock file");
-  const db = new Database(path);
-  try {
-    db.exec("BEGIN IMMEDIATE");
-    return db;
-  } catch (error) {
-    db.close();
-    if (error instanceof SQLiteError && error.code === "SQLITE_BUSY") return null;
-    throw error;
-  }
 }
 
 function listen(db: Database, socket: string, receive: Receiver): InstanceLock {
@@ -85,7 +55,7 @@ function listen(db: Database, socket: string, receive: Receiver): InstanceLock {
       if (request.method !== "POST" || new URL(request.url).pathname !== ROUTE) {
         return new Response(null, { status: 404 });
       }
-      const launch = parseLaunch(await request.json().catch(() => null));
+      const launch = parseLaunch(await request.json().catch(() => null), false);
       if (!launch) return new Response(null, { status: 400 });
       try {
         await receive(launch);
@@ -108,6 +78,8 @@ function listen(db: Database, socket: string, receive: Receiver): InstanceLock {
  * Become the primary instance for this user and app id, or return null after
  * the primary acknowledges this launch. Failed delivery rejects. A timeout
  * cannot prove the callback did not run, so never replay a submitted request.
+ * Windows uses a SQLite mailbox in the local user profile, with launch
+ * arguments briefly on disk. Avoid passing secrets on the command line.
  * The owner should release its lock on shutdown.
  */
 export async function requestSingleInstance(
@@ -115,13 +87,11 @@ export async function requestSingleInstance(
   onLaunch: Receiver,
   args: readonly string[] = Bun.argv.slice(2),
 ): Promise<InstanceLock | null> {
+  const body = encodeLaunch(args, process.cwd(), process.platform === "win32");
+  if (process.platform === "win32")
+    return requestMailbox(windowsInstancePath(appId), onLaunch, body);
   const directory = runtimeDirectory(appId);
   const socket = `${directory}/launch.sock`;
-  const launch = parseLaunch({ args, cwd: process.cwd() });
-  if (!launch) throw new Error("Invalid launch arguments");
-  const body = JSON.stringify(launch);
-  if (new TextEncoder().encode(body).length > MAX_BYTES) throw new Error("Launch exceeds 64 KiB");
-
   const deadline = performance.now() + 1500;
   for (;;) {
     const db = await claim(`${directory}/owner.db`);

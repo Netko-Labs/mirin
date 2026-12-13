@@ -42,14 +42,20 @@ use development React.
 After building the debug host, run `bun demo/editor.tsx` from
 `packages/mirin-metal`. Linux file selection needs a session bus and
 an XDG FileChooser portal. See the [desktop guide](metal/desktop.md)
-for file handling, single-instance launches and packaging.
+for file handling, single-instance launches, macOS application menus
+and packaging.
 
 To run the native editor regression from the repository root, use
 
 ```sh
 MIRIN_METAL_CHECK=1 MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
-  bun test packages/mirin-metal/test/editor-native.test.ts
+  bun test packages/mirin-metal/test/{editor-native,application-menu,packaged-native}.test.ts
 ```
+
+The packaged test builds a temporary driver and forwards file arguments
+from a second process. On Windows set the two variables in PowerShell
+and use the `.exe` host path. The Windows CI job runs the launch, editor
+and packaging checks. A native Windows run remains to be confirmed.
 
 ## Explore the components
 

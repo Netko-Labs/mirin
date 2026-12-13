@@ -47,8 +47,7 @@ async function launch({ args, cwd }: SecondLaunch): Promise<void> {
   }
 }
 
-const instance =
-  process.platform === "win32" ? undefined : await requestSingleInstance(appId, launch);
+const instance = await requestSingleInstance(appId, launch);
 if (instance !== null) {
   try {
     await launch({ args: Bun.argv.slice(2), cwd: process.cwd() });
