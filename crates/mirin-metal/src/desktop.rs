@@ -4,14 +4,20 @@
 #[cfg(not(target_os = "linux"))]
 mod dialog;
 mod display;
+#[cfg(target_os = "macos")]
+mod dock;
 #[cfg(target_os = "linux")]
 mod idle;
 #[cfg(target_os = "linux")]
 mod launcher;
 #[cfg(target_os = "linux")]
 mod linux;
+mod menu;
 mod notify;
 #[cfg(target_os = "linux")]
+mod screenshot;
+#[cfg(target_os = "macos")]
+#[path = "desktop/screenshot/macos.rs"]
 mod screenshot;
 mod shell;
 mod shortcuts;
@@ -37,9 +43,13 @@ pub(crate) struct Desktop {
     #[cfg(target_os = "linux")]
     idle: idle::Idle,
     tray: tray::Tray,
+    #[cfg(target_os = "macos")]
+    menu: menu::ApplicationMenu,
     shortcuts: shortcuts::Shortcuts,
     #[cfg(target_os = "linux")]
     launcher: launcher::Launcher,
+    #[cfg(target_os = "macos")]
+    dock: dock::Progress,
 }
 
 impl Desktop {
@@ -73,7 +83,9 @@ impl Desktop {
                     .detach();
                 return;
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_os = "macos")]
+            Operation::SetProgress { value } => self.dock.set(value).map(|_| Payload::Done),
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             Operation::SetProgress { .. } => Err(DesktopError::Unsupported),
             Operation::SetTray { tray } => {
                 let set = self.tray.set(tray, events);
@@ -83,6 +95,13 @@ impl Desktop {
                 .detach();
                 return;
             }
+            #[cfg(target_os = "macos")]
+            Operation::SetApplicationMenu { menus } => self
+                .menu
+                .set(request.id, menus, events)
+                .map(|_| Payload::Done),
+            #[cfg(not(target_os = "macos"))]
+            Operation::SetApplicationMenu { .. } => Err(DesktopError::Unsupported),
             Operation::SetGlobalShortcuts { shortcuts } => {
                 self.shortcuts.set(shortcuts, events, cx, answer);
                 return;
@@ -95,7 +114,7 @@ impl Desktop {
             Operation::OpenDialog { .. }
             | Operation::SaveDialog { .. }
             | Operation::CaptureScreenshot {} => {
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                 if matches!(op, Operation::CaptureScreenshot {}) {
                     return answer(Err(DesktopError::Unsupported));
                 }
@@ -105,7 +124,7 @@ impl Desktop {
                 }
                 cx.spawn(async move |cx| {
                     let result = match op {
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", target_os = "macos"))]
                         Operation::CaptureScreenshot {} => {
                             screenshot::capture(window, cx).await.map(Payload::Text)
                         }

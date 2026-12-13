@@ -22,8 +22,10 @@ pub struct NativeUiEvent {
 pub enum EventKind {
     /// A correlated response to the driver's desktop request.
     Desktop(crate::DesktopReply),
-    /// A global shortcut activated through this host's portal session.
+    /// The OS activated a global shortcut registered by this host.
     GlobalShortcut { id: String },
+    /// An enabled command from the menu installed by this request.
+    ApplicationMenu { revision: u64, id: String },
     /// The user activated the host's tray icon.
     Tray,
     /// A `view` with `onPress` was clicked (or pressed from the keyboard),
@@ -276,6 +278,7 @@ impl EventKind {
             EventKind::Press(_) => "press",
             EventKind::Desktop(_) => "desktop",
             EventKind::GlobalShortcut { .. } => "globalShortcut",
+            EventKind::ApplicationMenu { .. } => "applicationMenu",
             EventKind::Tray => "tray",
             EventKind::Change { .. } => "change",
             EventKind::Submit { .. } => "submit",
@@ -315,6 +318,7 @@ impl EventKind {
             EventKind::Press(_)
             | EventKind::Desktop(_)
             | EventKind::GlobalShortcut { .. }
+            | EventKind::ApplicationMenu { .. }
             | EventKind::Tray
             | EventKind::Selection { .. }
             | EventKind::RunPress { .. }

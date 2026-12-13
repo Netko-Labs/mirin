@@ -386,6 +386,9 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
 
 /// One interaction event as the line the driver reads.
 fn event_line(event: &NativeUiEvent) -> serde_json::Value {
+    if let EventKind::ApplicationMenu { revision, id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "revision":revision, "id":id});
+    }
     if let EventKind::GlobalShortcut { id } = &event.kind {
         return serde_json::json!({"type":event.kind.name(), "id":id});
     }
@@ -798,6 +801,7 @@ fn main() {
         "patches": PATCH_PROTOCOL,
         // Correlated OS service requests. An operation may still be unsupported.
         "desktop": 1,
+        "applicationMenu": cfg!(target_os = "macos"),
         // This host takes the `settle` simulation and answers `settled`.
         "settle": true,
         // And the `activate` and `deactivate` window simulations.

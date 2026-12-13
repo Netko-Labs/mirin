@@ -27,6 +27,8 @@ export {
 } from "./components.ts";
 export { attachCrashReporter, type CrashReporterOptions } from "./crash-reporter.ts";
 export {
+  type ApplicationMenu,
+  type ApplicationMenuItem,
   type BoundShortcut,
   type DesktopDisplay,
   DesktopError,

@@ -1,4 +1,5 @@
 /** The desktop:1 commands and their distinct reply types. */
+
 import {
   type DesktopDisplay,
   DesktopError,
@@ -7,6 +8,7 @@ import {
   type PowerMode,
   type TrayOptions,
 } from "../desktop.ts";
+import type { MenuGroup } from "./desktop-menu.ts";
 
 export type DesktopCommand =
   | {
@@ -27,6 +29,7 @@ export type DesktopCommand =
   | { op: "saveDialog"; directory: string; name: string }
   | { op: "notify"; title: string; body: string }
   | { op: "setTray"; tray: Required<TrayOptions> | null }
+  | { op: "setApplicationMenu"; menus: MenuGroup[] }
   | { op: "setGlobalShortcuts"; shortcuts: GlobalShortcut[] }
   | { op: "setProgress"; value: number | null }
   | { op: "preventIdleSleep"; enabled: boolean };
@@ -39,7 +42,12 @@ export type DesktopRequest = <T>(
 
 export type EventServices = Pick<
   DesktopServices,
-  "setTray" | "onTray" | "setGlobalShortcuts" | "onGlobalShortcut"
+  | "setTray"
+  | "onTray"
+  | "setGlobalShortcuts"
+  | "onGlobalShortcut"
+  | "setApplicationMenu"
+  | "onApplicationMenu"
 >;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

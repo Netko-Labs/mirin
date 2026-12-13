@@ -27,6 +27,10 @@ export interface DesktopServices {
   captureScreenshot(): Promise<string | null>;
   /** Taskbar progress from 0 through 1. Pass null to clear it. */
   setProgress(value: number | null): Promise<void>;
+  /** Replace this host's macOS menu bar. Pass [] to restore the original menu. */
+  setApplicationMenu(menus: readonly ApplicationMenu[]): Promise<void>;
+  /** Listen for enabled commands in the current menu. Returns an unsubscribe function. */
+  onApplicationMenu(listener: (id: string) => void): () => void;
   /** Replace this host's tray entry, or remove it with null. */
   setTray(options: TrayOptions | null): Promise<void>;
   /** Listen for tray activation. Returns an unsubscribe function. */
@@ -37,9 +41,26 @@ export interface DesktopServices {
   onGlobalShortcut(listener: (id: string) => void): () => void;
 }
 
+export interface ApplicationMenu {
+  label: string;
+  items: readonly ApplicationMenuItem[];
+}
+
+export type ApplicationMenuItem =
+  | { type: "separator" }
+  | {
+      type: "command";
+      id: string;
+      label: string;
+      /** Cmd+S or Cmd+Shift+S, with one letter or digit. */
+      shortcut?: string;
+      checked?: boolean;
+      disabled?: boolean;
+    };
+
 export interface TrayOptions {
   title: string;
-  /** A freedesktop icon name, such as "document-new". */
+  /** A Linux theme icon name or macOS SF Symbol. macOS falls back to the title. */
   icon: string;
   /** Defaults to the title. */
   tooltip?: string;
@@ -49,7 +70,7 @@ export interface GlobalShortcut {
   /** Up to 64 ASCII letters, digits, underscores and hyphens. Unique per host. */
   id: string;
   description: string;
-  /** Suggested trigger. The desktop can choose another binding. */
+  /** Suggested on Linux. Required on macOS, for example Ctrl+Shift+K. */
   trigger?: string;
 }
 

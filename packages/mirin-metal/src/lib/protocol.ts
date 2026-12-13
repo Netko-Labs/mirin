@@ -6,6 +6,7 @@ type Capability = Exclude<keyof Protocol, "type" | "nodeId" | "patches" | "deskt
 // Keep the allowlist exhaustive as capabilities are added to NativeEvent.
 // A newer host may also send flags this driver doesn't understand.
 const CAPABILITIES = Object.keys({
+  applicationMenu: true,
   settle: true,
   activation: true,
   rebase: true,

@@ -30,6 +30,20 @@ ttf-parser = "0.25"
 # `MIRIN_METAL_PROFILE` in src/bin/host.rs. Not part of normal builds.
 pprof = { version = "0.15", optional = true }
 
+# The same AppKit bindings as sumi, for native menu and Dock integration.
+[target.'cfg(target_os = "macos")'.dependencies]
+# A private destination for a user-selected screenshot.
+tempfile = "3"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "NSString", "NSGeometry", "NSObject", "std",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSApplication", "NSButton", "NSCell", "NSControl", "NSDockTile", "NSEvent", "NSImage",
+    "NSImageView", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder",
+    "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "objc2-core-foundation",
+] }
+
 # Ask the Wayland compositor which GPU it composites on (src/gpu.rs). Both are
 # already in sumi's dependency tree.
 [target.'cfg(target_os = "linux")'.dependencies]

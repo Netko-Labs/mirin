@@ -143,7 +143,7 @@ async fn overlapping_pickers_fail_without_replacing_the_active_request(cx: &mut 
     let dir = if cfg!(windows) { r"C:\docs" } else { "/docs" };
     for command in [
         json!({"id":2,"op":"saveDialog","directory":dir,"name":"two.txt"}),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         json!({"id":3,"op":"captureScreenshot"}),
     ] {
         desktop
@@ -209,6 +209,29 @@ fn invalid_and_missing_values_never_clear_progress_or_tray_items() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_dock_and_status_item_reject_background_threads() {
+    std::thread::spawn(|| {
+        let mut dock = dock::Progress::default();
+        assert_eq!(dock.set(Some(0.5)), Err(DesktopError::Unavailable));
+        let mut tray = tray::Tray::default();
+        let (tx, _) = std::sync::mpsc::channel();
+        let request = parse(json!({"id":1, "op":"setTray", "tray":{
+            "title":"Editor", "tooltip":"Open", "icon":"doc.text"
+        }}));
+        let Operation::SetTray { tray: options } = request.op.unwrap() else {
+            panic!("expected a tray request");
+        };
+        assert_eq!(
+            futures::executor::block_on(tray.set(options, tx)),
+            Err(DesktopError::Unavailable)
+        );
+    })
+    .join()
+    .unwrap();
+}
+
 #[test]
 fn shortcut_registrations_require_unique_ids_and_explicit_objects() {
     let command =
@@ -246,9 +269,9 @@ async fn removing_global_shortcuts_always_replies(cx: &mut TestAppContext) {
         let EventKind::Desktop(reply) = rx.try_recv().unwrap().kind else {
             panic!("expected desktop reply")
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_eq!(json!(reply), json!({"id":id,"result":[]}));
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         assert_eq!(json!(reply), json!({"id":id,"error":"unsupported"}));
     }
 }

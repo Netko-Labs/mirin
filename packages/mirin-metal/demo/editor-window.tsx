@@ -2,7 +2,7 @@
 
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   type Application,
   type DesktopHostTransport,
@@ -13,6 +13,23 @@ import {
   View,
 } from "../src/index.ts";
 import { type Document, loadDocument, saveDocument } from "./editor-file.ts";
+
+const menus = [
+  {
+    label: "Mirin Editor",
+    items: [{ type: "command", id: "quit", label: "Quit Mirin Editor", shortcut: "Cmd+Q" }],
+  },
+  {
+    label: "File",
+    items: [
+      { type: "command", id: "new", label: "New", shortcut: "Cmd+N" },
+      { type: "command", id: "open", label: "Open…", shortcut: "Cmd+O" },
+      { type: "command", id: "save", label: "Save As…", shortcut: "Cmd+Shift+S" },
+      { type: "separator" },
+      { type: "command", id: "close", label: "Close Window", shortcut: "Cmd+W" },
+    ],
+  },
+] as const;
 
 interface WindowState {
   dirty: boolean;
@@ -83,6 +100,22 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
     setStatus("Saved a copy");
     host.setTitle(basename(path));
   }
+
+  // Install once per host. Subscribe to the latest committed document so a
+  // menu action uses the same draft and close checks as a toolbar click.
+  useLayoutEffect(() =>
+    host.desktop.onApplicationMenu((command) => {
+      if (command === "open") run(open);
+      if (command === "save") run(save);
+      if (command === "new") newWindow({ text: "" });
+      if (command === "close") void app.close(id);
+      if (command === "quit") void app.quit();
+    }),
+  );
+  useEffect(() => {
+    if (process.platform !== "darwin") return;
+    void host.desktop.setApplicationMenu(menus).catch(() => setStatus("Use toolbar controls"));
+  }, [host]);
 
   state.dirty = doc.text !== saved;
   return (

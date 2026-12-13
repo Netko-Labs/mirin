@@ -10,7 +10,7 @@ interface Pending {
 
 interface DesktopChannel {
   services: DesktopServices;
-  announce(version: 1 | undefined): void;
+  announce(version: 1 | undefined, applicationMenu?: boolean): void;
   command(line: string): void;
   receive(record: Record<string, unknown>): boolean;
   close(): void;
@@ -35,6 +35,7 @@ export function desktopChannel(
 ): DesktopChannel {
   let closed = false;
   let supported: boolean | undefined;
+  let menus = false;
   let nextId = 1;
   let handshake: ReturnType<typeof setTimeout> | undefined;
   const waiting: Array<() => void> = [];
@@ -59,9 +60,10 @@ export function desktopChannel(
     }
   }
 
-  function announce(version: 1 | undefined): void {
+  function announce(version: 1 | undefined, applicationMenu = false): void {
     clearTimeout(handshake);
     supported = version === 1;
+    menus = applicationMenu;
     for (const send of waiting.splice(0)) send();
   }
 
@@ -82,7 +84,7 @@ export function desktopChannel(
     return new Promise<T>((resolve, reject) => {
       const fail = (code: DesktopErrorCode): void => reject(new DesktopError(code));
       const send = (): void => {
-        if (closed || !supported) {
+        if (closed || !supported || (command.op === "setApplicationMenu" && !menus)) {
           fail(closed ? "unavailable" : "unsupported");
           return;
         }

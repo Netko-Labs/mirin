@@ -1177,6 +1177,8 @@ export type NativeEvent =
       patches: number;
       /** The host accepts correlated desktop requests over stdio. */
       desktop?: 1;
+      /** This host supports native application menu commands. */
+      applicationMenu?: boolean;
       settle?: boolean;
       activation?: boolean;
       rebase?: boolean;

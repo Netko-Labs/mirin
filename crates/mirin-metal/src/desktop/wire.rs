@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::display::Display;
-use super::{shortcuts, tray::TrayOptions};
+use super::{menu, shortcuts, tray::TrayOptions};
 
 pub(super) const MAX_ID: u64 = (1 << 53) - 1;
 
@@ -54,8 +54,12 @@ pub(super) enum Operation {
     PreventIdleSleep {
         enabled: bool,
     },
+    SetApplicationMenu {
+        #[serde(deserialize_with = "records")]
+        menus: Vec<menu::Group>,
+    },
     SetGlobalShortcuts {
-        #[serde(deserialize_with = "shortcut_list")]
+        #[serde(deserialize_with = "records")]
         shortcuts: Vec<shortcuts::Shortcut>,
     },
     CaptureScreenshot {},
@@ -72,22 +76,37 @@ pub(super) enum Operation {
 
 // A plain serde struct also accepts positional arrays. The desktop
 // protocol requires named fields, including inside the request.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Record<T> {
-    #[serde(flatten)]
-    value: T,
+struct Record<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Record<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
+
+        struct Object<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+            type Value = Record<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a desktop object with named fields")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Record)
+            }
+        }
+        d.deserialize_map(Object(std::marker::PhantomData))
+    }
 }
 
-fn shortcut_list<'de, D: serde::Deserializer<'de>>(
+pub(super) fn records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
-) -> Result<Vec<shortcuts::Shortcut>, D::Error> {
-    let records = Vec::<Record<shortcuts::Shortcut>>::deserialize(d)?;
-    Ok(records.into_iter().map(|r| r.value).collect())
+) -> Result<Vec<T>, D::Error> {
+    let records = Vec::<Record<T>>::deserialize(d)?;
+    Ok(records.into_iter().map(|r| r.0).collect())
 }
 
 fn tray_options<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<TrayOptions>, D::Error> {
-    Ok(Option::<Record<TrayOptions>>::deserialize(d)?.map(|r| r.value))
+    Ok(Option::<Record<TrayOptions>>::deserialize(d)?.map(|r| r.0))
 }
 
 #[derive(Deserialize)]
@@ -174,6 +193,7 @@ impl Operation {
                 !title.trim().is_empty() && !title.contains('\0') && !body.contains('\0')
             }
             Self::SetTray { tray } => tray.as_ref().is_none_or(TrayOptions::valid),
+            Self::SetApplicationMenu { menus } => menu::valid(menus),
             Self::SetGlobalShortcuts { shortcuts } => shortcuts::valid(shortcuts),
             Self::SetProgress { value } => value.is_none_or(|n| (0.0..=1.0).contains(&n)),
             _ => true,
@@ -214,7 +234,7 @@ pub(super) enum Payload {
     Text(Option<String>),
     Paths(Option<Vec<String>>),
     Displays(Vec<Display>),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     Shortcuts(Vec<shortcuts::BoundShortcut>),
 }
 

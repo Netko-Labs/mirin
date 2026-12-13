@@ -1,5 +1,6 @@
-/** Host-scoped tray and global shortcut subscriptions. */
+/** Host-scoped native menu, tray and global shortcut subscriptions. */
 import { type BoundShortcut, DesktopError, type GlobalShortcut } from "../desktop.ts";
+import { parseMenus } from "./desktop-menu.ts";
 import {
   type DesktopRequest,
   type EventServices,
@@ -55,6 +56,9 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
   let shortcuts = new Set<string>();
   let latestTray = 0;
   let latestShortcuts = 0;
+  let menuRevision = 0;
+  let enabled = new Set<string>();
+  const commands = new Set<(id: string) => void>();
   const activations = new Set<() => void>();
   const keys = new Set<(id: string) => void>();
 
@@ -75,6 +79,21 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
 
   return {
     services: {
+      onApplicationMenu: (listener) => subscribe(commands, listener),
+      async setApplicationMenu(groups) {
+        const parsed = parseMenus(groups);
+        if (!parsed) return invalid();
+        await request(
+          { op: "setApplicationMenu", menus: parsed.menus },
+          (value) => value === null,
+          (id) => {
+            if (id > menuRevision) {
+              menuRevision = id;
+              enabled = parsed.enabled;
+            }
+          },
+        );
+      },
       onGlobalShortcut: (listener) => subscribe(keys, listener),
       onTray: (listener) => subscribe(activations, listener),
       async setTray(options) {
@@ -118,6 +137,12 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
       },
     },
     receive(record) {
+      if (record.type === "applicationMenu") {
+        const { revision, id } = record;
+        if (revision === menuRevision && typeof id === "string" && enabled.has(id))
+          tell([...commands], id);
+        return true;
+      }
       if (record.type === "tray") {
         if (tray && record.action === "activate") tell([...activations], undefined);
         return true;
@@ -130,6 +155,8 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
     },
     close() {
       closed = true;
+      commands.clear();
+      enabled.clear();
       activations.clear();
       keys.clear();
       shortcuts.clear();

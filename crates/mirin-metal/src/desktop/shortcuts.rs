@@ -1,5 +1,4 @@
-//! One portal session per host. Each replacement cancels pending dialogs,
-//! stops listening to the previous session and waits for it to close.
+//! Each host owns its shortcut registrations until replacement or teardown.
 
 use std::{collections::HashSet, sync::mpsc::Sender};
 
@@ -8,6 +7,8 @@ use sumi::AsyncApp;
 
 use super::{DesktopError, NativeUiEvent, Payload};
 
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "linux")]
 mod portal;
 
@@ -20,7 +21,7 @@ pub(super) struct Shortcut {
     trigger: Option<String>,
 }
 
-// A missing preference lets the user pick. An explicit null is malformed.
+// A missing preference lets the Linux user pick. An explicit null is malformed.
 fn trigger<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     String::deserialize(d).map(Some)
 }
@@ -40,7 +41,7 @@ pub(super) fn valid(keys: &[Shortcut]) -> bool {
         })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct BoundShortcut {
     id: String,
@@ -51,6 +52,8 @@ pub(super) struct BoundShortcut {
 pub(super) struct Shortcuts {
     #[cfg(target_os = "linux")]
     session: Option<portal::Listener>,
+    #[cfg(target_os = "macos")]
+    session: Option<macos::Listener>,
 }
 
 impl Shortcuts {
@@ -71,7 +74,12 @@ impl Shortcuts {
                 answer,
             ));
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = cx;
+            answer(macos::replace(&mut self.session, keys, events));
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = (keys, events, cx);
             answer(Err(DesktopError::Unsupported));

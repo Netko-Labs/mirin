@@ -20,7 +20,9 @@ windows stay open. Choose **Keep editing** or **Discard and close**.
 asks for a destination and replaces the file only after writing a temporary
 sibling. Edits made while the chooser is open stay unsaved. The demo
 accepts UTF-8 text files up to 1 MiB. Run the same command with a file path
-or local file URL to open it in the running app on Linux or macOS.
+or local file URL to open it in the running app. On macOS the active
+window's File menu uses the same actions as its toolbar. Try Command-N
+to open a document and Command-Q to check the unsaved document prompt.
 
 ## Window ownership
 
@@ -57,7 +59,7 @@ host until it exits. Deferred windows and shell surfaces still use
 ## Desktop methods
 
 The [typed services](../../packages/mirin-metal/src/desktop.ts) live on
-`host.desktop`. Each call returns a promise except the two subscription
+`host.desktop`. Each call returns a promise except the subscription
 methods, which return an unsubscribe function.
 
 | Methods | Behavior and requirements |
@@ -70,10 +72,52 @@ methods, which return an unsubscribe function.
 | `openExternal(url)`, `openPath(path)`, `revealPath(path)` | Open a credential-free HTTP or HTTPS URL, open an absolute local path with its handler, or reveal it in the file manager. Only submit destinations the user means to open. |
 | `notify(title, body)` | Submit an OS notification. Delivery depends on user settings. macOS requires a bundle and Windows needs an app ID. No action callbacks. |
 | `powerMode()`, `preventIdleSleep(enabled)` | Query unknown, lowPower, balanced or highPower. Request idle inhibition for a running task. Release it in a finally block. The guard belongs to the host. |
-| `setTray({title, icon, tooltip})`, `onTray(listener)` | Linux [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest-single/) using the [KDE watcher](https://raw.githubusercontent.com/KDE/kstatusnotifieritem/master/src/kstatusnotifieritem.cpp). Use a theme icon name and optional tooltip. Activation emits a click. Pass null to remove. No menu is installed. |
-| `setGlobalShortcuts(keys)`, `onGlobalShortcut(listener)` | Linux GlobalShortcuts portal. Replace up to 64 bindings with unique IDs, descriptions and optional trigger suggestions. Read the returned trigger labels. Activation delivers an ID. Pass an empty array to release the session. |
-| `setProgress(value)` | Linux desktops with a Unity launcher service and a matching application ID. Supply a fraction from 0 to 1 or null to clear it. |
-| `captureScreenshot()` | Request an interactive still capture through Linux Screenshot portal v2 or later. Returns a local path or null on cancellation. Video capture is outside this API. |
+| `setApplicationMenu(menus)`, `onApplicationMenu(listener)` | Replace the macOS menu bar for this host. The listener gets the selected command ID. Pass an empty array to restore the original menu. |
+| `setTray({title, icon, tooltip})`, `onTray(listener)` | On Linux supply a theme icon for [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest-single/) using the [KDE watcher](https://raw.githubusercontent.com/KDE/kstatusnotifieritem/master/src/kstatusnotifieritem.cpp). On macOS supply an SF Symbol such as `doc.text`. Unknown symbols show the title. Activation emits a click. Pass null to remove. There is no tray menu. |
+| `setGlobalShortcuts(keys)`, `onGlobalShortcut(listener)` | Replace up to 64 shortcuts with unique IDs and descriptions. Activation delivers the ID. Pass an empty array to unregister. Linux uses the GlobalShortcuts portal. macOS requires explicit triggers. |
+| `setProgress(value)` | Draw progress on the macOS Dock icon or a Linux Unity launcher with a matching application ID. Supply a fraction from 0 to 1 or null to restore the previous state. |
+| `captureScreenshot()` | Request an interactive still through the macOS selection tool or the Linux Screenshot portal v2 or later. Returns a local path or null on cancellation. There is no video capture. |
+
+On macOS, use Space to switch between a region and a window, or Escape to
+cancel. A clipboard-only selection can also return null. The app owns the
+returned PNG and its private temporary directory. Remove both when finished.
+The OS may require screen recording permission. Test cancellation before
+selecting a window with non-sensitive content.
+
+Global shortcuts belong to one host. On Linux check the trigger label
+returned by the desktop. On macOS use a chord such as `Ctrl+Shift+K`.
+Include Ctrl, Cmd (Super) or Alt (Option), optionally Shift, and a letter,
+digit, F1 through F20, arrow, Return, Tab, Space, Backspace, Escape, Home,
+PageUp, Delete, End or PageDown. Letters and digits refer to US ANSI key
+positions. A conflict returns `unavailable` and keeps previous bindings.
+
+### Native application menus
+
+```ts
+const unsubscribe = main.desktop.onApplicationMenu((id) => {
+  if (id === "quit") void app.quit();
+  if (id === "save") saveCurrentDocument();
+});
+await main.desktop.setApplicationMenu([
+  { label: "Notes", items: [
+    { type: "command", id: "quit", label: "Quit Notes", shortcut: "Cmd+Q" },
+  ] },
+  { label: "File", items: [
+    { type: "command", id: "save", label: "Save", shortcut: "Cmd+S" },
+  ] },
+]);
+```
+
+Install the menu on each document host. The first group is the macOS
+application menu. Each of up to 16 groups contains 1 to 64 items. Use
+`{ type: "separator" }` between commands. A command can be `checked` or
+`disabled`. Its unique ID takes 1 to 64 ASCII letters, digits, underscores
+or hyphens. Labels take up to 256 UTF-8 bytes. Optional shortcuts use
+`Cmd+` or `Cmd+Shift+` followed by one uppercase letter or digit, once per
+menu bar. Call `unsubscribe()` to detach the handler. Other hosts reject
+installation with `unsupported`. Keep in-window controls available.
+
+### Availability and cancellation
 
 Linux also uses desktop portals for file selection, opening, notifications
 and idle inhibition. The session bus needs the corresponding portal backend.

@@ -62,6 +62,15 @@ reports `invalid`, `unsupported`, `unavailable` or `failed`. The driver adds
 The host can independently send `{"type":"tray","action":"activate"}`
 or `{"type":"globalShortcut","id":"open"}` for active subscriptions.
 
+Native menu support requires both `"desktop":1` and `"applicationMenu":true`
+in the announcement. A `setApplicationMenu` command contains `menus`,
+an array of labeled groups of command or separator items. Commands carry
+an ID, label, shortcut (empty when absent), checked and disabled flags.
+The host rejects the entire replacement if validation fails. A click
+produces `{"type":"applicationMenu","revision":4,"id":"save"}`, where
+the revision is the request ID of the installation. The driver discards
+stale revisions and unknown or disabled IDs.
+
 See the [operation schemas](../crates/mirin-metal/src/desktop/wire.rs)
 and [desktop services guide](metal/desktop.md) for inputs, return values,
 OS requirements and the standalone build flow. Simulated and accessibility

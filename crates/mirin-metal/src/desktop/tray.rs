@@ -31,13 +31,18 @@ impl TrayOptions {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub(super) use macos::Tray;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[derive(Default)]
 pub(super) struct Tray {
     _private: (),
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Tray {
     pub(super) fn set(
         &mut self,
@@ -193,7 +198,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_named_icons_and_valid_strings_reach_the_bus() {
+    fn only_named_icons_and_valid_strings_reach_the_desktop() {
         let mut item = TrayOptions {
             title: "Editor".into(),
             icon: "accessories-text-editor".into(),

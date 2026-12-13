@@ -117,7 +117,7 @@ export function spawnNativeHost(
     if (event) {
       if (event.type === "protocol") {
         protocol = event;
-        desktop.announce(event.desktop);
+        desktop.announce(event.desktop, event.applicationMenu);
       }
       tell(listeners, event);
     }
