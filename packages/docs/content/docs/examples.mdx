@@ -27,6 +27,11 @@ bun demo/editor.tsx
 Type in one window and press **Quit** to try the unsaved changes check.
 Toggle **Read only** to select and copy text without changing the document.
 On macOS you can also press Command-Shift-R to toggle the active window.
+Open **Window** to pin or center the editor. Choose **Remember**, move
+the window and select **Restore**. The position also returns on your next
+launch until you choose **Forget**. This works on macOS and X11. Wayland
+compositors control placement. Windows still needs native verification.
+
 Use **Open** and **Save as** to try the native file picker. Linux needs a
 session bus and an XDG FileChooser portal. On macOS the **File** menu
 acts on the active document. Launch the demo again with a text file to

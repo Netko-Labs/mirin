@@ -2,12 +2,14 @@
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  appPaths,
   createApplication,
   packagedHostPath,
   requestSingleInstance,
   type SecondLaunch,
 } from "../src/index.ts";
 import { loadDocument } from "./editor-file.ts";
+import { editorPlacement } from "./editor-placement.ts";
 import { openEditor } from "./editor-window.tsx";
 
 const appId = "dev.netko.mirin.editor";
@@ -21,7 +23,9 @@ let sequence = 0;
 let opening = 0;
 
 function add(doc: { text: string; path?: string }): void {
-  const { host } = openEditor(app, String(++sequence), doc, add);
+  const slot = ++sequence;
+  const placement = editorPlacement(appPaths(appId).config, slot);
+  const { host } = openEditor(app, String(slot), doc, add, placement);
   host.onExit(() => {
     if (!opening && !app.list().length) void instance?.release();
   });

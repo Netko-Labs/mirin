@@ -2,7 +2,7 @@
 
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   type Application,
   type DesktopHostTransport,
@@ -12,7 +12,10 @@ import {
   TextInput,
   View,
 } from "../src/index.ts";
+import { Action } from "./editor-action.tsx";
 import { type Document, loadDocument, saveDocument } from "./editor-file.ts";
+import type { EditorPlacement } from "./editor-placement.ts";
+import { WindowTools } from "./editor-tools.tsx";
 
 const menus = [
   {
@@ -37,40 +40,19 @@ interface WindowState {
   confirmDiscard: () => void;
 }
 
-function Action({
-  label,
-  press,
-  pressed,
-}: {
-  label: string;
-  press: () => void;
-  pressed?: boolean;
-}) {
-  return (
-    <View
-      testID={label}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={pressed === undefined ? undefined : { pressed }}
-      focusable
-      onPress={press}
-      style={{ padding: 9, borderRadius: 8, backgroundColor: pressed ? "#216076" : "#25324b" }}
-    >
-      <Text style={{ color: "#e1eaff", fontSize: 13 }}>{label}</Text>
-    </View>
-  );
-}
-
 interface EditorProps {
   app: Application;
   host: DesktopHostTransport;
   id: string;
   initial: Document;
   state: WindowState;
+  placement?: EditorPlacement;
   newWindow: (doc: Document) => void;
 }
 
-function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
+function Editor({ app, host, id, initial, state, newWindow, placement }: EditorProps) {
+  const [tools, setTools] = useState(false);
+  const [laidOut, setLaidOut] = useState(false);
   const [doc, setDoc] = useState(initial);
   const [saved, setSaved] = useState(initial.text);
   const [readOnly, setReadOnly] = useState(false);
@@ -78,17 +60,20 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
   const [discard, setDiscard] = useState(false);
   state.confirmDiscard = () => setDiscard(true);
 
-  function run(task: () => Promise<void>): void {
-    if (state.busy) return;
-    state.busy = true;
-    void task()
-      .catch((error: unknown) => {
-        setStatus(error instanceof Error ? error.message : "Action failed");
-      })
-      .finally(() => {
-        state.busy = false;
-      });
-  }
+  const run = useCallback(
+    (task: () => Promise<void>): void => {
+      if (state.busy) return;
+      state.busy = true;
+      void task()
+        .catch((error: unknown) => {
+          setStatus(error instanceof Error ? error.message : "Action failed");
+        })
+        .finally(() => {
+          state.busy = false;
+        });
+    },
+    [state],
+  );
 
   async function open(): Promise<void> {
     const [path] = (await host.desktop.openDialog()) ?? [];
@@ -146,8 +131,11 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
 
   state.dirty = doc.text !== saved;
   return (
-    <View style={{ flex: 1, padding: 18, gap: 13, backgroundColor: "#101725" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+    <View
+      onLayout={() => setLaidOut(true)}
+      style={{ flex: 1, padding: 18, gap: 13, backgroundColor: "#101725" }}
+    >
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 }}>
         <Action label="New" press={() => newWindow({ text: "" })} />
         <Action label="Open…" press={() => run(open)} />
         <Action label="Save as…" press={() => run(save)} />
@@ -164,6 +152,7 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
           <Action label="Reveal" press={() => run(() => host.desktop.revealPath(doc.path ?? ""))} />
         )}
         <View style={{ flex: 1 }} />
+        <Action label="Window" pressed={tools} press={() => setTools((value) => !value)} />
         <Action label="Read only" pressed={readOnly} press={() => setReadOnly((value) => !value)} />
         <Action
           label="Quit"
@@ -172,6 +161,13 @@ function Editor({ app, host, id, initial, state, newWindow }: EditorProps) {
           }}
         />
       </View>
+      <WindowTools
+        desktop={host.desktop}
+        placement={laidOut ? placement : undefined}
+        visible={tools}
+        status={setStatus}
+        run={run}
+      />
       <TextInput
         testID="editor"
         accessibilityLabel="Document text"
@@ -231,6 +227,7 @@ export function openEditor(
   id: string,
   initial: Document,
   newWindow: EditorProps["newWindow"],
+  placement?: EditorPlacement,
 ): { host: DesktopHostTransport; root: NativeRoot } {
   const state: WindowState = { busy: false, dirty: false, confirmDiscard: () => {} };
   const host = app.open(id, {
@@ -245,6 +242,9 @@ export function openEditor(
       return !state.dirty;
     },
   });
-  const root = render(<Editor {...{ app, host, id, initial, state, newWindow }} />, host);
+  const root = render(
+    <Editor {...{ app, host, id, initial, state, newWindow, placement }} />,
+    host,
+  );
   return { host, root };
 }

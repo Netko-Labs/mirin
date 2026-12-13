@@ -73,7 +73,8 @@ Run `bun packages/mirin-metal/demo/editor.tsx` from the repository root
 after building the host. The two-window text editor demonstrates
 `createApplication`, cancellable quit, native file dialogs, the clipboard,
 selectable read-only text, single-instance launches and a native macOS
-application menu.
+application menu. Choose **Window → Remember** to save the outer frame.
+The demo restores it on an available display when the window reopens.
 The [desktop guide](../../docs/metal/desktop.md)
 covers platform requirements, `mirin-metal build`, `mirin-metal pack-update`
 and signed updates.

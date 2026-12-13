@@ -50,14 +50,22 @@ To run the native editor regression from the repository root, use
 ```sh
 MIRIN_METAL_CHECK=1 MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
   bun test packages/mirin-metal/test/{editor-native,application-menu,packaged-native}.test.ts \
-    packages/mirin-metal/test/read-only-native.test.tsx
+    packages/mirin-metal/test/{read-only-native,window-placement-native}.test.tsx
 ```
 
 The packaged test builds a temporary driver and forwards file arguments
 from a second process. On Windows set the two variables in PowerShell
 and use the `.exe` host path. The Windows CI job includes launch, editor,
-read-only field, packaging and driver update checks. Windows desktop
-behavior still needs verification on a native machine.
+read-only field, window placement, packaging and driver update checks.
+Windows desktop behavior still needs verification on a native machine.
+
+The placement test opens a real window, checks movement and resizing,
+and reopens the editor using a private preferences directory. Run it in
+an X11 session with Openbox, `xprop` and `MIRIN_REQUIRE_WM=1` to check
+pinning, zoom, full screen and restoration against the window manager's
+reported state. For a manual check, use **Window → Remember** on
+a second monitor, quit, disconnect that monitor and relaunch. The title
+bar should remain reachable. Choose **Forget** to clear the preference.
 
 ## Explore the components
 

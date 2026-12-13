@@ -29,6 +29,14 @@ or pasting, then turn the toggle off to resume editing. On macOS the
 checked **View → Read Only** command uses Command-Shift-R. The lock applies
 to user edits. The app can still replace the document's controlled value.
 
+Open **Window** in either editor. Move or resize it, choose **Remember**,
+then **Center** and **Restore**. After a restart the editor applies the
+frame to the same window in opening order. **Forget** removes just that
+preference. The file is `window-<number>.json` under `appPaths(appId).config`
+and contains only the display ID and rectangle. **Pin** requests a position
+above other windows for this session. **Next display** centers the window
+on the next display when there is more than one.
+
 ## Window ownership
 
 ```tsx
@@ -71,6 +79,10 @@ methods, which return an unsubscribe function.
 | --- | --- |
 | `focus()`, `minimize()`, `toggleZoom()`, `toggleFullScreen()` | Request a native window action. A regular window must be visible. Compositor policy determines the result. |
 | `displays()` | Snapshot of display IDs, bounds and work areas. Scale can be null on other displays. |
+| `windowBounds()`, `setWindowBounds(bounds)` | Read or place the outer frame, including decorations. See [Window placement](#window-placement). |
+| `setAlwaysOnTop(enabled)` | Request a floating or ordinary stacking level for a visible regular window. |
+| `onDisplayChange(listener)` | Receive a display ID and change kind. Call `displays()` to refresh the snapshot. |
+| `onSystemSleep(listener)`, `onSystemWake(listener)` | Observe sleep and wake notifications on this host. The OS controls their timing. |
 | `readText()`, `writeText(text)` | Access the system text clipboard without a focused input. Read returns null when there is no text. |
 | `openDialog({directory, multiple})` | Both options default to false. Returns an array of absolute paths or null on cancellation. |
 | `saveDialog({directory, name})` | Supply an absolute starting directory and a plain filename. Returns one path or null. The caller writes the file. |
@@ -107,6 +119,52 @@ defaults to the title. The host fits the tooltip into 127 UTF-16 units and
 handles mouse and keyboard activation. The taskbar needs a regular window.
 The host registers the tray icon again and restores progress when Explorer
 recreates the button.
+
+### Window placement
+
+```ts
+const desktop = main.desktop;
+const previous = await desktop.windowBounds();
+await desktop.setWindowBounds({ ...previous, x: 80, y: 80 });
+await desktop.setAlwaysOnTop(true);
+// When the user finishes working with this window
+await desktop.setAlwaysOnTop(false);
+await desktop.setWindowBounds(previous);
+```
+
+`DesktopWindowBounds` contains a nonnegative safe integer `displayId`,
+`x` and `y` measured from that display's top-left corner, and `width` and
+`height` including the window frame. Use logical pixels. Coordinates
+range from −1,000,000 to 1,000,000 and dimensions from 1 to 16,384.
+A display's work area can have a global origin. Subtract the display's
+`x` and `y` from the work area origin before using it for placement.
+
+The host fits the request inside the current work area of the target.
+A disconnected display falls back to the window's current display, then
+the primary display. Windows can have minimum sizes, and a window manager
+can adjust a move after acknowledging it. Read the frame again after layout
+to see the result. Exit full screen before changing placement or pinning.
+Restore a maximized window before moving it. Hidden hosts, layer surfaces
+and lock surfaces reject placement.
+
+- macOS uses the AppKit window frame and floating level.
+- Windows converts to the target monitor's physical pixels using its DPI.
+  Cross-target builds and coordinate tests pass. Check native behavior on
+  a Windows machine before relying on mixed-DPI moves.
+- X11 uses the screen exposed by the backend, which can span monitors.
+  One window cannot move between X roots. When available the host uses
+  the window manager's frame extents and [EWMH](https://specifications.freedesktop.org/wm/latest-single/)
+  requests. A bare X server can move and resize a window but lacks pinning.
+- On ordinary Wayland toplevels the host returns `unsupported` for these
+  operations. The compositor controls positioning and stacking.
+
+`onDisplayChange` delivers `{kind, id}` with the kind `added`, `removed` or
+`changed`. The host forwards the display changes its backend observes, such
+as a new size or refresh interval. Sleep and wake listeners take no arguments.
+Each subscription returns an unsubscribe function. These notifications are
+per host, including deferred hosts. Use one host for app-wide handling.
+Save important work as it changes since sleep may occur before a callback
+finishes.
 
 ### Native application menus
 
