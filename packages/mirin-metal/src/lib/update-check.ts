@@ -3,9 +3,13 @@ import { join } from "node:path";
 
 import type { UpdateCandidate, UpdateOptions } from "../updates.ts";
 import { privateDirectory } from "./private-directory.ts";
+import { driverInstaller } from "./update-linux.ts";
 
 type Download = (url: string, options: RequestInit & { decompress: false }) => Promise<Response>;
-type Artifact = Omit<UpdateCandidate, "stage"> & { url: string };
+type Artifact = Pick<UpdateCandidate, "size" | "sha256" | "release"> & {
+  url: string;
+  hostSha256?: string;
+};
 
 const MANIFEST_LIMIT = 16 * 1024;
 const MIB = 1024 * 1024;
@@ -30,14 +34,15 @@ function decodeBase64(value: unknown, size?: number): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(raw, (character) => character.charCodeAt(0));
 }
 
-function record(bytes: Uint8Array, keys: string[]): Record<string, unknown> {
+function record(bytes: Uint8Array, keys: string[], driver = false): Record<string, unknown> {
   const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new Error("Invalid update manifest shape");
+  const expected =
+    driver && "version" in value && value.version === 2 ? [...keys, "kind", "hostSha256"] : keys;
   if (
-    typeof value !== "object" ||
-    value === null ||
-    Array.isArray(value) ||
-    Object.keys(value).length !== keys.length ||
-    !keys.every((key) => Object.hasOwn(value, key))
+    Object.keys(value).length !== expected.length ||
+    !expected.every((key) => Object.hasOwn(value, key))
   ) {
     throw new Error("Invalid update manifest shape");
   }
@@ -45,19 +50,14 @@ function record(bytes: Uint8Array, keys: string[]): Record<string, unknown> {
 }
 
 function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
-  const value = record(bytes, [
-    "version",
-    "appId",
-    "platform",
-    "arch",
-    "release",
-    "size",
-    "sha256",
-    "url",
-  ]);
+  const value = record(
+    bytes,
+    ["version", "appId", "platform", "arch", "release", "size", "sha256", "url"],
+    true,
+  );
   const { release, size, sha256 } = value;
   if (
-    value.version !== 1 ||
+    (value.version !== 1 && value.version !== 2) ||
     value.appId !== id ||
     value.platform !== process.platform ||
     value.arch !== process.arch ||
@@ -73,7 +73,17 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
   ) {
     throw new Error("Invalid release or incompatible update target");
   }
-  return { release, size, sha256, url: https(value.url) };
+  const artifact = { release, size, sha256, url: https(value.url) };
+  if (value.version === 1) return artifact;
+  const { hostSha256 } = value;
+  if (
+    process.platform !== "linux" ||
+    value.kind !== "linux-driver" ||
+    typeof hostSha256 !== "string" ||
+    !/^[0-9a-f]{64}$/.test(hostSha256)
+  )
+    throw new Error("Invalid Linux driver update");
+  return { ...artifact, hostSha256 };
 }
 
 /** Enforce the limit on the stream even if Content-Length is absent or false. */
@@ -187,16 +197,19 @@ export async function checkPinnedUpdate(
   const artifact = artifactOf(payload, appId, maxBytes);
   if (artifact.release <= currentRelease) return null;
   let pending: Promise<string> | undefined;
+  const downloadOnce = (): Promise<string> => {
+    pending ??= stage(download, cache, artifact).catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    });
+    return pending;
+  };
+  const installAndRestart = driverInstaller(appId, artifact, downloadOnce);
   return {
     release: artifact.release,
     size: artifact.size,
     sha256: artifact.sha256,
-    stage() {
-      pending ??= stage(download, cache, artifact).catch((error: unknown) => {
-        pending = undefined;
-        throw error;
-      });
-      return pending;
-    },
+    stage: downloadOnce,
+    ...(installAndRestart ? { installAndRestart } : {}),
   };
 }

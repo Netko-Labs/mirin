@@ -103,7 +103,11 @@ That layer is future work. See [runtime design, section 10](metal/spec.html#conf
 The [desktop API proposal](metal/desktop.md) is implemented in the alpha
 and awaits owner sign-off. It covers `createApplication`, named windows,
 cancellable quit, per-host `desktop` services, launch forwarding, app paths,
-login items, local crash reports, update staging and `mirin-metal build`.
+login items, native macOS application menus, local crash reports, update
+staging, Linux driver installation and `mirin-metal build`.
+The menu API replaces a host's command list in one request. A listener
+receives a command ID only for the current accepted menu. The optional
+`UpdateCandidate.installAndRestart` requires explicit quit consent.
 The [editor demo](../packages/mirin-metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`

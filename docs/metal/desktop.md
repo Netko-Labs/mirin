@@ -182,7 +182,7 @@ the app. Use the native build for the current OS and architecture.
   an app handler that validates incoming URLs.
 - Windows targets use `app.exe` and `mirin-metal-host.exe` and remain unverified.
 
-## Diagnostics and update staging
+## Diagnostics and signed updates
 
 `attachCrashReporter(host, {appId, appVersion, maxReports})` resolves on
 host exit. A normal or intentional close returns null. Unexpected native
@@ -204,5 +204,39 @@ A newer release exposes `release`, `size`, `sha256` and `stage()`.
 Calling `stage()` streams and verifies the artifact in the private app
 cache. The manifest limit is 16 KiB. The default download limit is
 256 MiB and can be set up to 2 GiB. Redirects and content encodings
-other than identity are refused. The caller owns the feed, installer,
-restart policy and staged file cleanup. No code is installed or executed.
+other than identity are refused. A version 1 manifest supports staging
+only. The publisher owns the feed, installer and staged file cleanup.
+
+### Restart a Linux app with a new driver
+
+For a driver-only release, sign a version 2 payload with the same fields
+plus `kind` equal to `linux-driver` and `hostSha256` equal to the lowercase
+SHA-256 hex digest of the unchanged `mirin-metal-host`. The artifact must
+be the new compiled `app` executable for this app ID. Build its higher
+release number into the new application. Use a separate installer when
+updating the host, macOS bundle or Windows app.
+
+Only a matching Linux app built with `mirin-metal build` exposes
+`installAndRestart` for that payload. After the user chooses to install,
+let every open window decide whether it can close.
+
+```ts
+if (candidate?.installAndRestart) {
+  await candidate.installAndRestart(async () => {
+    if (!(await app.quit())) return false;
+    await lock.release();
+    return true;
+  });
+}
+```
+
+The driver checks the running executable against `/proc/self/exe` and
+requires a non-root owner, a directory protected from writes by other
+users, hard links and Bun's `process.execve`. It verifies the host and
+the new executable before and after the quit decision. A veto returns
+false and leaves the current executable in place. On approval a rename
+replaces the driver, then the process restarts with no launch arguments.
+A failed exec restores the previous executable. A crash after a successful
+exec requires manual recovery. Keep `app.previous` until the new build
+has passed its startup checks. The publisher must archive or remove this
+backup before another install. An existing backup is never overwritten.

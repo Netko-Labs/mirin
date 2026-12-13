@@ -124,7 +124,11 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
     const result = await Bun.build({
       target: "bun",
       entrypoints: [entry],
-      define: { "process.env.NODE_ENV": '"production"', "process.env.MIRIN_METAL_PACKAGED": '"1"' },
+      define: {
+        "process.env.NODE_ENV": '"production"',
+        "process.env.MIRIN_METAL_PACKAGED": '"1"',
+        MIRIN_COMPILED_APP_ID: JSON.stringify(id),
+      },
       compile: {
         outfile,
         autoloadDotenv: false,
@@ -145,7 +149,7 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
       await writeFile(join(stage, `${id}.desktop`), desktopEntry(options, launcher));
     }
     // Reserve a new destination. Never merge with or overwrite an existing build.
-    await mkdir(output);
+    await mkdir(output, { mode: 0o755 });
     const files = mac
       ? ["Contents"]
       : [executable, basename(native), ...(process.platform === "linux" ? [`${id}.desktop`] : [])];

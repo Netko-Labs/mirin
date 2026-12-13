@@ -100,6 +100,8 @@ source archive that builds the host offline.
 `mirin-metal build` compiles an app for the current machine and places the
 supplied host beside the standalone driver. The [desktop guide](metal/desktop.md)
 covers the resulting layout, platform integration and update staging.
+The compiler embeds the app ID. A signed Linux driver release can restart
+a matching user-owned installation after its quit handler approves.
 
 For automated checks use the host's simulation channel. Set
 `MIRIN_METAL_CHECK=1` for deterministic interactions and wait for the

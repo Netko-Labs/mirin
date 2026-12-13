@@ -72,6 +72,7 @@ test("verify before exposing an update and stage only after explicit approval", 
   expect(requested).toEqual([options.manifestUrl]);
   expect(readdirSync(cache)).toEqual([]);
   if (!candidate) throw new Error("Missing update");
+  expect(candidate.installAndRestart).toBeUndefined();
   expect(candidate.release).toBe(4);
   expect(candidate.sha256).toBe(release.sha256);
   const staging = candidate.stage();
@@ -85,6 +86,31 @@ test("verify before exposing an update and stage only after explicit approval", 
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
   }
+});
+
+test("only a signed Linux driver declaration can request installation", async () => {
+  const driver = { version: 2, kind: "linux-driver", hostSha256: "a".repeat(64) };
+  for (const bad of [
+    { version: 2 },
+    { ...driver, version: 1 },
+    { ...driver, kind: "package" },
+    { ...driver, hostSha256: "invalid" },
+    { ...driver, command: "another program" },
+    { ...driver, path: "/another/location" },
+  ]) {
+    const envelope = await signed(bad);
+    await expect(
+      checkPinnedUpdate(options, cache, async () => Response.json(envelope)),
+    ).rejects.toThrow();
+  }
+  const envelope = await signed(driver);
+  const request = checkPinnedUpdate(options, cache, async () => Response.json(envelope));
+  if (process.platform === "linux") {
+    const candidate = await request;
+    // Even a valid Linux payload cannot install from an unpackaged Bun script.
+    expect(candidate?.release).toBe(4);
+    expect(candidate?.installAndRestart).toBeUndefined();
+  } else await expect(request).rejects.toThrow();
 });
 
 test("reject malformed update settings locally", async () => {
