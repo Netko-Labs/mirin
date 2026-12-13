@@ -67,13 +67,18 @@ pub enum HostMessage {
     Hide,
 }
 
-/// The application, on the platform the engine picks, with the engine's own
-/// AccessKit adapter off: mirin's `access/` tree is the one screen readers
-/// get (it is incremental and survives retained subtrees, which the engine's
-/// is not and does not), so the engine's would only publish a second, empty
-/// application (docs/metal/gpui-next.md, "Round 5: a small app's footprint").
+/// Linux uses our incremental AT-SPI publisher. Running the engine's adapter
+/// alongside it would register a second application on the same bus.
 fn application() -> sumi::Application {
-    sumi::Application::new_inaccessible(sumi_platform::current_platform(false))
+    let platform = sumi_platform::current_platform(false);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if std::env::var(crate::ACCESSIBLE_MARKER).is_ok_and(|value| value == "0") {
+        sumi::Application::new_inaccessible(platform)
+    } else {
+        sumi::Application::with_platform(platform)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    sumi::Application::new_inaccessible(platform)
 }
 
 /// Open the native window and hand the calling thread to GPUI's event loop.
@@ -137,6 +142,7 @@ pub fn run(
                     return;
                 };
                 let mut drive = Drive::new(Some(window), events, None, access);
+                drive.desktop.surface = options.surface.is_some();
                 drive.desynced = first.desynced;
                 if !first.rest.is_empty() && !drive.turn(first.rest, cx).await {
                     return;
@@ -337,6 +343,8 @@ fn open_window(
     let close_events = event_sender.clone();
     let visibility_events = event_sender.clone();
     let opened = cx.open_window(window_options, |_window, cx| {
+        #[cfg(target_os = "windows")]
+        crate::desktop::watch_taskbar(_window);
         cx.new(|cx| RootView::new(tree, placeholder, event_sender, layout, cx))
     });
     let window = match opened {
@@ -652,6 +660,7 @@ const HELD_SCROLLS: usize = 64;
 
 /// The window (when one is shown) and what the driver sent while none was.
 struct Drive {
+    desktop: crate::desktop::Desktop,
     window: Option<WindowHandle<RootView>>,
     events: mpsc::Sender<NativeUiEvent>,
     /// Deferred hosts only: what opening and hiding need.
@@ -802,6 +811,7 @@ impl Drive {
         access: UnboundedSender<SimCommand>,
     ) -> Self {
         Self {
+            desktop: crate::desktop::Desktop::default(),
             window,
             events,
             resident,
@@ -829,6 +839,8 @@ impl Drive {
         mut asked: UnboundedReceiver<SimCommand>,
         cx: &mut AsyncApp,
     ) {
+        // One set of OS listeners for this host, even across deferred opens.
+        let _observers = cx.update(|app| crate::desktop::observe(app, self.events.clone()));
         loop {
             let mut batch = Vec::new();
             if !self.settle_waits() && !self.after_settle.is_empty() {
@@ -889,6 +901,11 @@ impl Drive {
                 continue;
             }
             match message {
+                HostMessage::Driver(DriverMessage::Desktop(request)) => {
+                    self.desktop
+                        .dispatch(request, self.window, self.events.clone(), cx)
+                        .await;
+                }
                 HostMessage::Driver(DriverMessage::Tree(tree)) => turn.trees.whole(*tree),
                 HostMessage::Driver(DriverMessage::Patch(ops)) => turn.trees.patch(ops),
                 HostMessage::Driver(DriverMessage::Sim(command)) => self.pending.push_back(command),
@@ -1226,6 +1243,7 @@ impl Drive {
         match opened {
             Some(window) => {
                 self.window = Some(window);
+                self.desktop.surface = options.surface.is_some();
                 // What was asked of its scroll views before it was there.
                 let scrolls = std::mem::take(&mut self.held_scrolls);
                 let focus = self.held_focus.take();

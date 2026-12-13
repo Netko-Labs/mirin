@@ -206,6 +206,20 @@ describe("a key the app refuses", () => {
 });
 
 describe("FieldTexts", () => {
+  test("making a field read-only restores the controlled text and rejects late edits", () => {
+    const fields = new FieldTexts();
+    fields.field("1", "a", undefined, true);
+    expect(fields.typed("1", "ab", textHash("a"))).toBe(true);
+    const caret = { start: 1, end: 1 };
+    expect(fields.selected("1", caret)).toBe(textHash("ab"));
+    fields.field("1", "a", undefined, true, true);
+    expect(fields.typed("1", "abc", textHash("ab"))).toBe(false);
+    expect(fields.selected("1", caret)).toBe(textHash("a"));
+    expect(fields.holds("1", textHash("a"))).toBe(true);
+    fields.field("1", "a", undefined, true, false);
+    expect(fields.typed("1", "ax", textHash("a"))).toBe(true);
+  });
+
   test("a value keeps the hash it went out with for as long as it stays", () => {
     const fields = new FieldTexts();
     expect(fields.field("1", "", undefined, true)).toBeUndefined();

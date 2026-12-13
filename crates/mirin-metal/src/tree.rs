@@ -430,6 +430,9 @@ pub struct InputProps {
     /// Enter inserts a newline; Ctrl/Cmd+Enter submits.
     #[serde(default)]
     pub multiline: bool,
+    /// Accept the driver's value and local selections, but no user edits.
+    #[serde(default)]
+    pub read_only: bool,
     /// Render bullets instead of the text (passwords).
     #[serde(default)]
     pub secure: bool,
@@ -619,6 +622,7 @@ impl Default for InputProps {
             base_hash: None,
             placeholder: None,
             multiline: false,
+            read_only: false,
             secure: false,
             mono: false,
             size: None,

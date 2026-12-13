@@ -228,8 +228,12 @@ export const Segmented = createParts(segmented); // <Segmented.Root>, <Segmented
 
 Popups stay inside the window. Parts lack open and close animations, list
 virtualization, right-to-left mirroring and two-dimensional arrow navigation.
-A disabled or read-only `Input` writes its value back after each edit because
-the host's `TextInput` has no read-only mode.
+
+Disabled and read-only `Input` and `Textarea` controls use the native
+`TextInput.readOnly` flag, including when inherited from `Field.Root`.
+A disabled `Combobox` also protects its input. The current host preserves
+selection and copying for ordinary text. With an older host these controls
+show static text without selection. Secure fields stay masked.
 
 ## Verify
 

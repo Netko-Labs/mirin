@@ -15,12 +15,15 @@ sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, featur
 sumi-platform = { path = "../../forks/sumi/crates/sumi-platform", default-features = false, features = ["font-kit", "wayland", "x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Strict clipboard transport and bounded PNG decoding.
+base64 = "0.22.1"
+png = "0.18"
+# Use the engine's URL parser for desktop commands and portal file URIs.
+url = "2"
 # Async channel that wakes the window when the driver sends (already in sumi's tree).
 futures = "0.3"
 # The engine's startup milestones in the trace (src/trace.rs; already in sumi's tree).
 log = "0.4"
-# The accessibility tree (src/access/): AccessKit's tree types, everywhere.
-accesskit = "0.25"
 # The family names of the fonts an app bundles (src/app_fonts.rs); the
 # version the engine already builds.
 ttf-parser = "0.25"
@@ -28,9 +31,60 @@ ttf-parser = "0.25"
 # `MIRIN_METAL_PROFILE` in src/bin/host.rs. Not part of normal builds.
 pprof = { version = "0.15", optional = true }
 
+# Match each platform's adapter. sumi supplies the NSAccessibility and
+# UI Automation adapters. Our AT-SPI publisher uses the newer Unix version.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+accesskit = "0.24.1"
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
+accesskit_consumer = "0.38"
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+accesskit = "0.25"
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dev-dependencies]
+accesskit_consumer = "0.39"
+
+# The same AppKit bindings as sumi, for native menu and Dock integration.
+[target.'cfg(target_os = "macos")'.dependencies]
+# Access the host's own AppKit view for window placement.
+raw-window-handle = "0.6"
+# A private destination for a user-selected screenshot.
+tempfile = "3"
+objc2 = "0.6"
+block2 = "0.6"
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "std"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "NSBundle", "NSString", "NSGeometry", "NSObject", "NSArray", "NSDictionary", "NSValue", "NSData", "NSURL", "std",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSBitmapImageRep", "NSImageRep", "objc2-core-graphics",
+    "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "NSPasteboardItem", "NSWorkspace",
+    "NSApplication", "NSButton", "NSCell", "NSControl", "NSDockTile", "NSEvent", "NSImage",
+    "NSImageView", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder",
+    "NSWindow", "NSScreen", "NSGraphics", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "objc2-core-foundation",
+] }
+
+# Use sumi's Win32 bindings for the host's UI-thread message loop and taskbar.
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Ole",
+    "Win32_UI_Shell_Common", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
 # Ask the Wayland compositor which GPU it composites on (src/gpu.rs). Both are
 # already in sumi's dependency tree.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Use sumi's portal and D-Bus clients for desktop services and status items.
+ashpd = { version = "0.13", default-features = false, features = [
+    "async-io", "file_chooser", "notification", "open_uri", "global_shortcuts", "screenshot",
+] }
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+# Use the engine's X11 bindings for window placement and portal parenting.
+x11rb = { version = "0.13.2", features = ["allow-unsafe-code", "screensaver"] }
+# Offer rich formats on Wayland through the clipboard protocol.
+wl-clipboard-rs = "0.9.3"
+raw-window-handle = "0.6"
 # The frame type sumi accepts for software embeds.
 image = { version = "0.25", default-features = false }
 wayland-client = "0.31"
@@ -43,8 +97,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 ash = "0.38"
 # The embed's socket to its producer, with the dmabufs it passes (src/embed/);
 # the version sumi's tree already builds. `time` for the monotonic clock a
-# `presented` message carries.
-rustix = { version = "1", features = ["net", "time"] }
+# `presented` message carries. `fs` opens a nonblocking portal descriptor.
+rustix = { version = "1", features = ["event", "fs", "net", "time"] }
 # Publish the accessibility tree over AT-SPI (src/access/linux.rs), so Orca
 # reads Metal's UI; on zbus 5, which sumi's tree already builds.
 accesskit_unix = "0.24"
@@ -53,9 +107,6 @@ accesskit_unix = "0.24"
 # text system), for tests that lay elements out (src/render/tests.rs).
 [dev-dependencies]
 sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, features = ["test-support"] }
-# AccessKit's own tree (already built: the Unix adapter uses it), so the
-# accessibility tests hand it every update as the adapter would.
-accesskit_consumer = "0.39"
 
 # sumi's text system on Linux as it is (cosmic-text and swash; already built
 # as the platform's), for the tests that shape and draw with real fonts

@@ -2,6 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { parseNativeEvent } from "../src/host.ts";
 
 describe("host event boundaries", () => {
+  test("only an explicit true enables native read-only fields", () => {
+    const protocol = { type: "protocol", nodeId: "root", patches: 1 } as const;
+    const event = (readOnly: unknown) =>
+      parseNativeEvent(JSON.stringify({ ...protocol, readOnly }));
+    expect(event("true")).toEqual(protocol);
+    expect(event(true)).toEqual({ ...protocol, readOnly: true });
+  });
+
   test("keeps only known capabilities set to true, including keepsFocus", () => {
     const protocol = { type: "protocol", nodeId: "root", patches: 1 } as const;
     const advertised = { ...protocol, keepsFocus: true, future: true, focusGap: "yes" };

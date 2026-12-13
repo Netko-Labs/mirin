@@ -98,6 +98,45 @@ The accepted window configuration design (2026-10-29) also describes a
 manifest with per-window view modules, app identity and capability grants.
 That layer is future work. See [runtime design, section 10](metal/spec.html#config).
 
+## Desktop services and distribution
+
+The owner approved the [desktop API](metal/desktop.md) and selectable
+read-only fields on 2026-12-12. The alpha includes `createApplication`, named windows,
+cancellable quit, per-host `desktop` services, launch forwarding, app paths,
+login items, native application menus, local crash reports, update
+staging, driver updates on Linux and Windows, application updates on macOS
+and Linux, `mirin-metal build` and `mirin-metal pack-update`.
+The menu API replaces a host's command list in one request. A listener
+receives a command ID only for the current accepted menu. The optional
+`UpdateCandidate.installAndRestart` requires explicit quit consent.
+The [editor demo](../packages/mirin-metal/demo/editor.tsx) exercises the
+window and file APIs. Existing applications can keep using a single
+`spawnNativeHost` transport. Its return type extends `NativeHostTransport`
+with a required `desktop` object. Existing custom transports can omit it.
+
+The [desktop services](metal/desktop.md) extend each host independently.
+Prompt cancellation returns false from `confirm` and null from file and
+window pickers. Notifications and tray actions report intent back to the
+driver, which owns the choice to reopen or quit. Rich clipboard methods
+accept explicit text fallbacks and PNG bytes. Window sharing requires a
+system picker and an explicit `stop()`. The [timeline](metal/diagnostics.md)
+is opt-in and records event metadata without input contents.
+
+Window placement belongs to `host.desktop`. `windowBounds()` and
+`setWindowBounds()` use the same `DesktopWindowBounds` shape so an app
+can save and restore a frame. The position is relative to one display,
+including when displays have different scales. `setAlwaysOnTop()` requests
+a stacking level. The app decides which positions to remember. Subscribe
+with `onDisplayChange`, `onSystemSleep` and `onSystemWake`. See the
+[placement contract](metal/desktop.md#window-placement) for fallback
+behavior and platform limits.
+
+Use `<TextInput readOnly value={text} />` to keep selection, focus and copy
+while refusing user edits. The application can still change the value.
+`accessibilityState.readonly` alone describes a field to assistive technology
+and does not control editing. See the [field protocol](metal.md#read-only-fields)
+for compatibility with older hosts.
+
 ## 1a2. Embedded surfaces
 
 `Embed` and `EmbedProps` are implemented in the alpha. The public API

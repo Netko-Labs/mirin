@@ -113,6 +113,11 @@ struct SizeRequest {
 }
 
 fn parse_host_line(line: &str) -> Result<HostLine, String> {
+    if line.trim_start().starts_with("{\"desktop\"") {
+        return mirin_metal::DesktopRequest::parse(line)
+            .map(DriverMessage::Desktop)
+            .map(HostLine::Window);
+    }
     if line.trim_start().starts_with("{\"open\"") {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -381,6 +386,32 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
 
 /// One interaction event as the line the driver reads.
 fn event_line(event: &NativeUiEvent) -> serde_json::Value {
+    if let EventKind::DisplayChange { kind, id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(),"kind":kind,"id":id});
+    }
+    if matches!(event.kind, EventKind::SystemSleep | EventKind::SystemWake) {
+        return serde_json::json!({"type":event.kind.name()});
+    }
+    if let EventKind::ApplicationMenu { revision, id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "revision":revision, "id":id});
+    }
+    if let EventKind::Notification { id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "id":id});
+    }
+    if let EventKind::GlobalShortcut { id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "id":id});
+    }
+    if let EventKind::TrayQuit = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "action":"quit"});
+    }
+    if let EventKind::Tray = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "action":"activate"});
+    }
+    if let EventKind::Desktop(reply) = &event.kind {
+        let mut line = serde_json::json!(reply);
+        line["type"] = serde_json::json!(event.kind.name());
+        return line;
+    }
     let mut line = serde_json::json!({ "type": event.kind.name(), "nodeId": event.node_id });
     if let Some(value) = event.kind.value() {
         line["value"] = serde_json::Value::String(value.to_string());
@@ -776,9 +807,10 @@ fn main() {
         "{ACCESS_ROLES_MARKER}: roles, states, values, relations and actions for screen readers; \
          {STATE_LOOKS_MARKER}: pressed and hovered looks the host draws"
     ));
-    write_line(&serde_json::json!({
+    let mut protocol = serde_json::json!({
         "type": "protocol",
         "nodeId": "root",
+        "hostVersion": env!("CARGO_PKG_VERSION"),
         "patches": PATCH_PROTOCOL,
         // This host takes the `settle` simulation and answers `settled`.
         "settle": true,
@@ -811,6 +843,8 @@ fn main() {
         // (AT-SPI `Text`, `EditableText`) and takes the `settext` and
         // `inserttext` simulations (`edit.rs`).
         "fieldText": true,
+        // A driver can send a selectable, read-only input instead of static text.
+        "readOnly": true,
         // This host draws a run's `mono` (a run's own family) and takes a
         // field's `shiftTabKey` (Shift+Tab to the driver, `onShiftTab`); one
         // from before refuses a tree with either.
@@ -883,7 +917,29 @@ fn main() {
         // placed by the app (`Window::set_window_controls_origin`); the
         // `chrome` event says `movable` where the platform does it.
         "windowControlsOrigin": true,
-    }));
+    });
+    // Correlated desktop requests. A platform may lack individual operations.
+    protocol["desktop"] = 1.into();
+    protocol["applicationMenu"] = cfg!(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "windows"
+    ))
+    .into();
+    protocol["windowPlacement"] = cfg!(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "windows"
+    ))
+    .into();
+    protocol["desktopEvents"] = true.into();
+    protocol["clipboardFormats"] = true.into();
+    protocol["desktopActions"] = true.into();
+    #[cfg(target_os = "macos")]
+    {
+        protocol["windowSharing"] = true.into();
+    }
+    write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
     // open it again as often as the driver asks (a resident host).
@@ -1092,6 +1148,28 @@ fn initial_tree(options: &NativeUiOptions) -> mirin_metal::NodeSpec {
 #[cfg(test)]
 mod line_tests {
     use super::{parse_host_line, HostLine};
+
+    #[test]
+    fn desktop_notifications_do_not_impersonate_node_events() {
+        use mirin_metal::{DisplayChange, EventKind, NativeUiEvent};
+        use serde_json::json;
+        let emit = |kind| {
+            super::event_line(&NativeUiEvent {
+                kind,
+                node_id: "root".into(),
+                bounds: None,
+            })
+        };
+        assert_eq!(emit(EventKind::SystemSleep), json!({"type":"systemSleep"}));
+        assert_eq!(emit(EventKind::SystemWake), json!({"type":"systemWake"}));
+        assert_eq!(
+            emit(EventKind::DisplayChange {
+                kind: DisplayChange::Removed,
+                id: 0
+            }),
+            json!({"type":"displayChange","kind":"removed","id":0})
+        );
+    }
 
     #[test]
     fn a_settle_is_a_simulation_line() {

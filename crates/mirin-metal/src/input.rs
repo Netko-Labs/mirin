@@ -53,6 +53,10 @@ pub(crate) fn render_input(
         .cursor_text()
         .flex()
         .flex_col();
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if window.is_a11y_active() {
+        element = crate::access::native::input(element, props, &state.field, cx);
+    }
     // One line at the right edge sits there by layout; a longer one is
     // shifted to keep its caret in view (`follow.rs`).
     let at_right = !props.multiline && props.align == Some(TextAlign::Right);
@@ -366,8 +370,8 @@ pub(crate) fn render_input(
         .size_0(),
     );
 
-    // The focused field takes an input method's text (never a secure one).
-    if focused && !props.secure {
+    // Only an editable, non-secure field takes an input method's text.
+    if focused && !props.secure && !field.read_only {
         let handler = FieldInput {
             view: cx.entity(),
             id: props.id.clone(),

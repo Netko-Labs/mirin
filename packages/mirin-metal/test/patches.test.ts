@@ -149,6 +149,46 @@ function control<T>(initial: T): { use(): T; set(value: T): void } {
 }
 
 describe("tree patches", () => {
+  test("readOnly switches safely between legacy text, native selection and editing", async () => {
+    const locked = control(true);
+    const changes: string[] = [];
+    function Preview() {
+      return createElement(TextInput, {
+        testID: "preview",
+        readOnly: locked.use(),
+        secureTextEntry: true,
+        value: "a🔑",
+        onChangeText: (value) => changes.push(value),
+      });
+    }
+    const { host, root, step } = await mounted(createElement(Preview));
+    try {
+      const nodeId = root.nodeId("preview");
+      if (!nodeId) throw new Error("Missing preview");
+      // No capability yet. Even a host that ignores unknown props cannot edit.
+      expect(host.tree?.type).toBe("text");
+      expect(host.tree?.children).toEqual(["••"]);
+      expect(host.lines[0]).not.toContain("a🔑");
+      expect(await step(() => locked.set(false))).toContain('"type":"input"');
+      expect(await step(() => locked.set(true))).toContain('"type":"text"');
+      host.emit({ type: "change", nodeId, value: "late" });
+      expect(changes).toEqual([]);
+
+      // A late announcement resends the field. From here one set can toggle it.
+      host.emit({ type: "protocol", nodeId: "root", patches: 1, readOnly: true });
+      expect(host.tree?.type).toBe("input");
+      expect(host.tree?.props).toMatchObject({ readOnly: true, secure: true, value: "a🔑" });
+      host.emit({ type: "change", nodeId, value: "ignored" });
+      expect(changes).toEqual([]);
+      expect(await step(() => locked.set(false))).toContain('"op":"set"');
+      expect(host.tree?.props.readOnly).toBeUndefined();
+      host.emit({ type: "change", nodeId, value: "editable" });
+      expect(changes).toEqual(["editable"]);
+    } finally {
+      root.unmount();
+    }
+  });
+
   test("after one whole tree, a style change is one set", async () => {
     const color = control("#111111");
     function App() {

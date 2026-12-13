@@ -67,6 +67,21 @@ bunx mirin-metal run app.tsx
 A launcher that spawns apps itself passes `driverEnv()` as their environment.
 See `docs/metal.md`, section 6.
 
+## Desktop applications
+
+Run `bun packages/mirin-metal/demo/editor.tsx` from the repository root
+after building the host. The two-window text editor demonstrates
+`createApplication`, cancellable quit, native file dialogs, the clipboard,
+selectable read-only text, undo, single-instance launches and application
+menus. Choose **Window → Remember** to save the outer frame.
+The demo restores it on an available display when the window reopens.
+Run `bun packages/mirin-metal/demo/background.tsx` to try a tray menu,
+notification activation and a scoped idle guard. The
+[file transfer example](demo/file-transfers.tsx) demonstrates native drops.
+The [desktop guide](../../docs/metal/desktop.md)
+covers platform requirements, `mirin-metal build`, `mirin-metal pack-update`
+and signed updates.
+
 ## API
 
 The alpha includes `View`, `Text`, `TextInput`, `ScrollView`, `Image`, `Svg`,

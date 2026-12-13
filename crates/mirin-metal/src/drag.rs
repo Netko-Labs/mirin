@@ -1,19 +1,26 @@
 //! Files dragged out of a window (`dragFiles`) and dropped on it (`onDrop`).
 //!
 //! A left press on a view with `dragFiles`, then a move of a few pixels with
-//! the button held, starts a Wayland drag (GPUI's `start_file_drag`): the
-//! compositor takes the pointer, and any window that takes files gets them,
-//! this one included. Files dragged over this window arrive as GPUI's
-//! external paths; the deepest `onDrop` view under the pointer, inside every
-//! scrolling or clipping ancestor, hears `enter`, `over`, `leave`, and `drop`.
+//! the button held, offers a copy to the desktop. Files dragged over this
+//! window arrive as sumi's external paths. The deepest `onDrop` view under
+//! the pointer, inside every scrolling or clipping ancestor, hears `enter`,
+//! `over`, `leave`, and `drop`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use sumi::{ExternalPaths, Pixels, Point, Window};
+use sumi::{Context, ExternalPaths, Pixels, Point, Window};
 
+use crate::desktop::valid_path;
 use crate::events::{DropEvent, DropPhase};
 use crate::tree::{DragFiles, NodeSpec};
 use crate::window::RootView;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(test)]
+mod tests;
+#[cfg(target_os = "windows")]
+mod windows;
 
 /// How far the pointer moves with the button held before a press becomes a drag.
 const THRESHOLD: f32 = 6.0;
@@ -28,14 +35,64 @@ fn icon_size(asked: Option<u32>) -> u32 {
     asked.unwrap_or(ICON_SIZE).clamp(1, MAX_ICON_SIZE)
 }
 
+fn start_drag(
+    window: &Window,
+    files: DragFiles,
+    ended: sumi::FileDragEnded,
+    _cx: &Context<RootView>,
+) -> bool {
+    if files.paths.is_empty() || !files.paths.iter().all(|path| valid_path(path)) {
+        return false;
+    }
+    let _size = icon_size(files.icon_size);
+    #[cfg(target_os = "macos")]
+    {
+        macos::start(window, &files.paths, _size, ended).is_some()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows::start(window, files.paths, ended, _cx);
+        true
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let paths: Vec<_> = files.paths.iter().map(PathBuf::from).collect();
+        let icon = files
+            .icon
+            .as_deref()
+            .filter(|icon| valid_path(icon))
+            .map(std::path::Path::new);
+        window.start_file_drag(&paths, icon, _size, Some(ended))
+    }
+}
+
+/// Keep a file selection intact. A path that cannot round-trip through
+/// UTF-8 JSON rejects the whole selection, including a final drop.
+fn valid_selection(paths: &ExternalPaths) -> bool {
+    !paths.paths().is_empty()
+        && paths
+            .paths()
+            .iter()
+            .all(|path| path.to_str().is_some_and(valid_path))
+}
+
 impl RootView {
     /// A left press on `id`, a view with `dragFiles`.
     pub(crate) fn press_draggable(&mut self, id: &str, at: Point<Pixels>) {
-        self.drag_candidate = Some((id.to_string(), at));
+        // Mouse-down bubbles from the innermost draggable view.
+        if self.drag_candidate.is_none() {
+            self.drag_candidate = Some((id.to_string(), at));
+        }
     }
 
     /// The pointer moved with the left button `held`: start the drag once it is far enough.
-    pub(crate) fn drag_moved(&mut self, at: Point<Pixels>, held: bool, window: &Window) {
+    pub(crate) fn drag_moved(
+        &mut self,
+        at: Point<Pixels>,
+        held: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) {
         let Some((id, start)) = &self.drag_candidate else {
             return;
         };
@@ -52,20 +109,11 @@ impl RootView {
         let Some(files) = find_drag_files(&self.tree, &id) else {
             return;
         };
-        let paths: Vec<PathBuf> = files
-            .paths
-            .iter()
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .collect();
-        if paths.is_empty() {
-            return;
-        }
-        let icon = files.icon.as_deref().map(Path::new);
         let events = self.events.clone();
-        let ended: sumi::FileDragEnded = Box::new(move |dropped| events.drag_end(&id, dropped));
-        if !window.start_file_drag(&paths, icon, icon_size(files.icon_size), Some(ended)) {
-            eprintln!("[mirin-metal] dragFiles: this platform can't start a drag");
+        let source = id.clone();
+        let ended: sumi::FileDragEnded = Box::new(move |dropped| events.drag_end(&source, dropped));
+        if !start_drag(window, files, ended, cx) {
+            self.events.drag_end(&id, false);
         }
     }
 
@@ -76,6 +124,10 @@ impl RootView {
 
     /// Files over the window at `at`.
     pub(crate) fn files_over(&mut self, at: Point<Pixels>, paths: &ExternalPaths, window: &Window) {
+        if !valid_selection(paths) {
+            self.files_gone(window);
+            return;
+        }
         let target = self.drop_target_at(at);
         if target != self.drop_target {
             if let Some(old) = self.drop_target.take() {
@@ -97,6 +149,10 @@ impl RootView {
         paths: &ExternalPaths,
         window: &Window,
     ) {
+        if !valid_selection(paths) {
+            self.files_gone(window);
+            return;
+        }
         let target = self.drop_target_at(at);
         if let Some(old) = self.drop_target.take() {
             if Some(&old) != target.as_ref() {

@@ -159,9 +159,22 @@ impl Document {
         Ok(changes.applied)
     }
 
-    /// The node `id`, if the tree has it (found along its parents).
+    /// Simulated and accessibility edits can arrive before the first patch
+    /// builds the index, including just after a full resynchronization.
     pub(crate) fn find(&self, id: &str) -> Option<&NodeSpec> {
-        self.find_in(&self.tree, id)
+        if self.index.is_some() {
+            return self.find_in(&self.tree, id);
+        }
+        fn walk<'a>(node: &'a NodeSpec, id: &str) -> Option<&'a NodeSpec> {
+            if node.key() == Some(id) {
+                return Some(node);
+            }
+            match node {
+                NodeSpec::View { children, .. } => children.iter().find_map(|c| walk(c, id)),
+                _ => None,
+            }
+        }
+        walk(&self.tree, id)
     }
 
     /// `find` in `root`, a share of this tree held apart from the document

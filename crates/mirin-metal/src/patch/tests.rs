@@ -15,6 +15,18 @@ fn document() -> Document {
     Document::new(parse_tree(TREE).expect("test tree parses"))
 }
 
+#[test]
+fn fields_can_be_addressed_before_the_first_patch_and_after_resync() {
+    let mut doc = document();
+    assert!(matches!(doc.find("f"), Some(NodeSpec::Input { .. })));
+    assert!(doc.find("missing").is_none());
+    doc.apply(Vec::new()).expect("build the index");
+    assert!(matches!(doc.find("f"), Some(NodeSpec::Input { .. })));
+    doc.replace(whole(r#"{"type":"input","props":{"id":"new","value":""}}"#));
+    assert!(doc.find("f").is_none());
+    assert!(matches!(doc.find("new"), Some(NodeSpec::Input { .. })));
+}
+
 fn patch(document: &mut Document, json: &str) -> Result<(), String> {
     let ops = parse_patch(json).map_err(|e| e.to_string())?;
     document.apply(ops).map(|_| ()).map_err(|e| e.to_string())

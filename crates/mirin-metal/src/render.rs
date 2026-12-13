@@ -45,6 +45,27 @@ pub(crate) fn render_node(
     cx: &mut Context<RootView>,
 ) -> AnyElement {
     match node {
+        // The platform adapter needs a complete tree for every active frame.
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        NodeSpec::View { props, children } if window.is_a11y_active() => {
+            render_view(props, children, view, window, cx)
+        }
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        NodeSpec::Text { props, children } if window.is_a11y_active() && props.id.is_some() => {
+            let id = props.id.as_ref().unwrap();
+            let mut label = render_text(props, children)
+                .id(ElementId::Name(id.clone().into()))
+                .role(sumi::Role::Label)
+                .aria_value(children.concat());
+            if let (Some(color), Some(group)) = (
+                props.hover_color.as_deref().and_then(parse_color),
+                view.text_group.as_ref(),
+            ) {
+                label =
+                    label.group_hover(group.clone(), move |style| style.text_color(rgba(color)));
+            }
+            label.into_any_element()
+        }
         NodeSpec::View { props, children } => match crate::retain::boundary(props, view, cx) {
             // A subtree kept across frames, built only when it changed (retain.rs).
             Some(element) => element,
@@ -353,6 +374,9 @@ fn render_view_content(
     // them gets none: GPUI keeps element state per id'd element, carried
     // from frame to frame, which large trees pay for on every frame.
     let interactive = interactive(props);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let interactive =
+        interactive || (window.is_a11y_active() && props.id.is_some() && props.access.is_some());
     let Some(id) = props.id.as_deref().filter(|_| interactive) else {
         if interactive {
             eprintln!(
@@ -363,6 +387,10 @@ fn render_view_content(
     };
     let node_id: SharedString = id.to_string().into();
     let mut element: Stateful<Div> = element.id(ElementId::Name(node_id.clone()));
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if window.is_a11y_active() {
+        element = crate::access::native::view(element, props, id, cx);
+    }
     if props.focusable {
         element = crate::focus::track(element, id, props, view, window);
     }

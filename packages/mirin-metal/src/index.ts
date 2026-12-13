@@ -1,3 +1,10 @@
+export { type AppPaths, appPaths } from "./app-paths.ts";
+export {
+  type Application,
+  type ApplicationOptions,
+  type ApplicationWindowOptions,
+  createApplication,
+} from "./application.ts";
 export {
   NO_GLASS,
   useHostProtocol,
@@ -18,6 +25,25 @@ export {
   TextInputDefaults,
   View,
 } from "./components.ts";
+export { attachCrashReporter, type CrashReporterOptions } from "./crash-reporter.ts";
+export {
+  type ApplicationMenu,
+  type ApplicationMenuItem,
+  type BoundShortcut,
+  type DesktopDisplay,
+  type DesktopDisplayChange,
+  DesktopError,
+  type DesktopErrorCode,
+  type DesktopServices,
+  type DesktopWindowBounds,
+  type GlobalShortcut,
+  type OpenDialogOptions,
+  type PowerMode,
+  type SaveDialogOptions,
+  type TrayOptions,
+  type WindowShare,
+} from "./desktop.ts";
+export { NativeEventTimeline, type TimelineEntry } from "./event-timeline.ts";
 export {
   type HeadlessDisplay,
   type HeadlessDisplayOptions,
@@ -25,8 +51,11 @@ export {
 } from "./headless.ts";
 export { type NativeHostOptions, type SurfaceOptions, spawnNativeHost } from "./host.ts";
 export { type DriverEnvOptions, driverEnv } from "./launch.ts";
+export { getLoginItem, setLoginItem } from "./login-item.ts";
+export { packagedHostPath, packagedResourcePath } from "./packaged.ts";
 export { createPortal, render } from "./render.ts";
 export { useWindowScale } from "./scale.ts";
+export { type InstanceLock, requestSingleInstance, type SecondLaunch } from "./single-instance.ts";
 export { textHash } from "./text-hash.ts";
 export type {
   AccessibilityActionInfo,
@@ -36,6 +65,7 @@ export type {
   AccessibilityValue,
   Bounds,
   Color,
+  DesktopHostTransport,
   Dimension,
   DotsProps,
   DragFiles,
@@ -91,5 +121,6 @@ export type {
   WindowChrome,
   WindowKeyInfo,
 } from "./types.ts";
+export { checkForUpdate, type UpdateCandidate, type UpdateOptions } from "./updates.ts";
 export type { ControlsOrigin } from "./window-controls.ts";
 export { useHideWindowControls, useWindowControlsOrigin } from "./window-controls.ts";

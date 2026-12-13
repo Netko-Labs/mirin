@@ -38,6 +38,99 @@ what was carried over is in `forks/sumi/MIRIN.md` and
   in section 6. Section 3 distinguishes the current host from the proposed
   in-process runtime.
 
+## Read-only fields
+
+The host advertises `"readOnly":true` on the protocol event. When a
+`TextInput` has `readOnly` set, the driver sends the controlled value and
+the flag. The native field keeps focus, selection, navigation and copy
+for ordinary text. Tab moves focus even in a multiline field configured
+to insert tabs. A non-editing submit action still works. Keyboard edits,
+cut, paste, IME edits, simulated replacements and accessibility edits are
+blocked. Locking a field discards pending composition. The driver can
+still change its value or unlock it.
+
+The host also reports the read-only state to assistive technology.
+Setting accessibility metadata alone never changes editing behavior.
+Without the capability, the driver renders static text without focus or
+selection and masks secure text. Metal UI uses this behavior for locked
+inputs and textareas and for the text field of a disabled combobox.
+
+## Desktop request protocol
+
+The host announces `"desktop":1` on its existing protocol event. The
+[desktop driver](../packages/mirin-metal/src/lib/desktop-channel.ts) keeps
+a per-host queue until negotiation. It sends no desktop requests to an
+older host. A silent host releases the queue after five seconds. Requests
+can complete in any order. Closing the channel rejects pending requests.
+The renderer's existing first-tree and patch handshake is independent.
+
+```json
+{"desktop":{"id":1,"op":"openDialog","directory":false,"multiple":false}}
+{"type":"desktop","id":1,"result":["/tmp/notes.txt"]}
+{"desktop":{"id":2,"op":"focus"}}
+{"type":"desktop","id":2,"error":"unavailable"}
+```
+
+IDs are positive safe integers. A response carries exactly one result
+or error. Acknowledgements and cancelled pickers return null. The host
+reports `invalid`, `unsupported`, `unavailable` or `failed`. The driver adds
+`protocol` and `timeout`. It waits 30 seconds for most operations and
+15 minutes for pickers, interactive screenshots and shortcut registration.
+The host can independently send `{"type":"tray","action":"activate"}`
+or `{"type":"globalShortcut","id":"open"}` for active subscriptions.
+
+Additional operations require a true flag alongside desktop version 1.
+Hosts can still return `unsupported` when a system service is absent.
+
+- `clipboardFormats` enables `readHtml`, `writeHtml`, `readImage` and
+  `writeImage`. HTML writes include a plain-text fallback. The wire carries
+  [PNG bytes](metal/clipboard.md) in canonical base64.
+- `desktopActions` enables `confirm`, `idleSeconds`, `setBadge`,
+  `notifyAction` and the optional `menu` field of a tray entry.
+  A click on a notification sends `{"type":"notification","id":4}` with
+  the original request ID. Tray Show sends `activate` and Quit sends
+  `{"type":"tray","action":"quit"}`. The app decides how to respond.
+- `windowSharing` enables the [system picker](metal/sharing.md).
+  `shareWindow` returns null on cancellation or the decimal request ID as
+  a string. `shareFrame` and `stopSharing` take that numeric ID as `session`.
+- `hostVersion` is optional metadata for [local diagnostics](metal/diagnostics.md).
+  The timeline associates interactions with a subsequent frame by observation.
+
+Native menu support requires both `"desktop":1` and `"applicationMenu":true`
+in the announcement. A `setApplicationMenu` command contains `menus`,
+an array of labeled groups of command or separator items. Commands carry
+an ID, label, shortcut (empty when absent), checked and disabled flags.
+The host rejects the entire replacement if validation fails. A click
+produces `{"type":"applicationMenu","revision":4,"id":"save"}`, where
+the revision is the request ID of the installation. The driver discards
+stale revisions and unknown or disabled IDs.
+
+`"windowPlacement":true` with `"desktop":1` enables `windowBounds`,
+`setWindowBounds` and `setAlwaysOnTop`. A frame uses named fields and
+logical pixels relative to its display. Display IDs can be zero. Requests
+to an older host fail locally with `unsupported`. These are desktop
+requests, separate from the existing content-size command.
+
+```json
+{"desktop":{"id":3,"op":"windowBounds"}}
+{"type":"desktop","id":3,"result":{"displayId":0,"x":50,"y":60,"width":700,"height":440}}
+{"desktop":{"id":4,"op":"setWindowBounds","bounds":{"displayId":0,"x":80,"y":90,"width":700,"height":440}}}
+{"desktop":{"id":5,"op":"setAlwaysOnTop","enabled":true}}
+```
+
+`"desktopEvents":true` with `"desktop":1` enables host-wide notifications
+without a request ID or node ID. The display ID in
+`{"type":"displayChange","id":0,"kind":"removed"}` identifies the affected
+display. The other kinds are `added` and `changed`. The driver can request
+an updated snapshot with `displays`. Power events use only the type field,
+`{"type":"systemSleep"}` or `{"type":"systemWake"}`.
+
+See the [operation schemas](../crates/mirin-metal/src/desktop/wire.rs)
+and [desktop services guide](metal/desktop.md) for inputs, return values,
+OS requirements and the standalone build flow. Simulated and accessibility
+field edits also work before the first patch creates the document index
+and immediately after a full tree replacement.
+
 ## 0b. Direction: a desktop environment
 
 Metal is the app platform of a new Linux desktop environment the owner is
@@ -1276,10 +1369,9 @@ measured; window keys go only to the last `onWindowKeyDown` view, so only an
 open layer (or a listbox with `typeahead`) takes them; nothing animates yet,
 so `usePresence` unmounts at once and keeps room for exits.
 
-Limits: popups stay inside the window (no popup surfaces); no open or close
-animation; long lists are not virtualized; no right-to-left mirroring; no
-two-dimensional arrows; a `TextInput` can't be made read-only, so a disabled
-or read-only `Input` writes its value back over an edit.
+Popups stay inside the window. Open and close animations, long-list
+virtualization, right-to-left mirroring and two-dimensional arrow
+navigation are still missing.
 
 Tests: `cd packages/mirin-metal-ui && bun test` mounts parts on a fake
 transport (`test/harness.ts`: press with modifiers, pointer, hover, type,
@@ -1291,10 +1383,6 @@ trigger), a dialog keeping Tab inside, a select stepped while closed and
 opened on its value, a slider's arrow, a press outside a popover.
 `bench/gallery-shot.tsx <host> <dir>` saves pictures of the gallery, light
 and dark, with its layers open, through the compositor's `capture`.
-
-Not yet in the engine: `TextInput` has no `editable` (E7 of the plan), so a
-read-only field refuses an edit by writing its value back (`valueRevision`)
-rather than never taking it.
 
 ## 3. Process model
 
@@ -1701,7 +1789,11 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   `wayland::glass::tests` (whole pixels, clipping, the radius clamp, the
   materials' numbers, the packed array, the region).
 
-### Files: drag and drop (Wayland)
+### File transfers
+
+See [file transfers](metal/file-transfers.md) for multi-file drops on macOS,
+Windows, Wayland and X11, and copy-only dragging from macOS, Windows and
+Wayland. The details below describe the Wayland implementation.
 
 - **Out.** `<View dragFiles={{ paths, icon?, iconSize? }}>`: a left press there
   and a move of 6 pixels with the button held starts a Wayland drag
@@ -1753,9 +1845,20 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   the page hears no `dragenter` and the source hears `cancelled`. That
   path is the compositor's, between Wayland and X11.
 
-### Accessibility (AT-SPI)
+### Accessibility on macOS and Windows
 
-- **The tree.** Every window publishes an accessibility tree over AT-SPI
+The window uses sumi's native AccessKit adapter for NSAccessibility and
+UI Automation. When assistive technology connects, the renderer builds
+the full accessible view tree each frame. It uses the same role, state,
+text run and action logic as the Linux publisher. Password fields expose
+only bullets. A platform request for a press, edit or focus change goes
+through the current window's input handlers. Set `MIRIN_METAL_ACCESSIBLE=0`
+to turn off the adapter. AT-SPI-specific relationships and incremental
+updates described below apply to Linux.
+
+### Accessibility on Linux (AT-SPI)
+
+- **The tree.** Each Linux window publishes an accessibility tree over AT-SPI
   through AccessKit's Unix adapter (`src/access/`), so Orca reads Metal's UI.
   It is made from the element tree and what only the renderer knows: painted
   bounds, which field has the keyboard, and what is typed in it (the buffer,
@@ -1978,8 +2081,7 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   `protocol` line.
 - **Not yet.** Where each character of a field is (character positions:
   a magnifier following the caret, `GetCharacterExtents`), text attributes,
-  a label's text as runs, a tree for macOS and Windows (AccessKit has
-  adapters for both), tables, a value's step (`numeric_value_step`), and
+  a label's text as runs, tables, a value's step (`numeric_value_step`), and
   scrolling a node into view on request.
 
 ### Embedded surfaces (Linux)

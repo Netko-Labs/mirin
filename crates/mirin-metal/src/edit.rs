@@ -36,6 +36,9 @@ impl RootView {
             return;
         };
         let field = &mut state.field;
+        if field.read_only && !matches!(edit, FieldEdit::Select(..)) {
+            return;
+        }
         let changed = match edit {
             FieldEdit::Set(text) => {
                 // Over a composition too: what an input method was composing

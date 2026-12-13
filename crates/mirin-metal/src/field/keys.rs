@@ -81,10 +81,13 @@ impl Field {
         let command = modifiers.control || modifiers.platform;
         let by_word = modifiers.control || modifiers.alt;
         let extend = modifiers.shift;
+        let type_tab = env.multiline && env.insert_tab && !command && !self.read_only;
         let len = self.len();
         self.cursor = self.cursor.min(len);
         let selection = self.selection();
         match keystroke.key.as_str() {
+            "backspace" | "delete" | "space" if self.read_only => Edit::Handled,
+            "x" | "v" if command && self.read_only => Edit::Handled,
             "backspace" => {
                 if self.delete_selection() {
                     return Edit::Changed;
@@ -173,19 +176,20 @@ impl Field {
             }
             "enter" => {
                 if env.multiline && !command && !env.submit_on_enter {
+                    if self.read_only {
+                        return Edit::Handled;
+                    }
                     self.insert_str("\n");
                     Edit::Changed
                 } else {
                     Edit::Submitted
                 }
             }
-            "tab" if env.multiline && env.insert_tab && !command && !modifiers.shift => {
+            "tab" if type_tab && !modifiers.shift => {
                 self.insert_str("\t");
                 Edit::Changed
             }
-            "tab" if env.multiline && env.insert_tab && env.shift_tab_to_driver && !command => {
-                Edit::Key("Shift+Tab")
-            }
+            "tab" if type_tab && env.shift_tab_to_driver => Edit::Key("Shift+Tab"),
             "tab" => {
                 if modifiers.shift {
                     Edit::FocusPrevious
@@ -231,6 +235,9 @@ impl Field {
                 }
                 match keystroke.key_char.as_deref() {
                     Some(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
+                        if self.read_only {
+                            return Edit::Handled;
+                        }
                         self.insert_str(text);
                         Edit::Changed
                     }

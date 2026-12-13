@@ -248,6 +248,39 @@ impl Driver {
 }
 
 #[sumi::test]
+fn read_only_drops_pending_typing_and_composition_but_accepts_driver_updates(
+    cx: &mut TestAppContext,
+) {
+    let mut host = Host::new(cx, "draft");
+    host.types("!");
+    host.inputs.get_mut("line").unwrap().field.compose("い");
+    let mut props = InputProps {
+        id: "line".into(),
+        value: "draft".into(),
+        read_only: true,
+        on_change: true,
+        ..Default::default()
+    };
+    cx.update(|cx| sync_input(&mut host.inputs, &host.events, &props, cx));
+    let state = &host.inputs["line"];
+    assert!(state.field.read_only);
+    assert_eq!(state.field.buffer, "draft");
+    assert_eq!(state.field.preedit, None);
+    assert!(state.echoes.is_empty());
+
+    host.places(2);
+    cx.update(|cx| sync_input(&mut host.inputs, &host.events, &props, cx));
+    assert_eq!(host.caret(), 2);
+    props.value = "published".into();
+    cx.update(|cx| sync_input(&mut host.inputs, &host.events, &props, cx));
+    assert_eq!(host.inputs["line"].field.buffer, "published");
+    host.tree(cx, "published", None);
+    assert!(!host.inputs["line"].field.read_only);
+    host.types("?");
+    assert_eq!(host.inputs["line"].field.buffer, "published?");
+}
+
+#[sumi::test]
 fn a_change_names_the_text_it_was_typed_on_and_the_text_it_made(cx: &mut TestAppContext) {
     let mut host = Host::new(cx, "12");
     host.types("5");

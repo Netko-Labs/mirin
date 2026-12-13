@@ -58,6 +58,8 @@ pub(crate) struct Targets {
     focus: HashMap<NodeId, String>,
     /// Node → the field whose text an action sets.
     edit: HashMap<NodeId, String>,
+    /// A read-only field may still accept a caret or selection.
+    select: HashMap<NodeId, String>,
     /// Node → the view a screen reader raises or lowers (`onAccessAction`),
     /// and its value now, which `SetCurrentValue` is compared with.
     adjust: HashMap<NodeId, (String, Option<f64>)>,
@@ -137,7 +139,7 @@ impl Targets {
                 let Some(ActionData::SetTextSelection(selection)) = data else {
                     return None;
                 };
-                let field = self.edit.get(&node)?;
+                let field = self.select.get(&node)?;
                 let runs = self.runs.get(&node)?;
                 let char_at = |position: TextPosition| {
                     let (_, start) = runs.iter().find(|(run, _)| *run == position.node)?;
@@ -164,6 +166,7 @@ impl Targets {
             (&mut self.press, Action::Click),
             (&mut self.focus, Action::Focus),
             (&mut self.edit, Action::SetValue),
+            (&mut self.select, Action::SetTextSelection),
         ];
         for (targets, action) in actions {
             match element.filter(|_| node.supports_action(action)) {
@@ -192,6 +195,7 @@ impl Targets {
         self.press.remove(&node);
         self.focus.remove(&node);
         self.edit.remove(&node);
+        self.select.remove(&node);
         self.adjust.remove(&node);
         self.runs.remove(&node);
     }
@@ -307,8 +311,12 @@ pub(crate) fn field_node(props: &InputProps) -> Node {
     }
     node.add_action(Action::Focus);
     node.add_action(Action::Click);
-    node.add_action(Action::SetValue);
-    node.add_action(Action::ReplaceSelectedText);
+    if props.read_only {
+        node.set_read_only();
+    } else {
+        node.add_action(Action::SetValue);
+        node.add_action(Action::ReplaceSelectedText);
+    }
     node.add_action(Action::SetTextSelection);
     node
 }

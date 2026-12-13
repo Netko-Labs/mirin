@@ -82,7 +82,7 @@ export async function mount(element: ReactNode): Promise<Harness> {
     },
     onEvent(listener) {
       listeners.push(listener);
-      listener({ type: "protocol", nodeId: "root", patches: 1 });
+      listener({ type: "protocol", nodeId: "root", patches: 1, readOnly: true });
     },
     onClose() {},
     simulate(_command: SimCommand) {},

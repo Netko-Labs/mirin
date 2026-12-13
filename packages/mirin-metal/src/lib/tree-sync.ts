@@ -42,6 +42,8 @@ export interface HostSays {
   focusEvents?: boolean;
   /** It takes a screen reader's steps of a value (`onAccessibilityAction`). */
   accessRoles?: boolean;
+  /** It supports native read-only fields, including text selection. */
+  readOnly?: boolean;
 }
 
 /** What a line asked of the host needs it to take: scrolls, or the keyboard moved. */
@@ -65,6 +67,7 @@ export class TreeSync {
   private focusEvents = false;
   /** The host takes a screen reader's steps (its `protocol` line says `accessRoles`). */
   private accessActions = false;
+  private readOnly = false;
   /** The host tells of images it cannot draw (its `protocol` line says `imageError`). */
   private imageErrors = false;
   /** The next send is the whole tree (the first, after a resync, a new root). */
@@ -106,17 +109,20 @@ export class TreeSync {
     const imageErrors = says.imageError === true;
     const focusEvents = says.focusEvents === true;
     const accessActions = says.accessRoles === true;
+    const readOnly = says.readOnly === true;
     this.focuses = says.focusCommands === true;
     if (
       this.scrolls !== scrolls ||
       this.imageErrors !== imageErrors ||
       this.focusEvents !== focusEvents ||
-      this.accessActions !== accessActions
+      this.accessActions !== accessActions ||
+      this.readOnly !== readOnly
     ) {
       this.scrolls = scrolls;
       this.imageErrors = imageErrors;
       this.focusEvents = focusEvents;
       this.accessActions = accessActions;
+      this.readOnly = readOnly;
       // Heads written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
       // it goes again when nothing below sends it.
@@ -166,6 +172,7 @@ export class TreeSync {
       imageErrors: this.imageErrors,
       focusEvents: this.focusEvents,
       accessActions: this.accessActions,
+      readOnly: this.readOnly,
     };
   }
 
@@ -308,6 +315,14 @@ export class TreeSync {
       if (!this.reorder(parent, log.before.get(parent), fresh, ops)) return null;
     }
     for (const node of log.dirty) {
+      // On a legacy host the fallback changes the node type. A set op
+      // cannot replace an input with text or restore an editable field.
+      if (
+        !this.readOnly &&
+        node.kind === "input" &&
+        this.fields.readOnly(node.key) !== (node.props.readOnly === true)
+      )
+        return null;
       this.setOp(node, fresh, ops);
       // A view's strings are drawn in its `textStyle`.
       if (node.kind === "view") {
@@ -439,8 +454,8 @@ export class TreeSync {
    * and which its selection was made in.
    */
   private followField(node: InputInstance): void {
-    const { value, valueRevision, selection } = node.props;
-    node.base = this.fields.field(node.key, value, valueRevision, this.stamps);
+    const { value, valueRevision, selection, readOnly } = node.props;
+    node.base = this.fields.field(node.key, value, valueRevision, this.stamps, readOnly === true);
     node.selectedIn = this.stampsSelections ? this.fields.selected(node.key, selection) : undefined;
   }
 

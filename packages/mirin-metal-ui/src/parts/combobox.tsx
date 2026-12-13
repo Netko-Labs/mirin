@@ -85,8 +85,6 @@ export const comboboxPrimitive = definePrimitive({
     inputValue: options.inputValue ?? options.defaultInputValue ?? "",
     highlighted: null as string | null,
     count: 0,
-    /** Bumped to write `inputValue` back over a refused edit (a disabled field). */
-    revision: 0,
     disabled: options.disabled ?? false,
     name: options.name,
   }),
@@ -114,12 +112,7 @@ export const comboboxPrimitive = definePrimitive({
       registry,
       field: { current: null as FocusTarget | null },
       type: (text: string) => {
-        // A disabled field refuses the edit: the value is written back over it
-        // (Metal's TextInput has no `editable` yet).
-        if (context.state().disabled) {
-          context.set({ revision: context.state().revision + 1 });
-          return;
-        }
+        if (context.state().disabled) return;
         context.change("inputValue", text, { reason: "type" });
         if (!context.state().open) open.setOpen(true, { reason: "type" });
       },
@@ -134,7 +127,11 @@ export const comboboxPrimitive = definePrimitive({
       },
       highlight: (key: string) => context.set({ highlighted: key }),
       choose: (key: string | null, reason: string, event?: unknown) => {
-        if (key === null || !registry.items().some((item) => item.key === key && !item.disabled))
+        if (
+          context.state().disabled ||
+          key === null ||
+          !registry.items().some((item) => item.key === key && !item.disabled)
+        )
           return;
         context.change("value", key, { reason, event });
         context.change("inputValue", registry.label(key) ?? key, { reason });
@@ -150,19 +147,20 @@ export const comboboxPrimitive = definePrimitive({
       wrap: (element) =>
         createElement(HighlightContext.Provider, { value: state.highlighted }, element),
     }),
-    input: (state, api) => {
+    input: (state, api, options: { readOnly?: boolean }) => {
       const field = useFieldControl(() => api.field.current?.focus?.({ visible: true }));
       useFormValue(state.name, state.value ?? undefined);
       return {
         as: TextInput as unknown as (props: Record<string, unknown>) => null,
         props: {
           value: state.inputValue,
-          valueRevision: state.revision,
+          readOnly: state.disabled || options.readOnly,
           ref: (handle: unknown) => {
             api.field.current = handle as FocusTarget | null;
           },
           onChangeText: (text: string) => api.type(text),
           onKeyPress: (key: "Escape" | "ArrowUp" | "ArrowDown") => {
+            if (state.disabled) return;
             if (key === "Escape") api.setOpen(false, { reason: "escape" });
             else api.move(key === "ArrowDown" ? 1 : -1);
           },
@@ -224,7 +222,11 @@ export const comboboxPrimitive = definePrimitive({
     },
     empty: (state) => ({ element: state.count === 0 ? "view" : "hidden" }),
   },
-  { content: ["side", "align", "offset"], item: ["value", "textValue", "disabled"] },
+  {
+    input: ["readOnly"],
+    content: ["side", "align", "offset"],
+    item: ["value", "textValue", "disabled"],
+  },
 );
 
 const parts = createParts(comboboxPrimitive);

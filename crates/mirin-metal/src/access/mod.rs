@@ -1,7 +1,7 @@
 //! The accessibility tree: what a screen reader (Orca) hears of a Metal
 //! window. Built from the element tree and the renderer's own state
 //! (`tree.rs`), published over AT-SPI on Linux through AccessKit
-//! (`linux.rs`), and nowhere yet on other platforms. A screen reader's
+//! (`linux.rs`), and through sumi on macOS and Windows (`native.rs`). A screen reader's
 //! "press" comes back as a simulated click on that element (`sim.rs`), so it
 //! does exactly what the person's click does; its "focus" gives the element
 //! the keyboard (`{"kind":"focus"}`) and never presses it.
@@ -27,6 +27,8 @@ mod fragment;
 #[cfg(target_os = "linux")]
 mod linux;
 mod names;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) mod native;
 mod place;
 mod published;
 mod relations;

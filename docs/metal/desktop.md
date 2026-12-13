@@ -1,0 +1,402 @@
+# Desktop services
+
+The desktop APIs are available in the alpha. Pair a driver with the
+host built from the same checkout. The [protocol](../metal.md) negotiates
+desktop version 1. A version identifies the message format. An individual
+operation can still be unavailable on the current system.
+
+## Run the editor
+
+Build the host as described in [Getting started](../getting-started.md).
+From the repository root run
+
+```sh
+bun packages/mirin-metal/demo/editor.tsx
+```
+
+Two windows open. Type into one, press **Quit** and check that both
+windows stay open. Choose **Keep editing** or **Discard and close**.
+**Open** creates another document. **Save** writes the current file after
+checking for outside changes. **Save As** asks for a destination. Each save
+writes a temporary sibling before replacing the file. A newer draft stays
+unsaved. The demo accepts UTF-8 text up to 1 MiB. Pass a path or local file
+URL to open another file in the running app.
+
+Use **Edit** or right-click to undo and redo changes. Try Command-Z and
+Command-Shift-Z on macOS or Ctrl-Z and Ctrl-Shift-Z on Linux and Windows.
+**Revert** prompts in the current window. The other window remains usable.
+Set `MIRIN_EDITOR_RECOVER=1` to reopen an unsaved draft once if its native
+host fails. Recovery keeps the draft in the running Bun process and cannot
+survive a driver exit.
+
+Press **Read only** to lock one document. Select and copy text, try typing
+or pasting, then turn the toggle off to resume editing. On macOS the
+checked **View → Read Only** command uses Command-Shift-R. The lock applies
+to user edits. The app can still replace the document's controlled value.
+
+Open **Window** in either editor. Move or resize it, choose **Remember**,
+then **Center** and **Restore**. After a restart the editor applies the
+frame to the same window in opening order. **Forget** removes just that
+preference. The file is `window-<number>.json` under `appPaths(appId).config`
+and contains only the display ID and rectangle. **Pin** requests a position
+above other windows for this session. **Next display** centers the window
+on the next display when there is more than one.
+
+## Window ownership
+
+```tsx
+import { createApplication, render, Text } from "@mirinjs/metal";
+
+const app = createApplication({ binaryPath, appId: "dev.example.notes" });
+const main = app.open("main", {
+  title: "Notes",
+  beforeClose: async (reason) => confirmIfDirty(reason),
+});
+render(<Text>Notes</Text>, main);
+const locations = await main.desktop.displays();
+```
+
+Each regular window owns a native host. `app.open` requires a unique name.
+`app.list()` returns names in opening order and `app.get(name)` returns the
+host until it exits. Deferred windows and shell surfaces still use
+`spawnNativeHost` directly. Use `await host.desktop.confirm(message, detail)` to ask for a decision in
+one regular window. Each host owns its own prompt. Other document windows
+stay interactive. This does not establish arbitrary child window ownership.
+
+- `app.close(name)` and OS close requests share one pending decision.
+  Return true from `beforeClose("close")` to close. An exception rejects
+  an explicit close. Direct `host.close()` bypasses this check.
+- `app.quit()` first waits for any single-window close already in progress.
+  It then asks each remaining window for `beforeClose("quit")`. A veto
+  keeps those windows open. A field edit received during or after a
+  window's decision invalidates the pending approval. The application
+  must coordinate other changes to its own data during confirmation.
+- Successful quit waits for host exits, prevents new windows and leaves
+  the Bun process to complete any other work. Release any instance lock
+  and other long-lived resources. Do not wait on a new close or quit
+  from inside a close decision.
+
+## Desktop methods
+
+The [typed services](../../packages/mirin-metal/src/desktop.ts) live on
+`host.desktop`. Each call returns a promise except the subscription
+methods, which return an unsubscribe function.
+
+| Methods | Behavior and requirements |
+| --- | --- |
+| `focus()`, `minimize()`, `toggleZoom()`, `toggleFullScreen()` | Request a native window action. A regular window must be visible. Compositor policy determines the result. |
+| `displays()` | Snapshot of display IDs, bounds and work areas. Scale can be null on other displays. |
+| `windowBounds()`, `setWindowBounds(bounds)` | Read or place the outer frame, including decorations. See [Window placement](#window-placement). |
+| `setAlwaysOnTop(enabled)` | Request a floating or ordinary stacking level for a visible regular window. |
+| `onDisplayChange(listener)` | Receive a display ID and change kind. Call `displays()` to refresh the snapshot. |
+| `onSystemSleep(listener)`, `onSystemWake(listener)` | Observe sleep and wake notifications on this host. The OS controls their timing. |
+| `readText()`, `writeText(text)` | Read and write text on the system clipboard. Wayland can require a focused window. |
+| `readHTML()`, `writeHTML(html, text)`, `readImage()`, `writeImage(png)` | [Formatted clipboard](clipboard.md) with a text fallback and bounded PNG data. Treat incoming content as untrusted. |
+| `confirm(message, detail?)` | Show an OK and Cancel prompt in the requesting window. Only OK returns true. |
+| `openDialog({directory, multiple})` | Both options default to false. Returns an array of absolute paths or null on cancellation. |
+| `saveDialog({directory, name})` | Supply an absolute starting directory and a plain filename. Returns one path or null. The caller writes the file. |
+| `openExternal(url)`, `openPath(path)`, `revealPath(path)` | Open a credential-free HTTP or HTTPS URL, open an absolute local path with its handler, or reveal it in the file manager. Only submit destinations the user means to open. |
+| `notify(title, body, onActivate?)` | Submit a notification. Delivery depends on user settings. macOS requires a bundle and Windows needs an app ID. The optional callback runs once on activation. |
+| `idleSeconds()`, `watchIdle(seconds, listener)` | Observe time since user input on macOS, Windows or X11. Await the unsubscribe function. See [Background jobs](#background-jobs). |
+| `withIdleSleepPrevented(job)` | Hold an idle guard while the job runs and release it when all jobs finish. |
+| `powerMode()`, `preventIdleSleep(enabled)` | Query unknown, lowPower, balanced or highPower. Request idle inhibition for a running task. Release it in a finally block. The guard belongs to the host. |
+| `setApplicationMenu(menus)`, `onApplicationMenu(listener)` | Replace this host’s menu and keyboard shortcuts. The listener gets the selected command ID. Pass an empty array to restore the original menu. |
+| `setTray({title, icon, tooltip, menu})`, `onTray(listener)`, `onTrayQuit(listener)` | On Linux supply a theme icon for [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest-single/) using the [KDE watcher](https://raw.githubusercontent.com/KDE/kstatusnotifieritem/master/src/kstatusnotifieritem.cpp). On macOS supply an SF Symbol such as `doc.text`. Unknown symbols show the title. Windows uses a stock icon and tooltip. Activation emits a click. Pass null to remove. Use `menu: true` to offer [Show and Quit](tray.md). |
+| `setGlobalShortcuts(keys)`, `onGlobalShortcut(listener)` | Replace up to 64 shortcuts with unique IDs and descriptions. Activation delivers the ID. Pass an empty array to unregister. Linux uses the GlobalShortcuts portal. macOS and Windows require explicit triggers. |
+| `setBadge(count)` | Display an integer count on the macOS Dock or Linux Unity launcher. Pass null to clear. Other desktops return an error. |
+| `shareWindow()` | The [macOS 14+ picker](sharing.md) returns a session with `frame()` and `stop()`, or null on cancellation. |
+| `setProgress(value)` | Draw progress on a visible Windows taskbar button, the macOS Dock icon or a Linux Unity launcher with a matching application ID. Supply a fraction from 0 to 1 or null to restore the previous state. |
+| `captureScreenshot()` | Request an interactive still through the macOS selection tool or the Linux Screenshot portal v2 or later. Returns a local path or null on cancellation. |
+
+On macOS, use Space to switch between a region and a window, or Escape to
+cancel. A clipboard-only selection can also return null. The app owns the
+returned PNG and its private temporary directory. Remove both when finished.
+The OS may require screen recording permission. Test cancellation before
+selecting a window with non-sensitive content.
+
+Global shortcuts belong to one host. On Linux check the trigger label
+returned by the desktop. On macOS use a chord such as `Ctrl+Shift+K`.
+Include Ctrl, Cmd (Super) or Alt (Option), optionally Shift, and a letter,
+digit, F1 through F20, arrow, Return, Tab, Space, Backspace, Escape, Home,
+PageUp, Delete, End or PageDown. Letters and digits refer to US ANSI key
+positions. A conflict returns `unavailable` and keeps previous bindings.
+
+On Windows include Ctrl or Alt, optionally combined with Shift. Choose a
+letter, digit, F1 through F24 except F12, or a named key from the list
+above. Windows logo combinations are unavailable. Holding a key does
+not repeat the action. A failed registration keeps the previous set.
+
+The Windows tray accepts `information`, `warning`, `error`, `question` and
+`shield`. Other names use the standard application icon. A missing tooltip
+defaults to the title. The host fits the tooltip into 127 UTF-16 units and
+handles mouse and keyboard activation. The taskbar needs a regular window.
+The host registers the tray icon again and restores progress when Explorer
+recreates the button.
+
+### Window placement
+
+```ts
+const desktop = main.desktop;
+const previous = await desktop.windowBounds();
+await desktop.setWindowBounds({ ...previous, x: 80, y: 80 });
+await desktop.setAlwaysOnTop(true);
+// When the user finishes working with this window
+await desktop.setAlwaysOnTop(false);
+await desktop.setWindowBounds(previous);
+```
+
+`DesktopWindowBounds` contains a nonnegative safe integer `displayId`,
+`x` and `y` measured from that display's top-left corner, and `width` and
+`height` including the window frame. Use logical pixels. Coordinates
+range from −1,000,000 to 1,000,000 and dimensions from 1 to 16,384.
+A display's work area can have a global origin. Subtract the display's
+`x` and `y` from the work area origin before using it for placement.
+
+The host fits the request inside the current work area of the target.
+A disconnected display falls back to the window's current display, then
+the primary display. Windows can have minimum sizes, and a window manager
+can adjust a move after acknowledging it. Read the frame again after layout
+to see the result. Exit full screen before changing placement or pinning.
+Restore a maximized window before moving it. Hidden hosts, layer surfaces
+and lock surfaces reject placement.
+
+- macOS uses the AppKit window frame and floating level.
+- Windows converts to the target monitor's physical pixels using its DPI.
+  Cross-target builds and coordinate tests pass. Check native behavior on
+  a Windows machine before relying on mixed-DPI moves.
+- X11 uses the screen exposed by the backend, which can span monitors.
+  One window cannot move between X roots. When available the host uses
+  the window manager's frame extents and [EWMH](https://specifications.freedesktop.org/wm/latest-single/)
+  requests. A bare X server can move and resize a window but lacks pinning.
+- On ordinary Wayland toplevels the host returns `unsupported` for these
+  operations. The compositor controls positioning and stacking.
+
+`onDisplayChange` delivers `{kind, id}` with the kind `added`, `removed` or
+`changed`. The host forwards the display changes its backend observes, such
+as a new size or refresh interval. Sleep and wake listeners take no arguments.
+Each subscription returns an unsubscribe function. These notifications are
+per host, including deferred hosts. Use one host for app-wide handling.
+Save important work as it changes since sleep may occur before a callback
+finishes.
+
+### Background jobs
+
+Run `bun packages/mirin-metal/demo/background.tsx`. Start the job and hide
+the window. Show it from the tray while it runs, cancel it, then quit from
+the tray. A successful hidden job requests a notification. A notification
+click reopens the same host. OS policy can still suppress a submitted
+notification. Only the 64 latest actionable requests on a live host retain
+callbacks. Exiting the host drops them.
+
+`await desktop.watchIdle(60, callback)` delivers the initial state and
+changes across the one-minute threshold. It samples once a second while
+subscribed. A temporarily lost sample produces null. Call the returned
+function to unsubscribe. Wayland sessions do not expose session-wide idle
+time through this method. A manual `preventIdleSleep(true)` outlives scoped
+jobs until paired with `preventIdleSleep(false)`.
+
+### Native application menus
+
+```ts
+const unsubscribe = main.desktop.onApplicationMenu((id) => {
+  if (id === "quit") void app.quit();
+  if (id === "save") saveCurrentDocument();
+});
+await main.desktop.setApplicationMenu([
+  { label: "Notes", items: [
+    { type: "command", id: "quit", label: "Quit Notes", shortcut: "Cmd+Q" },
+  ] },
+  { label: "File", items: [
+    { type: "command", id: "save", label: "Save", shortcut: "Cmd+S" },
+  ] },
+]);
+```
+
+Install the menu on each document host. The first group is the macOS
+application menu. Each of up to 16 groups contains 1 to 64 items. Use
+`{ type: "separator" }` between commands. A command can be `checked` or
+`disabled`. Its unique ID takes 1 to 64 ASCII letters, digits, underscores
+or hyphens. Labels take up to 256 UTF-8 bytes. Optional shortcuts use
+`Cmd+` or `Cmd+Shift+` followed by one uppercase letter or digit, once per
+menu bar. The same shortcut uses Ctrl on Linux and Windows. Windows uses
+the regular window’s native menu. On X11 a compatible desktop can import
+the menu. Shortcuts work independently of the Linux menu service. Keep
+in-window controls available. Call `unsubscribe()` to detach the handler.
+
+### Availability and cancellation
+
+Linux also uses desktop portals for file selection, opening, notifications
+and idle inhibition. The session bus needs the corresponding portal backend.
+An X11 chooser uses the requesting window ID. On Wayland the chooser opens
+without an exported parent. A host accepts one file or screenshot chooser
+at a time. Other windows can still open their own choosers. The portal's
+explicit cancel result maps to null. A backend may report a window
+dismissal such as Escape as a failure instead.
+
+`DesktopError.code` distinguishes `unsupported`, `invalid`, `unavailable`,
+`failed`, `timeout` and `protocol`. A timeout stops waiting for the response.
+An OS action may already have taken effect. Avoid automatically replaying it.
+
+## Identity and launches
+
+`appPaths(appId)` returns absolute data, config and cache paths without
+creating directories. Use a stable reverse-domain app ID throughout.
+`await requestSingleInstance(appId, onLaunch)` returns an
+owner lock or null when the primary has acknowledged a second launch.
+The primary handles its initial arguments itself. Later launches provide
+`{args, cwd}` from the other process. Validate those arguments before
+using them. Messages are limited to 64 KiB. A five-second acknowledgement
+timeout can occur after delivery, so do not resubmit on timeout.
+Call `await lock.release()` at shutdown.
+
+macOS and Linux use a private Unix socket. Windows uses a SQLite mailbox
+under the user's local profile. Arguments briefly reach disk. Do not pass
+secrets. The working directory must be a local, drive-absolute Windows
+path. The primary claims each message before invoking application code.
+An interrupted callback is never replayed.
+
+For a packaged app, read `getLoginItem(appId)` and call
+`setLoginItem(appId, enabled)` only in response to an explicit preference.
+See [distribution](distribution.md) for the macOS, Windows and Linux
+requirements, bundled resources, file associations and URL handlers.
+
+## Build a standalone app
+
+From the repository root, after building the host, run
+
+```sh
+bun packages/mirin-metal/src/cli.ts build packages/mirin-metal/demo/editor.tsx \
+  --id dev.netko.mirin.editor \
+  --host crates/mirin-metal/target/debug/mirin-metal-host \
+  --out dist/Editor.app
+```
+
+Use a new output directory for each build. The driver embeds Bun, uses
+production React and can call `packagedHostPath()` to locate the adjacent
+host. Pass `--resources <directory>` to bundle files and use
+`packagedResourcePath("images/icon.png")` with `Bun.file`. The compiler sets `process.env.MIRIN_METAL_PACKAGED` to `"1"` in
+the compiled code. Only compiled assets and the supplied host travel with
+the app. Use the native build for the current OS and architecture.
+
+- macOS requires a `.app` path and uses the system codesign tool to seal
+  the local bundle with an ad hoc signature. Distribution signing and
+  notarization remain the publisher's responsibility.
+- On Linux launch `dist/Editor.app/app`. The directory also contains
+  `dev.netko.mirin.editor.desktop` with the executable's absolute path.
+  Build at the planned installation location. Optional `--scheme my-notes`
+  and `--mime text/plain` add handlers to the entry. An installer must install
+  it. The editor accepts only file arguments. A custom scheme requires
+  an app handler that validates incoming URLs.
+- Windows targets use `app.exe` and `mirin-metal-host.exe`. The Windows CI
+  job exercises packaged launches and driver updates. Interactive tray,
+  shortcut and taskbar behavior still needs a Windows desktop check.
+
+## Diagnostics and signed updates
+
+Use the opt-in [event timeline](diagnostics.md) to inspect a control by
+test ID, its bounds and its latency to a subsequent host frame. A local
+reporter, `attachCrashReporter(host, {appId, appVersion, maxReports})`, resolves on
+host exit. A normal or intentional close returns null. Unexpected native
+exits produce a private JSON file in the app data directory containing
+app identity, app version, host version when announced, time, OS, architecture, exit code and signal. Retention
+defaults to 10 and allows 1 to 100. The SDK does not upload reports.
+
+`checkForUpdate({appId, currentRelease, manifestUrl, publicKey, maxBytes})`
+checks one HTTPS manifest. Pin the raw Ed25519 public key as canonical
+base64 and the installed integer release in the build. A manifest is a
+JSON object with exactly `payload` and `signature`, each canonical base64.
+Sign the decoded UTF-8 payload bytes. A version 1 payload contains exactly
+`version` (1), `appId`, `platform`, `arch`, `release`, `size` in bytes,
+`sha256` in lowercase hex and the HTTPS artifact `url`. Platform and
+architecture must match Bun's `process.platform` and `process.arch`.
+
+A verified release at or below the installed number returns null.
+A newer release exposes `release`, `size`, `sha256` and `stage()`.
+Calling `stage()` streams and verifies the artifact in the private app
+cache. The manifest limit is 16 KiB. The default download limit is
+256 MiB and can be set up to 2 GiB. Redirects and content encodings
+other than identity are refused. A version 1 manifest supports staging
+only. The publisher owns the feed, installer and staged file cleanup.
+
+### Install after the app agrees to quit
+
+Versions 2 and 3 add fields to the common payload above. A matching app
+built with `mirin-metal build` can expose `installAndRestart` for a supported
+release. A development script can only stage the download. Build the higher
+release number into the new driver and keep the same application ID.
+After the user chooses to install, let every window decide whether it can
+close. Release any single-instance lock only after the windows agree.
+
+```ts
+if (candidate?.installAndRestart) {
+  await candidate.installAndRestart(async () => {
+    if (!(await app.quit())) return false;
+    await lock.release();
+    return true;
+  });
+}
+```
+
+A veto returns false. The updater verifies the replacement again after
+approval, then restarts without launch arguments. A launch failure triggers
+rollback. A crash after a successful launch requires manual recovery.
+Keep the previous build until startup checks pass, then archive or remove
+it before another update. Installation never overwrites an existing backup.
+
+### Update just the driver on Linux or Windows
+
+For version 2 use `kind` equal to `linux-driver` or `windows-driver` and set
+`hostSha256` to the lowercase SHA-256 hex digest of the unchanged native
+host. Publish the new compiled `app` or `app.exe` as the artifact.
+
+- Linux checks the running executable against `/proc/self/exe`. It requires
+  a non-root owner, a directory protected from writes by other users, hard
+  links and Bun's `process.execve`. The backup is `app.previous`.
+- Windows requires `app.exe` below the current user's profile on a fixed
+  local drive. Paths must be shorter than 260 UTF-16 units and free of
+  reparse points. The updater reserves `app.exe.updating`, renames the
+  original to `app.exe.previous`, moves the verified driver into place and
+  starts it before exiting. If interrupted, inspect both paths and restore
+  the previous executable if needed before clearing the reservation.
+  Replacing the Windows host still requires a separate installer.
+
+### Update the driver and native host on macOS or Linux
+
+Build the new application on the target OS and architecture. After any
+distribution signing, prepare a version 3 release in a new directory
+outside the application.
+
+```sh
+bun packages/mirin-metal/src/cli.ts pack-update dist/Editor.app \
+  --id dev.netko.mirin.editor --release 42 \
+  --url https://updates.example.org/editor/42/application.bin \
+  --out dist/release-42
+```
+
+Upload `application.bin` at that URL. Sign the exact bytes of
+`payload.json` offline with the publisher's Ed25519 key. Publish the
+base64 payload and detached signature in the manifest described above.
+The command never takes a private key or publishes files.
+
+Version 3 uses `kind: "bundle"` and `sizes`, an array of positive byte
+lengths that sum to `size`. The binary concatenates the driver and host,
+followed on macOS by `Contents/Info.plist` and
+`Contents/_CodeSignature/CodeResources` (at most 1 MiB each). Only the
+builder's exact directory layout is supported. No download chooses a file
+path. Linux keeps the installed desktop entry and its absolute launch path.
+A change to that entry requires a separate installation step.
+
+On macOS the updater checks both bundles with `codesign`, verifies the app
+ID and executable name, and requires the same Apple-anchored signing team
+for team-signed builds. Local ad hoc builds accept only ad hoc replacements.
+The release still requires an Ed25519 signature. See Apple's
+[code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).
+
+The app directory and its parent must belong to the non-root user running
+the app and deny group and other writes. Use a private install directory,
+for example `~/Applications` on macOS. A system-wide installation needs
+a separate installer. The updater reserves `<app>.previous/<app>`, checks
+the prepared files before and after quit consent and exchanges directories
+atomically. This needs Bun FFI and `process.execve` plus filesystem support
+for `renamex_np` on macOS or glibc `renameat2` on Linux. A successful
+exchange leaves the previous application inside the reserved directory.

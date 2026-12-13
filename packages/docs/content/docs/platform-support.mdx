@@ -9,9 +9,14 @@ Apple-only graphics requirement. The primary target today is Linux.
 
 | Platform | Status |
 | --- | --- |
-| Linux | Used with native apps. Wayland first, X11 fallback. Requires a Vulkan driver. |
-| macOS | CI builds and tests on Apple Silicon. The counter, Inks and gallery demos also run locally with runtime shader compilation. |
-| Windows | Native Metal apps have not been verified. |
+| Linux | Wayland and X11 require a Vulkan driver. AT-SPI exposes the UI to assistive technology. Desktop portals provide file pickers, notifications and still screenshots. |
+| macOS | CI builds on Apple Silicon. The host offers AppKit menus, Dock progress, NSAccessibility and a system window picker on macOS 14 or newer. |
+| Windows | CI exercises launch forwarding, editing, window placement, UI Automation and signed driver updates. The host also includes Win32 menus, tray actions and taskbar progress. |
+
+See the [desktop guide](https://github.com/Netko-Labs/mirin/blob/main/docs/metal/desktop.md)
+for API details and opt-in settings. Menu, notification and tray behavior
+depends on the installed desktop. Real monitor hot-plugging, mixed scaling,
+screen-reader speech and distribution signing require separate device checks.
 
 ## Run the examples on Apple Silicon
 

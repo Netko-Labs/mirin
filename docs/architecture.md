@@ -65,7 +65,45 @@ A deferred host starts the engine with no window. `open()` shows a window,
 `hide()` removes it while keeping the host, fonts, GPU state and latest tree,
 and another `open()` can show it again. Hiding keeps the transport alive.
 The driver receives exit information through `onExit` and closure through
-`onClose`.
+`onClose`. Native closure unmounts the React root once and runs effect
+cleanup. The optional `createApplication` registry in Bun owns one transport
+per named regular window, asks for close consent and coordinates quit.
+A primary instance holds a SQLite write transaction for process ownership.
+macOS and Linux deliver arguments over a private Unix socket. Windows
+uses a separate SQLite database under the current user's local profile.
+The primary claims a request before invoking app code and acknowledges
+it only after the callback succeeds.
+
+Each host negotiates its own desktop request channel. Replies carry a
+request ID scoped to that process. The driver validates them separately
+from tree events. The Rust event loop dispatches requests on the UI thread.
+File choosers can wait for a person without blocking another host or
+stopping rendering. Linux portals, macOS menus and status items, Windows
+tray callbacks and global shortcuts use the existing host channels.
+The Windows host handles native messages on the UI thread and restores
+taskbar progress when Explorer recreates a window's button. A menu
+belongs to a single host, so the active window receives its own commands.
+
+A confirmation belongs to one regular window. File, confirmation and
+capture pickers share its busy state. The host releases the window borrow
+before waiting for a choice. The driver keeps a bounded set of notification
+callbacks keyed by request ID and only dispatches actions from the accepted
+menu revision. It shares one idle guard across concurrent jobs.
+
+Linux publishes its incremental accessibility tree through AT-SPI.
+On macOS and Windows, sumi owns the platform adapter. While a client is
+active, the host renders the complete tree with the same roles, field
+state and text runs. Both paths dispatch actions through the host's
+existing focus, edit and press handlers.
+
+A host subscribes to sumi display, sleep and wake notifications once for
+its driver loop. The subscriptions survive a deferred hide and end with the
+loop. The driver can read and change a regular window's outer frame in
+display-local coordinates. The host fits the frame to an available work
+area on each request. Frame changes on AppKit and Win32 can synchronously
+deliver window events, so the host releases the sumi window borrow before
+invoking those native setters. X11 requests run while the borrowed XCB
+connection is live.
 
 On Linux a host may create a Wayland layer or session-lock surface. Each
 targets one output. A lock surface requires an explicit `unlock()`. A host
@@ -81,6 +119,16 @@ point with production React by default and can reuse a cached bundle.
 `--dev` runs source with development React. The application supplies a
 compatible host binary. The [release workflow](../RELEASING.md) verifies a
 source archive that builds the host offline.
+
+`mirin-metal build` compiles an app for the current machine and places the
+supplied host beside the standalone driver. The [desktop guide](metal/desktop.md)
+covers the resulting layout, platform integration and update staging.
+The compiler embeds the app ID. The Bun driver authenticates the update
+manifest and checks the artifact before a matching packaged application
+can install it. Version 2 replaces only the driver on Linux or Windows and
+pins the existing host digest. Version 3 exchanges complete app directories
+on macOS or Linux. Both paths recheck the files after explicit quit consent,
+keep the previous build and attempt rollback on a failed launch.
 
 For automated checks use the host's simulation channel. Set
 `MIRIN_METAL_CHECK=1` for deterministic interactions and wait for the

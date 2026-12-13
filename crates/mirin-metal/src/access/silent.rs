@@ -1,5 +1,5 @@
-//! Where no adapter publishes the tree yet (macOS, Windows): nobody
-//! listens, so nothing is built.
+//! The standalone AT-SPI publisher stays off elsewhere. On macOS and
+//! Windows the platform window publishes through sumi's own adapter.
 
 use accesskit::{ActionRequest, TreeUpdate};
 

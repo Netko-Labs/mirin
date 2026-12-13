@@ -18,8 +18,35 @@ pub struct NativeUiEvent {
     pub bounds: Option<LayoutNode>,
 }
 
+/// A display was added, removed or had its properties changed.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DisplayChange {
+    Added,
+    Removed,
+    Changed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventKind {
+    /// The host's display list or a connected display's properties changed.
+    DisplayChange { id: u64, kind: DisplayChange },
+    /// The OS reports that it is preparing to sleep.
+    SystemSleep,
+    /// The OS reports that it has woken.
+    SystemWake,
+    /// A correlated response to the driver's desktop request.
+    Desktop(crate::DesktopReply),
+    /// The user activated a notification submitted by this request.
+    Notification { id: u64 },
+    /// The OS activated a global shortcut registered by this host.
+    GlobalShortcut { id: String },
+    /// An enabled command from the menu installed by this request.
+    ApplicationMenu { revision: u64, id: String },
+    /// The user activated the host's tray icon.
+    Tray,
+    /// The user chose Quit from this host's tray menu.
+    TrayQuit,
     /// A `view` with `onPress` was clicked (or pressed from the keyboard),
     /// with the modifiers held.
     Press(Modifiers),
@@ -268,6 +295,14 @@ impl EventKind {
     pub fn name(&self) -> &'static str {
         match self {
             EventKind::Press(_) => "press",
+            EventKind::Desktop(_) => "desktop",
+            EventKind::DisplayChange { .. } => "displayChange",
+            EventKind::SystemSleep => "systemSleep",
+            EventKind::SystemWake => "systemWake",
+            EventKind::Notification { .. } => "notification",
+            EventKind::GlobalShortcut { .. } => "globalShortcut",
+            EventKind::ApplicationMenu { .. } => "applicationMenu",
+            EventKind::Tray | EventKind::TrayQuit => "tray",
             EventKind::Change { .. } => "change",
             EventKind::Submit { .. } => "submit",
             EventKind::Key { .. } => "key",
@@ -304,6 +339,15 @@ impl EventKind {
     pub fn value(&self) -> Option<&str> {
         match self {
             EventKind::Press(_)
+            | EventKind::Desktop(_)
+            | EventKind::DisplayChange { .. }
+            | EventKind::SystemSleep
+            | EventKind::SystemWake
+            | EventKind::Notification { .. }
+            | EventKind::GlobalShortcut { .. }
+            | EventKind::ApplicationMenu { .. }
+            | EventKind::Tray
+            | EventKind::TrayQuit
             | EventKind::Selection { .. }
             | EventKind::RunPress { .. }
             | EventKind::WindowKey { .. }

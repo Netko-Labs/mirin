@@ -34,6 +34,7 @@ interface FieldText {
   /** The app's value and revision in the last tree. */
   value: string;
   revision: number | undefined;
+  readOnly: boolean;
   /** What `value` went out with: the hash of the text it was set over. */
   base: number | undefined;
   /** The app's selection in the last tree, and the hash of the text it was made in. */
@@ -48,6 +49,11 @@ export class FieldTexts {
     for (const id of this.byId.keys()) if (!ids.has(id)) this.byId.delete(id);
   }
 
+  /** The last mode sent, including the static text fallback for older hosts. */
+  readOnly(id: string): boolean {
+    return this.byId.get(id)?.readOnly === true;
+  }
+
   /**
    * A field goes out with this value and revision: a value the app set (not
    * one the field typed) replaces the buffer, as a new revision does (the
@@ -60,14 +66,18 @@ export class FieldTexts {
     value: string,
     revision: number | undefined,
     stamps: boolean,
+    readOnly = false,
   ): number | undefined {
     const known = this.byId.get(id);
-    if (!known) {
+    // Locking the field makes the controlled value authoritative, even
+    // when an edit is in flight and the driver hasn't changed its value.
+    if (!known || known.readOnly !== readOnly) {
       this.byId.set(id, {
         text: value,
         hash: null,
         value,
         revision,
+        readOnly,
         base: undefined,
         selection: undefined,
       });
@@ -121,6 +131,7 @@ export class FieldTexts {
   typed(id: string, text: string, base?: number, hash?: number): boolean {
     const known = this.byId.get(id);
     if (!known) return true;
+    if (known.readOnly) return false;
     if (base !== undefined) {
       known.hash ??= textHash(known.text);
       if (known.hash !== base) return false;

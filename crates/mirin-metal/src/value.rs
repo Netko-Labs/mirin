@@ -188,7 +188,21 @@ pub(crate) fn sync_input(
     match inputs.get_mut(&spec.id) {
         Some(state) => {
             let mut taken = Taken::Kept;
-            if state.revision != spec.revision {
+            state.field.read_only = spec.read_only;
+            if spec.read_only {
+                // A lock is a write barrier. Discard uncommitted composition
+                // and any typing the driver hasn't accepted in its value.
+                state.field.preedit = None;
+                state.echoes.clear();
+                if state.field.buffer != spec.value || state.revision != spec.revision {
+                    state.field.reset(&spec.value);
+                    taken = Taken::Reset;
+                }
+                state.revision = spec.revision;
+                if state.synced_value != spec.value {
+                    state.synced_value.clone_from(&spec.value);
+                }
+            } else if state.revision != spec.revision {
                 state.revision = spec.revision;
                 taken = take_revision(
                     &mut state.field,
@@ -234,6 +248,7 @@ pub(crate) fn sync_input(
         }
         None => {
             let mut field = Field::new(&spec.value);
+            field.read_only = spec.read_only;
             let selection = SelectionState::new(&mut field, spec);
             inputs.insert(
                 spec.id.clone(),
