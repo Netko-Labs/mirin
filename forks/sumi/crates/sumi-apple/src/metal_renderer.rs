@@ -141,6 +141,7 @@ pub struct MetalRenderer {
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    underlay_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_texture: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
@@ -357,6 +358,15 @@ impl MetalRenderer {
             MTLPixelFormat::BGRA8Unorm,
             true,
         )?;
+        let underlay_pipeline_state = build_pipeline_state(
+            &device,
+            &library,
+            "underlay",
+            "surface_vertex",
+            "underlay_fragment",
+            MTLPixelFormat::BGRA8Unorm,
+            true,
+        )?;
 
         let depth_write_state = build_depth_stencil_state(&device, true)?;
         let depth_test_state = build_depth_stencil_state(&device, false)?;
@@ -398,6 +408,7 @@ impl MetalRenderer {
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
             surfaces_pipeline_state,
+            underlay_pipeline_state,
             depth_write_state,
             depth_test_state,
             depth_texture: None,
@@ -1203,7 +1214,6 @@ impl MetalRenderer {
             return Ok(());
         }
 
-        command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
         // SAFETY: The SurfaceBounds instances match the shader layout and slot.
         // Metal retains the buffers, and writer.finish publishes CPU writes before submission.
         unsafe {
@@ -1224,7 +1234,23 @@ impl MetalRenderer {
             );
         }
         for (index, surface) in surfaces.iter().enumerate() {
-            let image_buffer = &surface.image_buffer;
+            // mirin: destination-out draws the clipped opening without a texture.
+            let Some(image_buffer) = surface.image_buffer.as_ref() else {
+                command_encoder.setRenderPipelineState(&self.underlay_pipeline_state);
+                // SAFETY: This instance belongs to the uploaded surface range.
+                unsafe {
+                    command_encoder
+                        .drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
+                            MTLPrimitiveType::TriangleStrip,
+                            0,
+                            4,
+                            1,
+                            first_surface + index,
+                        );
+                }
+                continue;
+            };
+            command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
             let texture_size = size(
                 DevicePixels::from(CVPixelBufferGetWidth(image_buffer) as i32),
                 DevicePixels::from(CVPixelBufferGetHeight(image_buffer) as i32),
@@ -1429,8 +1455,14 @@ fn build_pipeline_state(
     color_attachment.setBlendingEnabled(blending);
     color_attachment.setRgbBlendOperation(MTLBlendOperation::Add);
     color_attachment.setAlphaBlendOperation(MTLBlendOperation::Add);
-    color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
-    color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+    // mirin: only the destination contributes color and alpha at an opening.
+    if fragment_fn_name == "underlay_fragment" {
+        color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::Zero);
+        color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::Zero);
+    } else {
+        color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
+        color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+    }
     color_attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
     color_attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
     descriptor.setDepthAttachmentPixelFormat(MTLPixelFormat::Depth32Float);
@@ -1486,13 +1518,20 @@ fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<I
         underlines: writer.write(&scene.underlines)?,
         monochrome_sprites: writer.write(&scene.monochrome_sprites)?,
         polychrome_sprites: writer.write(&scene.polychrome_sprites)?,
-        surfaces: writer.write_iter(scene.surfaces.iter().map(|surface| SurfaceBounds {
-            bounds: surface.bounds,
-            content_mask: surface.content_mask,
-            // mirin: keep the pre-existing full-range YUV shader for NV12.
-            corner_radii: surface.corner_radii,
-            opacity: surface.opacity,
-            packed: u32::from(CVPixelBufferGetPixelFormatType(&surface.image_buffer) != NV12),
+        surfaces: writer.write_iter(scene.surfaces.iter().map(|surface| {
+            SurfaceBounds {
+                bounds: surface.bounds,
+                content_mask: surface.content_mask,
+                // mirin: keep the pre-existing full-range YUV shader for NV12.
+                corner_radii: surface.corner_radii,
+                opacity: surface.opacity,
+                packed: u32::from(
+                    surface
+                        .image_buffer
+                        .as_ref()
+                        .is_some_and(|buffer| CVPixelBufferGetPixelFormatType(buffer) != NV12),
+                ),
+            }
         }))?,
     })
 }
@@ -1794,12 +1833,17 @@ mod tests {
     // mirin: cover the existing video path and a leased, packed BGRA page.
     #[test]
     fn render_core_video_surface() {
-        check_surface(NV12);
+        check_surface(NV12, false);
     }
 
     #[test]
     fn render_shared_page_surface() {
-        check_surface(BGRA);
+        check_surface(BGRA, false);
+    }
+
+    #[test]
+    fn render_rounded_native_page_over_texture() {
+        check_surface(BGRA, true);
     }
 
     #[derive(Debug)]
@@ -1811,7 +1855,7 @@ mod tests {
         }
     }
 
-    fn check_surface(format: u32) {
+    fn check_surface(format: u32, underlay: bool) {
         // SAFETY: CoreVideo exports this application-lifetime dictionary key.
         let surface_properties_key = unsafe { kCVPixelBufferIOSurfacePropertiesKey };
         let attributes = CFDictionary::from_slices(
@@ -1876,13 +1920,26 @@ mod tests {
             order: 0,
             bounds,
             content_mask: ContentMask { bounds },
-            image_buffer: image_buffer.clone(),
+            image_buffer: Some(image_buffer.clone()),
             // mirin: verify the packed fragment's rounded clip and lifetime.
             corner_radii: sumi::Corners::all(ScaledPixels(if format == BGRA { 6.0 } else { 0.0 })),
             lease: Some(lease),
             opacity: 1.0,
         });
         drop(image_buffer);
+        if underlay {
+            // mirin: the opening must clear the previous color and alpha,
+            // preserving its pixels outside the rounded corners.
+            scene.insert_primitive(PaintSurface {
+                order: 0,
+                bounds,
+                content_mask: ContentMask { bounds },
+                image_buffer: None,
+                corner_radii: sumi::Corners::all(ScaledPixels(8.0)),
+                lease: None,
+                opacity: 1.0,
+            });
+        }
         scene.finish();
 
         let mut renderer =
@@ -1891,7 +1948,10 @@ mod tests {
         let image = renderer
             .render_scene_to_image(&scene, size(DevicePixels(16), DevicePixels(16)))
             .unwrap();
-        if format == BGRA {
+        if underlay {
+            assert_eq!(image.get_pixel(8, 8).0, [0, 0, 0, 0]);
+            assert!(image.get_pixel(2, 1).0[3] > 0);
+        } else if format == BGRA {
             assert_eq!(image.get_pixel(8, 8).0, [230, 30, 10, 255]);
             assert_ne!(image.get_pixel(0, 0), image.get_pixel(8, 8));
         } else {

@@ -2116,12 +2116,23 @@ with version 1. Cursor (4) and text input (5) use the same layouts.
 | 6 | A little-endian `u64` sequence, then a complete JPEG of the viewport |
 | 7 | No payload. Stop the current stream and clear the previous page |
 | 8 | Start sharing textures. Three little-endian `u32` values (producer PID, physical width and height) and a fresh random 16-byte token |
+| 9 | Remote Core Animation tree. Little-endian nonzero context ID, physical width and height (three `u32`s) followed by a nonzero `u64` sequence |
 
-The host accepts at most 16 MiB per socket packet, 8192 pixels per dimension
-and 16,777,216 pixels per frame. Both paths paint inside the same bounds
-with corner radii, clipping and opacity. A broken connection is retried.
+The host accepts at most 16 MiB per socket packet. JPEG and IOSurface
+frames are limited to 8192 pixels per dimension and 16,777,216 pixels per
+frame. A broken connection is retried.
 An older host closes the connection on kind 8. The producer can reconnect
 with kind 6, which a worker decodes into BGRA for the image atlas.
+
+Kind 9 is a macOS extension for a trusted local producer with a live
+Core Animation context. Send a new descriptor when the context or its
+dimensions change and after reconnecting. The maximum size is 16384
+pixels per dimension and 67,108,864 pixels overall. The host attaches the
+tree on the UI thread and acknowledges the opening with `presented`.
+Subsequent updates reach WindowServer directly. This acknowledgement
+does not track individual video frames. Clear with kind 7 before switching
+pages. The host detaches the layer on clear, disconnect or removal. This
+path requires a matching host and the macOS `CALayerHost` runtime class.
 
 For kind 8, the host registers a Mach receiver named `dev.netko.toasti.`
 followed by the token in lowercase hex. It replies on the socket with kind

@@ -961,6 +961,17 @@ vertex SurfaceVertexOutput surface_vertex(
       texture_position, surface_id};
 }
 
+// mirin: the page is composited by WindowServer behind this opening.
+fragment float4 underlay_fragment(SurfaceFragmentInput input [[stage_in]],
+                                  constant SurfaceBounds *surfaces [[buffer(SurfaceInputIndex_Surfaces)]]) {
+  SurfaceBounds surface = surfaces[input.surface_id];
+  float coverage = surface.opacity;
+  if (has_rounded_corners(surface.corner_radii)) {
+    coverage *= saturate(0.5 - quad_sdf(input.position.xy, surface.bounds, surface.corner_radii));
+  }
+  return float4(0.0, 0.0, 0.0, coverage);
+}
+
 fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
                                  constant SurfaceBounds *surfaces [[buffer(SurfaceInputIndex_Surfaces)]],
                                  texture2d<float> y_texture

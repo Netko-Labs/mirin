@@ -1862,7 +1862,8 @@ pub struct PaintSurface {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(target_os = "macos")]
-    pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    /// mirin: None exposes a native layer below the Metal drawable.
+    pub image_buffer: Option<objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>>,
     // mirin: clip shared textures exactly like image sprites.
     #[cfg(target_os = "macos")]
     pub corner_radii: Corners<ScaledPixels>,

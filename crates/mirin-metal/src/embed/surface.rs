@@ -40,6 +40,8 @@ pub(crate) enum FrameImage {
     Gpu(Arc<DmaBufImage>),
     #[cfg(target_os = "macos")]
     Shared(super::iosurface::Surface),
+    #[cfg(target_os = "macos")]
+    Layer(u32),
     Software(Arc<sumi::RenderImage>),
 }
 
@@ -51,6 +53,8 @@ pub(crate) struct Embeds {
 }
 
 struct Embed {
+    #[cfg(target_os = "macos")]
+    layer: RefCell<Option<super::layer::Layer>>,
     link: Link,
     /// The keyboard: a press on the embed takes it, and keys go to the
     /// producer while it has it.
@@ -134,6 +138,8 @@ impl Embeds {
             bounds: Cell::new(Bounds::default()),
             painted: Cell::new(None),
             releasing: Cell::new(None),
+            #[cfg(target_os = "macos")]
+            layer: RefCell::new(None),
             software: RefCell::new(None),
             refused: Cell::new(false),
             said: RefCell::new(None),
@@ -354,6 +360,10 @@ impl Embed {
         let (frame, gone) = self.link.take();
         #[cfg(target_os = "macos")]
         let frame = self.link.take();
+        #[cfg(target_os = "macos")]
+        if !matches!(frame.as_ref().map(|f| &f.image), Some(FrameImage::Layer(_))) {
+            self.layer.borrow_mut().take();
+        }
         #[cfg(target_os = "linux")]
         for id in gone {
             window.release_dmabuf(id);
@@ -381,6 +391,22 @@ impl Embed {
         let paint = |window: &mut Window| match &frame.image {
             #[cfg(target_os = "linux")]
             FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
+            #[cfg(target_os = "macos")]
+            FrameImage::Layer(context) => {
+                if super::layer::Layer::show(
+                    &mut self.layer.borrow_mut(),
+                    window,
+                    bounds,
+                    radius,
+                    *context,
+                )
+                .is_none()
+                {
+                    return Ok(false);
+                }
+                window.paint_page_underlay(bounds, corners);
+                Ok(true)
+            }
             #[cfg(target_os = "macos")]
             FrameImage::Shared(image) => {
                 image.paint(window, draw, corners);

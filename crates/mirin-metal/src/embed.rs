@@ -1,8 +1,8 @@
 //! Embedded surfaces (`embed`): a box showing what another process draws,
 //! such as a browser engine's web page, from GPU buffers on Linux or
-//! IOSurface textures or compressed frames on macOS. Metal draws
-//! everything around and over it in the same frame: corners, clipping,
-//! opacity, whatever overlaps it.
+//! Core Animation trees, IOSurface textures or compressed frames on macOS.
+//! Metal draws the shell around the page and over it, with rounded corners,
+//! clipping and opacity.
 //!
 //! The producer listens on a Unix socket (`socket`); the embed connects to
 //! it, and again whenever it goes away (`embed/link.rs`). Frames come in with
@@ -28,6 +28,8 @@ mod compose;
 mod iosurface;
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 mod keys;
+#[cfg(target_os = "macos")]
+mod layer;
 #[cfg(target_os = "linux")]
 mod link;
 #[cfg(target_os = "macos")]

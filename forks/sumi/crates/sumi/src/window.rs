@@ -6451,6 +6451,23 @@ impl Window {
         image_buffer: CFRetained<CVPixelBuffer>,
         lease: Option<std::sync::Arc<dyn crate::SurfaceLease>>,
     ) {
+        self.paint_surface_or_underlay(bounds, corner_radii, Some(image_buffer), lease);
+    }
+
+    /// mirin: expose a native view through the drawable at this paint order.
+    #[cfg(target_os = "macos")]
+    pub fn paint_page_underlay(&mut self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>) {
+        self.paint_surface_or_underlay(bounds, corner_radii, None, None);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn paint_surface_or_underlay(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        image_buffer: Option<CFRetained<CVPixelBuffer>>,
+        lease: Option<std::sync::Arc<dyn crate::SurfaceLease>>,
+    ) {
         self.invalidator.debug_assert_paint();
         let corner_radii = corner_radii
             .clamp_radii_for_quad_size(bounds.size)

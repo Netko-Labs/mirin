@@ -1,5 +1,6 @@
-//! The macOS embed link receives IOSurface rights or decodes JPEGs off the UI
-//! thread. A slow producer cannot block paint or build an unbounded input queue.
+//! The macOS embed link reads layer descriptors, receives IOSurface rights
+//! or decodes JPEGs off the UI thread. A slow producer cannot block paint
+//! or build an unbounded input queue.
 
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -19,6 +20,7 @@ const MAX_PACKET: usize = 16 * 1024 * 1024;
 const MAX_PIXELS: u32 = 16 * 1024 * 1024;
 const JPEG_FRAME: u32 = 6;
 const CLEAR: u32 = 7;
+const REMOTE_LAYER: u32 = 9;
 
 #[derive(Default)]
 struct State {
@@ -207,8 +209,15 @@ fn serve(mut stream: UnixStream, state: &Arc<Mutex<State>>, wake: &Wake) -> io::
             current.frame = None;
         } else if data.starts_with(&iosurface::START.to_le_bytes()) {
             start_cast(&data[4..], state, wake)?;
-        } else if data.starts_with(&JPEG_FRAME.to_le_bytes()) {
-            let frame = decode(&data[4..]).ok_or(io::ErrorKind::InvalidData)?;
+        } else if data.starts_with(&JPEG_FRAME.to_le_bytes())
+            || data.starts_with(&REMOTE_LAYER.to_le_bytes())
+        {
+            let frame = if data.starts_with(&REMOTE_LAYER.to_le_bytes()) {
+                remote_layer(&data[4..])
+            } else {
+                decode(&data[4..])
+            }
+            .ok_or(io::ErrorKind::InvalidData)?;
             let mut current = state.lock().unwrap();
             current.cast = None;
             current.frame = Some(frame);
@@ -223,6 +232,40 @@ fn serve(mut stream: UnixStream, state: &Arc<Mutex<State>>, wake: &Wake) -> io::
         }
         wake();
     }
+}
+
+fn remote_layer(data: &[u8]) -> Option<Frame> {
+    let (context, rest) = data.split_first_chunk::<4>()?;
+    let (width, rest) = rest.split_first_chunk::<4>()?;
+    let (height, sequence) = rest.split_first_chunk::<4>()?;
+    let context = u32::from_le_bytes(*context);
+    let width = u32::from_le_bytes(*width);
+    let height = u32::from_le_bytes(*height);
+    let sequence = u64::from_le_bytes(sequence.try_into().ok()?);
+    if context == 0
+        || sequence == 0
+        || width > 16384
+        || height > 16384
+        || !(1..=64 * 1024 * 1024).contains(&width.checked_mul(height)?)
+    {
+        return None;
+    }
+    crate::trace::log(format_args!(
+        "embed: CALayer {width}x{height} sequence {sequence}"
+    ));
+    Some(Frame {
+        info: FrameInfo {
+            buffer: sequence,
+            sequence,
+            width,
+            height,
+            stride: 0,
+            fourcc: u32::from_le_bytes(*b"CAID"),
+            offset: 0,
+            modifier: 0,
+        },
+        image: FrameImage::Layer(context),
+    })
 }
 
 fn decode(data: &[u8]) -> Option<Frame> {
@@ -263,6 +306,26 @@ fn decode(data: &[u8]) -> Option<Frame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_remote_layer_metadata_before_paint() {
+        let mut bytes = [u32::MAX, 1600, 1160, 1, 0]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let frame = remote_layer(&bytes).unwrap();
+        assert!(matches!(frame.image, FrameImage::Layer(u32::MAX)));
+        assert_eq!(frame.info.sequence, 1);
+        assert!(remote_layer(&bytes[..19]).is_none());
+        bytes.push(0);
+        assert!(remote_layer(&bytes).is_none());
+        bytes.pop();
+        for (offset, value) in [(0, 0u32), (4, 0), (4, 16385), (8, u32::MAX), (12, 0)] {
+            let mut invalid = bytes.clone();
+            invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(remote_layer(&invalid).is_none());
+        }
+    }
 
     #[test]
     fn reads_one_message_at_a_time() {

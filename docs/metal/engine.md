@@ -144,6 +144,15 @@ accessibility keeps today.
 
 ### Shared page textures on macOS
 
+For a remote Core Animation tree the host places a clipped AppKit view
+between the window material and the Metal view. The scene records a
+surface without a pixel buffer. A destination-out blend clears color and
+alpha at its paint order, respecting the content mask, rounded corners
+and opacity. Later Metal commands draw the shell over the opening.
+WindowServer composites updates from the producer independently of
+the shell's refresh rate. This path uses a private macOS layer class
+and needs a compatible local runtime.
+
 The scene holds each IOSurface-backed pixel buffer and its producer lease
 together. The Metal renderer uses the Core Video texture cache to sample
 packed BGRA or RGBA pages and keeps the existing two-plane video path.
