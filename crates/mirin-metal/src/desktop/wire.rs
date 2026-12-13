@@ -21,6 +21,15 @@ pub struct DesktopRequest {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum Operation {
+    ReadHtml {},
+    WriteHtml {
+        html: String,
+        text: String,
+    },
+    ReadImage {},
+    WriteImage {
+        png: String,
+    },
     ReadText {},
     WriteText {
         text: String,
@@ -55,6 +64,19 @@ pub(super) enum Operation {
         directory: String,
         name: String,
     },
+    Confirm {
+        message: String,
+        detail: String,
+    },
+    IdleSeconds {},
+    SetBadge {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        count: Option<u32>,
+    },
+    NotifyAction {
+        title: String,
+        body: String,
+    },
     Notify {
         title: String,
         body: String,
@@ -72,6 +94,13 @@ pub(super) enum Operation {
         shortcuts: Vec<shortcuts::Shortcut>,
     },
     CaptureScreenshot {},
+    ShareWindow {},
+    ShareFrame {
+        session: u64,
+    },
+    StopSharing {
+        session: u64,
+    },
     SetProgress {
         #[serde(deserialize_with = "Deserialize::deserialize")]
         value: Option<f64>,
@@ -162,7 +191,7 @@ impl DesktopRequest {
     }
 }
 
-pub(super) fn valid_path(path: &str) -> bool {
+pub(crate) fn valid_path(path: &str) -> bool {
     #[cfg(target_os = "windows")]
     if !matches!(Path::new(path).components().next(), Some(std::path::Component::Prefix(prefix))
         if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
@@ -175,6 +204,9 @@ pub(super) fn valid_path(path: &str) -> bool {
 impl Operation {
     fn validate(mut self) -> Result<Self, DesktopError> {
         let valid = match &mut self {
+            Self::ShareFrame { session } | Self::StopSharing { session } => {
+                (1..=MAX_ID).contains(session)
+            }
             Self::WriteText { text } => !text.contains('\0'),
             Self::OpenExternal { url } => {
                 let parsed = url::Url::parse(url).map_err(|_| DesktopError::Invalid)?;
@@ -202,7 +234,12 @@ impl Operation {
                     && !name.contains(['/', '\\', ':'])
                     && !name.contains(char::is_control)
             }
-            Self::Notify { title, body } => {
+            Self::Confirm {
+                message: title,
+                detail: body,
+            }
+            | Self::NotifyAction { title, body }
+            | Self::Notify { title, body } => {
                 !title.trim().is_empty() && !title.contains('\0') && !body.contains('\0')
             }
             Self::SetWindowBounds { bounds } => bounds.valid(),
@@ -245,6 +282,8 @@ enum Outcome {
 #[serde(untagged)]
 pub(super) enum Payload {
     Done,
+    Flag(bool),
+    Seconds(u32),
     Text(Option<String>),
     Paths(Option<Vec<String>>),
     Displays(Vec<Display>),

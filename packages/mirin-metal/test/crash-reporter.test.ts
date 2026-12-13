@@ -53,7 +53,8 @@ async function run(mode: "clean" | "close" | "signal" | "failure"): Promise<stri
       HOME: home,
       XDG_DATA_HOME: home,
       MODE: mode,
-      TEST_HOST: binaryPath,
+      TEST_HOST:
+        mode === "failure" ? join(import.meta.dir, "fixtures", "diagnostic-host.ts") : binaryPath,
       OPTIONS: JSON.stringify(options),
     },
     stdout: "pipe",
@@ -82,6 +83,7 @@ test("abnormal exits save bounded, private metadata and preserve other files", a
   expect(await Bun.file(first).json()).toEqual({
     appId,
     appVersion,
+    hostVersion: "0.4.9-alpha.2",
     arch: process.arch,
     platform: process.platform,
     time: expect.stringMatching(/^\d{4}-.*Z$/),
@@ -90,7 +92,11 @@ test("abnormal exits save bounded, private metadata and preserve other files", a
   });
   writeFileSync(join(reports, "keep.json"), "unrelated");
   const second = await run("signal");
-  expect(await Bun.file(second).json()).toMatchObject({ code: null, signal: "SIGTERM" });
+  expect(await Bun.file(second).json()).toMatchObject({
+    code: null,
+    signal: "SIGTERM",
+    hostVersion: null,
+  });
   const third = await run("failure");
   expect(existsSync(first)).toBe(false);
   expect(existsSync(second)).toBe(true);

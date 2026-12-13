@@ -3,10 +3,11 @@
  * Each line carries one tree, patch or command on stdin or one event on stdout.
  */
 
+import { observeTimeline } from "./event-timeline.ts";
 import type { NativeHostOptions } from "./host-options.ts";
 import { desktopChannel } from "./lib/desktop-channel.ts";
 import { markAnnounces } from "./lib/handshake.ts";
-import { nativeEventFromRecord } from "./lib/native-events.ts";
+import { nativeEventFromRecord, parseBounds } from "./lib/native-events.ts";
 import { markRequestedClose } from "./lib/requested-close.ts";
 import { parseToplevelEvent, toplevelCommand } from "./lib/toplevels.ts";
 import { tell } from "./lib/transport-listeners.ts";
@@ -73,14 +74,21 @@ export function spawnNativeHost(
   }
   if (options.displayFont !== undefined) env.MIRIN_METAL_DISPLAY_FONT = options.displayFont;
   Object.assign(env, options.env);
+  const timeline = options.timeline?.[observeTimeline]();
+  if (timeline) env.MIRIN_METAL_TRACE = "1";
   const child = Bun.spawn([binaryPath], {
     stdin: "pipe",
     stdout: "pipe",
-    stderr: options.onStderr ? "pipe" : "inherit",
+    stderr: options.onStderr || timeline ? "pipe" : "inherit",
     env,
   });
-  if (options.onStderr && child.stderr instanceof ReadableStream) {
-    void forwardLines(child.stderr, options.onStderr);
+  if (child.stderr instanceof ReadableStream) {
+    const listener = options.onStderr;
+    void forwardLines(child.stderr, (line) => {
+      timeline?.trace(line);
+      if (listener) tell([listener], line);
+      else if (!line.startsWith("[mirin-metal trace]")) console.error(line);
+    });
   }
   const desktop = desktopChannel((line) => {
     child.stdin.write(`${line}\n`);
@@ -115,6 +123,7 @@ export function spawnNativeHost(
     }
     const event = nativeEventFromRecord(record);
     if (event) {
+      timeline?.event(event, parseBounds(record.bounds));
       if (event.type === "protocol") {
         protocol = event;
         desktop.announce(event.desktop, event);

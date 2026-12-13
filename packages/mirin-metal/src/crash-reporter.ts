@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { appPaths } from "./app-paths.ts";
 import { privateDirectory } from "./lib/private-directory.ts";
+import { isHostVersion } from "./lib/protocol.ts";
 import { requestedClose } from "./lib/requested-close.ts";
 import type { HostExit, NativeHostTransport } from "./types.ts";
 
@@ -40,6 +41,14 @@ export async function attachCrashReporter(
     throw new Error("Expected maxReports between 1 and 100");
   }
 
+  let hostVersion: string | null = null;
+  const announced = new Promise<void>((resolve) => {
+    host.onEvent((event) => {
+      if (event.type !== "protocol") return;
+      if (isHostVersion(event.hostVersion)) hostVersion = event.hostVersion;
+      resolve();
+    });
+  });
   const { code, signal } = await new Promise<HostExit>((resolve) => host.onExit(resolve));
   if (requestedClose(host) || (signal === null && code === 0)) return null;
   const bySignal =
@@ -47,11 +56,15 @@ export async function attachCrashReporter(
   const byCode = signal === null && Number.isSafeInteger(code) && code !== null && code !== 0;
   if (!bySignal && !byCode) throw new Error("Invalid native host exit");
 
+  // An early failure can close the process before Bun drains its first
+  // stdout line. Older hosts and startup failures may never announce.
+  if (!hostVersion) await Promise.race([announced, Bun.sleep(100)]);
   const directory = privateDirectory(data, "crash-reports");
   const now = new Date();
   const record = {
     appId,
     appVersion,
+    hostVersion,
     time: now.toISOString(),
     platform: process.platform,
     arch: process.arch,

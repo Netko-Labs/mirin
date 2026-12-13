@@ -1,6 +1,8 @@
 //! Desktop services run on the same foreground executor as the window.
 //! Requests stay in the driver's stream, including during startup and hides.
 
+mod activity;
+mod clipboard;
 #[cfg(not(target_os = "linux"))]
 mod dialog;
 mod display;
@@ -15,6 +17,7 @@ mod linux;
 mod menu;
 mod notify;
 mod placement;
+mod prompts;
 mod signals;
 pub(crate) use signals::observe;
 #[cfg(target_os = "linux")]
@@ -22,18 +25,20 @@ mod screenshot;
 #[cfg(target_os = "macos")]
 #[path = "desktop/screenshot/macos.rs"]
 mod screenshot;
+mod sharing;
 mod shell;
 mod shortcuts;
 mod tray;
 #[cfg(target_os = "windows")]
 mod win32;
 mod wire;
+pub(crate) use wire::valid_path;
 
 #[cfg(target_os = "windows")]
 pub(crate) use win32::taskbar::watch_taskbar;
 
 use std::sync::mpsc::Sender;
-use sumi::{AsyncApp, ClipboardItem, PowerMode, WindowHandle};
+use sumi::{AsyncApp, PowerMode, WindowHandle};
 
 use crate::window::RootView;
 use crate::{EventKind, NativeUiEvent};
@@ -50,8 +55,9 @@ pub(crate) struct Desktop {
     idle_guard: Option<sumi::ActivityGuard>,
     #[cfg(target_os = "linux")]
     idle: idle::Idle,
+    sharing: sharing::Sharing,
+    notifications: notify::Notifications,
     tray: tray::Tray,
-    #[cfg(target_os = "macos")]
     menu: menu::ApplicationMenu,
     shortcuts: shortcuts::Shortcuts,
     #[cfg(target_os = "linux")]
@@ -83,10 +89,15 @@ impl Desktop {
         // Prompts and external applications can wait for user input. Complete
         // them independently so an open picker never stalls other requests.
         let reveal = matches!(op, Operation::RevealPath { .. });
+        let actionable = matches!(op, Operation::NotifyAction { .. });
         let result = match op {
             #[cfg(target_os = "linux")]
-            Operation::SetProgress { value } => {
-                let progress = self.launcher.set(value);
+            Operation::SetProgress { .. } | Operation::SetBadge { .. } => {
+                let progress = self.launcher.set(match op {
+                    Operation::SetProgress { value } => launcher::Indicator::Progress(value),
+                    Operation::SetBadge { count } => launcher::Indicator::Badge(count),
+                    _ => unreachable!(),
+                });
                 cx.spawn(async move |_| answer(progress.await.map(|_| Payload::Done)))
                     .detach();
                 return;
@@ -97,6 +108,19 @@ impl Desktop {
             Operation::SetProgress { value } => win32::taskbar::set(window, value, cx),
             #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
             Operation::SetProgress { .. } => Err(DesktopError::Unsupported),
+            #[cfg(target_os = "macos")]
+            Operation::SetBadge { count } => dock::badge(count).map(|_| Payload::Done),
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            Operation::SetBadge { .. } => Err(DesktopError::Unsupported),
+            Operation::ShareWindow {}
+            | Operation::ShareFrame { .. }
+            | Operation::StopSharing { .. } => {
+                let sharing = self.sharing.clone();
+                let busy = self.picker_open.clone();
+                cx.spawn(async move |cx| answer(sharing.run(op, request.id, busy, cx).await))
+                    .detach();
+                return;
+            }
             Operation::SetTray { tray } => {
                 let set = self.tray.set(tray, events);
                 cx.spawn(async move |_| {
@@ -105,23 +129,29 @@ impl Desktop {
                 .detach();
                 return;
             }
-            #[cfg(target_os = "macos")]
             Operation::SetApplicationMenu { menus } => self
                 .menu
-                .set(request.id, menus, events)
+                .set(
+                    request.id,
+                    menus,
+                    events,
+                    window.filter(|_| !self.surface),
+                    cx,
+                )
                 .map(|_| Payload::Done),
-            #[cfg(not(target_os = "macos"))]
-            Operation::SetApplicationMenu { .. } => Err(DesktopError::Unsupported),
             Operation::SetGlobalShortcuts { shortcuts } => {
                 self.shortcuts.set(shortcuts, events, cx, answer);
                 return;
             }
-            Operation::OpenDialog { .. } | Operation::SaveDialog { .. }
+            Operation::Confirm { .. }
+            | Operation::OpenDialog { .. }
+            | Operation::SaveDialog { .. }
                 if self.surface || window.is_none() =>
             {
                 Err(DesktopError::Unavailable)
             }
-            Operation::OpenDialog { .. }
+            Operation::Confirm { .. }
+            | Operation::OpenDialog { .. }
             | Operation::SaveDialog { .. }
             | Operation::CaptureScreenshot {} => {
                 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -133,30 +163,19 @@ impl Desktop {
                     return answer(Err(DesktopError::Unavailable));
                 }
                 cx.spawn(async move |cx| {
-                    let result = match op {
-                        #[cfg(any(target_os = "linux", target_os = "macos"))]
-                        Operation::CaptureScreenshot {} => {
-                            screenshot::capture(window, cx).await.map(Payload::Text)
-                        }
-                        Operation::OpenDialog {
-                            directory,
-                            multiple,
-                        } => open(directory, multiple, window, cx).await,
-                        Operation::SaveDialog { directory, name } => {
-                            save(directory, name, window, cx).await
-                        }
-                        _ => Err(DesktopError::Invalid),
-                    };
+                    let result = prompts::run(op, window, cx).await;
                     busy.set(false);
                     answer(result);
                 })
                 .detach();
                 return;
             }
-            Operation::Notify { title, body } => {
+            Operation::NotifyAction { title, body } | Operation::Notify { title, body } => {
+                let notifications = self.notifications.clone();
                 cx.spawn(async move |cx| {
                     answer(
-                        notify::send(request.id, title, body, cx)
+                        notifications
+                            .send(request.id, title, body, actionable.then_some(events), cx)
                             .await
                             .map(|_| Payload::Done),
                     );
@@ -178,17 +197,12 @@ impl Desktop {
                 .detach();
                 return;
             }
-            Operation::ReadText {} => cx.update(|app| {
-                let text = app.read_from_clipboard().and_then(|item| item.text());
-                if text.as_ref().is_some_and(|value| value.contains('\0')) {
-                    return Err(DesktopError::Failed);
-                }
-                Ok(Payload::Text(text))
-            }),
-            Operation::WriteText { text } => {
-                cx.update(|app| app.write_to_clipboard(ClipboardItem::new_string(text)));
-                Ok(Payload::Done)
-            }
+            Operation::ReadHtml {}
+            | Operation::WriteHtml { .. }
+            | Operation::ReadImage {}
+            | Operation::WriteImage { .. } => clipboard::run(op, window, cx).await,
+            Operation::ReadText {} => clipboard::read_text(cx).await,
+            Operation::WriteText { text } => clipboard::write_text(text, cx).await,
             Operation::Displays {} => {
                 let current = window.and_then(|handle| {
                     handle
@@ -204,6 +218,14 @@ impl Desktop {
             | Operation::SetWindowBounds { .. }
             | Operation::SetAlwaysOnTop { .. } => {
                 placement::run(op, window.filter(|_| !self.surface), cx).await
+            }
+            Operation::IdleSeconds {} => {
+                let sample = cx
+                    .background_executor()
+                    .spawn(async { activity::seconds() });
+                cx.spawn(async move |_| answer(sample.await.map(Payload::Seconds)))
+                    .detach();
+                return;
             }
             Operation::PowerMode {} => {
                 let mode = cx.update(|app| app.power_mode());
@@ -277,42 +299,7 @@ impl Desktop {
     }
 }
 
-async fn open(
-    directory: bool,
-    multiple: bool,
-    _window: Option<WindowHandle<RootView>>,
-    _cx: &mut AsyncApp,
-) -> Result<Payload, DesktopError> {
-    #[cfg(target_os = "linux")]
-    let paths = linux::open(directory, multiple, linux::parent(_window, _cx)?).await?;
-    #[cfg(not(target_os = "linux"))]
-    let paths = dialog::open(directory, multiple, _cx).await?;
-    if let Some(items) = &paths {
-        if items.is_empty()
-            || (!multiple && items.len() != 1)
-            || items.iter().any(|s| !wire::valid_path(s))
-        {
-            return Err(DesktopError::Failed);
-        }
-    }
-    Ok(Payload::Paths(paths))
-}
-
-async fn save(
-    directory: String,
-    name: String,
-    _window: Option<WindowHandle<RootView>>,
-    _cx: &mut AsyncApp,
-) -> Result<Payload, DesktopError> {
-    #[cfg(target_os = "linux")]
-    let path = linux::save(directory, name, linux::parent(_window, _cx)?).await?;
-    #[cfg(not(target_os = "linux"))]
-    let path = dialog::save(directory, name, _cx).await?;
-    if path.as_deref().is_some_and(|s| !wire::valid_path(s)) {
-        return Err(DesktopError::Failed);
-    }
-    Ok(Payload::Text(path))
-}
-
+#[cfg(test)]
+mod prompt_tests;
 #[cfg(test)]
 mod tests;

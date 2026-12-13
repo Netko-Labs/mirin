@@ -6,7 +6,7 @@ use objc2_app_kit::{
     NSApplication, NSDockTile, NSImageScaling, NSImageView, NSProgressIndicator,
     NSProgressIndicatorStyle, NSView,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::DesktopError;
 
@@ -20,6 +20,14 @@ struct Overlay {
     previous: Option<Retained<NSView>>,
     icon: Retained<NSImageView>,
     bar: Option<Retained<NSProgressIndicator>>,
+}
+
+pub(super) fn badge(count: Option<u32>) -> Result<(), DesktopError> {
+    let main = MainThreadMarker::new().ok_or(DesktopError::Unavailable)?;
+    let tile = NSApplication::sharedApplication(main).dockTile();
+    let label = count.map(|value| NSString::from_str(&value.to_string()));
+    tile.setBadgeLabel(label.as_deref());
+    Ok(())
 }
 
 impl Progress {

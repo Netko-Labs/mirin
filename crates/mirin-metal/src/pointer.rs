@@ -112,6 +112,7 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                     view.pointer_pressed(window, cx);
                     match event.button {
                         MouseButton::Left => {
+                            view.drag_released();
                             view.press_claimed = false;
                             view.claims.begin_left();
                         }
@@ -125,15 +126,16 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
-                let _ = moves.update(cx, |view, _| {
+                let _ = moves.update(cx, |view, cx| {
                     if let Some(id) = view.dragging.clone() {
                         view.emit_pointer(&id, PointerPhase::Move, event.position, event.modifiers);
                     }
                     view.hovered(event);
                     view.drag_moved(
                         event.position,
-                        event.pressed_button == Some(MouseButton::Left),
+                        event.pressed_button == Some(MouseButton::Left) && !cx.has_active_drag(),
                         window,
+                        cx,
                     );
                 });
             });

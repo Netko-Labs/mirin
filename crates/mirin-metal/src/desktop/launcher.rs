@@ -15,10 +15,15 @@ pub(super) struct Launcher {
     previous: Option<oneshot::Receiver<Connection>>,
 }
 
+pub(super) enum Indicator {
+    Progress(Option<f64>),
+    Badge(Option<u32>),
+}
+
 impl Launcher {
     pub(super) fn set(
         &mut self,
-        value: Option<f64>,
+        indicator: Indicator,
     ) -> impl Future<Output = Result<(), DesktopError>> + 'static {
         let (send, receive) = oneshot::channel();
         let previous = self.previous.replace(receive);
@@ -44,10 +49,16 @@ impl Launcher {
             {
                 return Err(DesktopError::Unsupported);
             }
-            let state = HashMap::from([
-                ("progress-visible", Value::from(value.is_some())),
-                ("progress", Value::from(value.unwrap_or_default())),
-            ]);
+            let state = match indicator {
+                Indicator::Progress(value) => HashMap::from([
+                    ("progress-visible", Value::from(value.is_some())),
+                    ("progress", Value::from(value.unwrap_or_default())),
+                ]),
+                Indicator::Badge(count) => HashMap::from([
+                    ("count-visible", Value::from(count.is_some())),
+                    ("count", Value::from(i64::from(count.unwrap_or_default()))),
+                ]),
+            };
             bus.emit_signal(
                 None::<&str>,
                 "/com/canonical/unity/launcherentry/mirin",

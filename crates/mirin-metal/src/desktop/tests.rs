@@ -35,6 +35,11 @@ fn malformed_operations_keep_their_id_without_triggering_side_effects() {
         json!({"id":1,"op":"openDialog","directory":0,"multiple":1}),
         json!({"id":1,"op":"preventIdleSleep","enabled":1}),
         json!({"id":1,"op":"notify","title":" ","body":""}),
+        json!({"id":1,"op":"notifyAction","title":"a","body":"\0"}),
+        json!({"id":1,"op":"confirm","message":"   ","detail":""}),
+        json!({"id":1,"op":"idleSeconds","extra":true}),
+        json!({"id":1,"op":"setBadge","count":-1}),
+        json!({"id":1,"op":"setBadge"}),
         json!({"id":1,"op":"writeText","text":"a\0b"}),
         json!({"id":1,"op":"openPath","path":"../relative"}),
     ] {
@@ -151,6 +156,7 @@ async fn overlapping_pickers_fail_without_replacing_the_active_request(cx: &mut 
     }
     let dir = if cfg!(windows) { r"C:\docs" } else { "/docs" };
     for command in [
+        json!({"id":4,"op":"confirm","message":"Discard?","detail":""}),
         json!({"id":2,"op":"saveDialog","directory":dir,"name":"two.txt"}),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         json!({"id":3,"op":"captureScreenshot"}),

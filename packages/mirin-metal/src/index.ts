@@ -41,7 +41,9 @@ export {
   type PowerMode,
   type SaveDialogOptions,
   type TrayOptions,
+  type WindowShare,
 } from "./desktop.ts";
+export { NativeEventTimeline, type TimelineEntry } from "./event-timeline.ts";
 export {
   type HeadlessDisplay,
   type HeadlessDisplayOptions,

@@ -79,6 +79,23 @@ reports `invalid`, `unsupported`, `unavailable` or `failed`. The driver adds
 The host can independently send `{"type":"tray","action":"activate"}`
 or `{"type":"globalShortcut","id":"open"}` for active subscriptions.
 
+Additional operations require a true flag alongside desktop version 1.
+Hosts can still return `unsupported` when a system service is absent.
+
+- `clipboardFormats` enables `readHtml`, `writeHtml`, `readImage` and
+  `writeImage`. HTML writes include a plain-text fallback. The wire carries
+  [PNG bytes](metal/clipboard.md) in canonical base64.
+- `desktopActions` enables `confirm`, `idleSeconds`, `setBadge`,
+  `notifyAction` and the optional `menu` field of a tray entry.
+  A click on a notification sends `{"type":"notification","id":4}` with
+  the original request ID. Tray Show sends `activate` and Quit sends
+  `{"type":"tray","action":"quit"}`. The app decides how to respond.
+- `windowSharing` enables the [system picker](metal/sharing.md).
+  `shareWindow` returns null on cancellation or the decimal request ID as
+  a string. `shareFrame` and `stopSharing` take that numeric ID as `session`.
+- `hostVersion` is optional metadata for [local diagnostics](metal/diagnostics.md).
+  The timeline associates interactions with a subsequent frame by observation.
+
 Native menu support requires both `"desktop":1` and `"applicationMenu":true`
 in the announcement. A `setApplicationMenu` command contains `menus`,
 an array of labeled groups of command or separator items. Commands carry
@@ -1772,7 +1789,11 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   `wayland::glass::tests` (whole pixels, clipping, the radius clamp, the
   materials' numbers, the packed array, the region).
 
-### Files: drag and drop (Wayland)
+### File transfers
+
+See [file transfers](metal/file-transfers.md) for multi-file drops on macOS,
+Windows, Wayland and X11, and copy-only dragging from macOS, Windows and
+Wayland. The details below describe the Wayland implementation.
 
 - **Out.** `<View dragFiles={{ paths, icon?, iconSize? }}>`: a left press there
   and a move of 6 pixels with the button held starts a Wayland drag
@@ -1824,9 +1845,20 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   the page hears no `dragenter` and the source hears `cancelled`. That
   path is the compositor's, between Wayland and X11.
 
-### Accessibility (AT-SPI)
+### Accessibility on macOS and Windows
 
-- **The tree.** Every window publishes an accessibility tree over AT-SPI
+The window uses sumi's native AccessKit adapter for NSAccessibility and
+UI Automation. When assistive technology connects, the renderer builds
+the full accessible view tree each frame. It uses the same role, state,
+text run and action logic as the Linux publisher. Password fields expose
+only bullets. A platform request for a press, edit or focus change goes
+through the current window's input handlers. Set `MIRIN_METAL_ACCESSIBLE=0`
+to turn off the adapter. AT-SPI-specific relationships and incremental
+updates described below apply to Linux.
+
+### Accessibility on Linux (AT-SPI)
+
+- **The tree.** Each Linux window publishes an accessibility tree over AT-SPI
   through AccessKit's Unix adapter (`src/access/`), so Orca reads Metal's UI.
   It is made from the element tree and what only the renderer knows: painted
   bounds, which field has the keyboard, and what is typed in it (the buffer,
@@ -2049,8 +2081,7 @@ launcher, banners, sheets), `thick` (the focused window's sidebar), `paper`
   `protocol` line.
 - **Not yet.** Where each character of a field is (character positions:
   a magnifier following the caret, `GetCharacterExtents`), text attributes,
-  a label's text as runs, a tree for macOS and Windows (AccessKit has
-  adapters for both), tables, a value's step (`numeric_value_step`), and
+  a label's text as runs, tables, a value's step (`numeric_value_step`), and
   scrolling a node into view on request.
 
 ### Embedded surfaces (Linux)

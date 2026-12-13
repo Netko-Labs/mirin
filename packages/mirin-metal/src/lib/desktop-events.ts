@@ -5,6 +5,7 @@ import {
   DesktopError,
   type GlobalShortcut,
 } from "../desktop.ts";
+import { activityServices } from "./desktop-activity.ts";
 import { parseMenus } from "./desktop-menu.ts";
 import {
   type DesktopRequest,
@@ -57,8 +58,12 @@ function boundTo(shortcuts: GlobalShortcut[]): (value: unknown) => value is Boun
 }
 
 export function desktopEvents(request: DesktopRequest): DesktopEvents {
+  const activity = activityServices(request);
+  const notices = new Map<number, () => void>();
   let closed = false;
   let tray = false;
+  let trayMenu = false;
+  const quit = new Set<() => void>();
   let shortcuts = new Set<string>();
   let latestTray = 0;
   let latestShortcuts = 0;
@@ -87,6 +92,20 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
 
   return {
     services: {
+      ...activity.services,
+      async notify(title, body, onActivate) {
+        if (!isText(title) || !title.trim() || !isText(body)) return invalid();
+        if (onActivate !== undefined && typeof onActivate !== "function") return invalid();
+        await request(
+          { op: onActivate ? "notifyAction" : "notify", title, body },
+          (value) => value === null,
+          (id) => {
+            if (!onActivate) return;
+            notices.set(id, onActivate);
+            if (notices.size > 64) notices.delete(Math.min(...notices.keys()));
+          },
+        );
+      },
       onDisplayChange: (listener) => subscribe(displays, listener),
       onSystemSleep: (listener) => subscribe(sleep, listener),
       onSystemWake: (listener) => subscribe(wake, listener),
@@ -106,12 +125,14 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
         );
       },
       onGlobalShortcut: (listener) => subscribe(keys, listener),
+      onTrayQuit: (listener) => subscribe(quit, listener),
       onTray: (listener) => subscribe(activations, listener),
       async setTray(options) {
         let entry = null;
         if (options !== null) {
           if (!isRecord(options)) return invalid();
-          const { title, icon, tooltip = title } = options;
+          const { title, icon, tooltip = title, menu = false } = options;
+          if (typeof menu !== "boolean") return invalid();
           if (
             !isLabel(title) ||
             !isText(tooltip) ||
@@ -119,7 +140,7 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
             !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(icon)
           )
             return invalid();
-          entry = { title, icon, tooltip };
+          entry = { title, icon, tooltip, ...(menu ? { menu } : {}) };
         }
         await request(
           { op: "setTray", tray: entry },
@@ -128,6 +149,7 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
             if (id > latestTray) {
               latestTray = id;
               tray = entry !== null;
+              trayMenu = entry?.menu === true;
             }
           },
         );
@@ -148,6 +170,14 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
       },
     },
     receive(record, notifications) {
+      if (record.type === "notification" && typeof record.id === "number") {
+        const callback = notices.get(record.id);
+        if (callback) {
+          notices.delete(record.id);
+          tell([callback], undefined);
+        }
+        return true;
+      }
       if (record.type === "displayChange") {
         const { kind, id } = record;
         if (
@@ -171,6 +201,8 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
         return true;
       }
       if (record.type === "tray") {
+        if (Object.keys(record).length !== 2) return true;
+        if (trayMenu && record.action === "quit") tell([...quit], undefined);
         if (tray && record.action === "activate") tell([...activations], undefined);
         return true;
       }
@@ -182,6 +214,8 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
     },
     close() {
       closed = true;
+      activity.close();
+      notices.clear();
       displays.clear();
       sleep.clear();
       wake.clear();
@@ -189,6 +223,7 @@ export function desktopEvents(request: DesktopRequest): DesktopEvents {
       enabled.clear();
       activations.clear();
       keys.clear();
+      quit.clear();
       shortcuts.clear();
     },
   };

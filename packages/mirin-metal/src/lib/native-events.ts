@@ -1,5 +1,6 @@
 /** Decode the host's window, input and rendering events after NDJSON framing. */
 import type { Bounds, LayoutNode, Modifiers, NativeEvent, TextInputKey } from "../types.ts";
+import { isPath } from "./desktop-wire.ts";
 import { parseProtocol } from "./protocol.ts";
 
 const TEXT_INPUT_KEYS: ReadonlySet<unknown> = new Set<TextInputKey>([
@@ -207,15 +208,18 @@ export function nativeEventFromRecord(record: Record<string, unknown>): NativeEv
       if (phase !== "enter" && phase !== "over" && phase !== "leave" && phase !== "drop")
         return null;
       if (!isFiniteNumber(x) || !isFiniteNumber(y)) return null;
+      if (!Array.isArray(paths) || !paths.every(isPath)) return null;
+      if ((phase === "leave") !== (paths.length === 0)) return null;
+      if ([ctrl, alt, shift].some((value) => value !== undefined && typeof value !== "boolean")) {
+        return null;
+      }
       return {
         type: "drop",
         nodeId,
         phase,
         x,
         y,
-        paths: Array.isArray(paths)
-          ? paths.filter((path): path is string => typeof path === "string")
-          : [],
+        paths,
         ctrl: ctrl === true,
         alt: alt === true,
         shift: shift === true,
@@ -262,7 +266,7 @@ function isOptionalHash(value: unknown): value is number | undefined {
   return value === undefined || (isIndex(value) && value <= 0xffffffff);
 }
 
-function parseBounds(value: unknown): Bounds | undefined {
+export function parseBounds(value: unknown): Bounds | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { x, y, width, height } = value as Record<string, unknown>;
   if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(width) || !isFiniteNumber(height))

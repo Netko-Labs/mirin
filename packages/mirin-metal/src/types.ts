@@ -329,11 +329,11 @@ export interface WindowKeyInfo extends KeyDownInfo {
 
 /** Files a view drags out (`dragFiles`): pressing it and moving a few pixels starts the drag. */
 export interface DragFiles {
-  /** Absolute paths. */
+  /** Absolute local paths. An invalid path disables the whole selection. */
   paths: string[];
-  /** A PNG, JPEG, or SVG file shown under the pointer while dragging. */
+  /** Absolute path to a PNG, JPEG or SVG drag preview on Wayland. */
   icon?: string;
-  /** The icon's size in pixels (default 48). */
+  /** Preview size on macOS and Wayland in logical pixels (1–512, default 48). */
   iconSize?: number;
 }
 
@@ -724,9 +724,9 @@ export interface ViewProps extends AccessibilityProps {
    */
   scrollEventThrottle?: number;
   /**
-   * Drag these files out of the window: a press here and a move of a few
-   * pixels starts it, and any app's window that takes files gets them (this
-   * one's `onDrop` views included). A click without moving is still a press.
+   * Offer a copy of these files to another application on macOS, Windows or
+   * Wayland. Hold the left button and move at least six logical pixels.
+   * A click without moving is still a press.
    */
   dragFiles?: DragFiles;
   /** Files dragged over this view or dropped on it. */
@@ -1181,6 +1181,8 @@ export type NativeEvent =
       type: "protocol";
       nodeId: "root";
       patches: number;
+      /** Version of the running Rust host. Older hosts omit it. */
+      hostVersion?: string;
       /** The host accepts correlated desktop requests over stdio. */
       desktop?: 1;
       /** This host supports native application menu commands. */
@@ -1189,6 +1191,9 @@ export type NativeEvent =
       windowPlacement?: boolean;
       /** The host can report display changes and system sleep and wake events. */
       desktopEvents?: boolean;
+      clipboardFormats?: boolean;
+      desktopActions?: boolean;
+      windowSharing?: boolean;
       settle?: boolean;
       activation?: boolean;
       rebase?: boolean;

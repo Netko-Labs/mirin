@@ -6,12 +6,12 @@ use objc2::{
     MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSCellImagePosition, NSImage, NSStatusBar, NSStatusBarButton, NSStatusItem,
+    NSCellImagePosition, NSImage, NSMenu, NSStatusBar, NSStatusBarButton, NSStatusItem,
     NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSObject, NSString};
 
-use super::{DesktopError, Future, NativeUiEvent, Sender, TrayOptions};
+use super::{emit, DesktopError, Future, NativeUiEvent, Sender, TrayOptions};
 use crate::EventKind;
 
 define_class!(
@@ -26,11 +26,13 @@ define_class!(
         // SAFETY: This is the single sender parameter of an NSControl action.
         #[unsafe(method(mirinActivateStatusItem:))]
         fn activate(&self, _sender: Option<&AnyObject>) {
-            let _ = self.ivars().send(NativeUiEvent {
-                node_id: "root".into(),
-                kind: EventKind::Tray,
-                bounds: None,
-            });
+            emit(self.ivars(), EventKind::Tray);
+        }
+
+        // SAFETY: AppKit passes the sender of this menu item action.
+        #[unsafe(method(mirinQuitStatusItem:))]
+        fn quit(&self, _sender: Option<&AnyObject>) {
+            emit(self.ivars(), EventKind::TrayQuit);
         }
     }
 );
@@ -43,8 +45,8 @@ pub(in crate::desktop) struct Tray {
 struct Item {
     status: Retained<NSStatusItem>,
     button: Retained<NSStatusBarButton>,
-    // The button's target is weak. It must outlive the action registration.
-    _target: Retained<MirinStatusTarget>,
+    // The button and menu items hold weak references to the same target.
+    target: Retained<MirinStatusTarget>,
 }
 
 impl Tray {
@@ -70,7 +72,7 @@ impl Tray {
             Some(item) => item,
             None => self.item.insert(Item::new(main, events)?),
         };
-        item.update(options);
+        item.update(main, options);
         Ok(())
     }
 }
@@ -86,20 +88,41 @@ impl Item {
         let allocated = MirinStatusTarget::alloc(main).set_ivars(events);
         // SAFETY: NSObject's designated initializer preserves the initialized ivars.
         let target: Retained<MirinStatusTarget> = unsafe { msg_send![super(allocated), init] };
-        // SAFETY: The retained target implements this exact one-argument action.
-        // Drop detaches the button before releasing the target.
-        unsafe {
-            button.setTarget(Some(&target));
-            button.setAction(Some(sel!(mirinActivateStatusItem:)));
-        }
         Ok(Self {
             status,
             button,
-            _target: target,
+            target,
         })
     }
 
-    fn update(&self, options: TrayOptions) {
+    fn update(&self, main: MainThreadMarker, options: TrayOptions) {
+        if options.menu {
+            let menu = NSMenu::new(main);
+            for (title, action) in [
+                ("Show", sel!(mirinActivateStatusItem:)),
+                ("Quit", sel!(mirinQuitStatusItem:)),
+            ] {
+                // SAFETY: Both selectors take a single sender. The target
+                // stays alive until the status item detaches its menu.
+                unsafe {
+                    let item = menu.addItemWithTitle_action_keyEquivalent(
+                        &NSString::from_str(title),
+                        Some(action),
+                        &NSString::from_str(""),
+                    );
+                    item.setTarget(Some(&self.target));
+                }
+            }
+            self.status.setMenu(Some(&menu));
+        } else {
+            self.status.setMenu(None);
+            // SAFETY: Restore direct activation when the menu is disabled.
+            // The target implements this exact one-argument action.
+            unsafe {
+                self.button.setTarget(Some(&self.target));
+                self.button.setAction(Some(sel!(mirinActivateStatusItem:)));
+            }
+        }
         let title = NSString::from_str(&options.title);
         let image = if available!(macos = 11.0) {
             NSImage::imageWithSystemSymbolName_accessibilityDescription(
@@ -125,6 +148,7 @@ impl Item {
 
 impl Drop for Item {
     fn drop(&mut self) {
+        self.status.setMenu(None);
         // SAFETY: Clear the action before its target while both are alive.
         unsafe {
             self.button.setAction(None);

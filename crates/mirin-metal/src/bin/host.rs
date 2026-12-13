@@ -395,8 +395,14 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
     if let EventKind::ApplicationMenu { revision, id } = &event.kind {
         return serde_json::json!({"type":event.kind.name(), "revision":revision, "id":id});
     }
+    if let EventKind::Notification { id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "id":id});
+    }
     if let EventKind::GlobalShortcut { id } = &event.kind {
         return serde_json::json!({"type":event.kind.name(), "id":id});
+    }
+    if let EventKind::TrayQuit = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "action":"quit"});
     }
     if let EventKind::Tray = &event.kind {
         return serde_json::json!({"type":event.kind.name(), "action":"activate"});
@@ -804,6 +810,7 @@ fn main() {
     let mut protocol = serde_json::json!({
         "type": "protocol",
         "nodeId": "root",
+        "hostVersion": env!("CARGO_PKG_VERSION"),
         "patches": PATCH_PROTOCOL,
         // This host takes the `settle` simulation and answers `settled`.
         "settle": true,
@@ -913,7 +920,12 @@ fn main() {
     });
     // Correlated desktop requests. A platform may lack individual operations.
     protocol["desktop"] = 1.into();
-    protocol["applicationMenu"] = cfg!(target_os = "macos").into();
+    protocol["applicationMenu"] = cfg!(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "windows"
+    ))
+    .into();
     protocol["windowPlacement"] = cfg!(any(
         target_os = "macos",
         target_os = "linux",
@@ -921,6 +933,12 @@ fn main() {
     ))
     .into();
     protocol["desktopEvents"] = true.into();
+    protocol["clipboardFormats"] = true.into();
+    protocol["desktopActions"] = true.into();
+    #[cfg(target_os = "macos")]
+    {
+        protocol["windowSharing"] = true.into();
+    }
     write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and

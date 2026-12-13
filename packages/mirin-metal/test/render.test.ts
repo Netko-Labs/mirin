@@ -863,6 +863,10 @@ describe("window chrome", () => {
 });
 
 describe("file drag and drop", () => {
+  const root = process.platform === "win32" ? "C:/tmp" : "/tmp";
+  const paths = [`${root}/one space.txt`, `${root}/二.png`];
+  const icon = `${root}/text.svg`;
+
   test("dragFiles goes out with the tree; drop events reach onDrop", async () => {
     const transport = fakeTransport();
     const heard: unknown[] = [];
@@ -871,7 +875,7 @@ describe("file drag and drop", () => {
         View,
         { onDrop: (event: unknown) => heard.push(event) },
         createElement(View, {
-          dragFiles: { paths: ["/home/me/a.txt"], icon: "/icons/text.svg", iconSize: 40.4 },
+          dragFiles: { paths, icon, iconSize: 40.4 },
         }),
       ),
       transport,
@@ -880,8 +884,8 @@ describe("file drag and drop", () => {
     const tree = JSON.parse(transport.sent.at(-1) ?? "");
     expect(tree.props.onDrop).toBe(true);
     expect(tree.children[0].props.dragFiles).toEqual({
-      paths: ["/home/me/a.txt"],
-      icon: "/icons/text.svg",
+      paths,
+      icon,
       iconSize: 40,
     });
     transport.emit({
@@ -890,13 +894,13 @@ describe("file drag and drop", () => {
       phase: "drop",
       x: 5,
       y: 6,
-      paths: ["/tmp/b"],
+      paths,
       ctrl: true,
       alt: false,
       shift: false,
     });
     expect(heard).toEqual([
-      { phase: "drop", x: 5, y: 6, paths: ["/tmp/b"], ctrl: true, alt: false, shift: false },
+      { phase: "drop", x: 5, y: 6, paths, ctrl: true, alt: false, shift: false },
     ]);
   });
 
@@ -905,7 +909,7 @@ describe("file drag and drop", () => {
     const ended: unknown[] = [];
     render(
       createElement(View, {
-        dragFiles: { paths: ["/home/me/shot.png"] },
+        dragFiles: { paths },
         onDragEnd: (event: unknown) => ended.push(event),
       }),
       transport,
@@ -914,7 +918,8 @@ describe("file drag and drop", () => {
     const tree = JSON.parse(transport.sent.at(-1) ?? "");
     expect(tree.props.onDragEnd).toBeUndefined();
     transport.emit({ type: "dragend", nodeId: tree.props.id, dropped: true });
-    expect(ended).toEqual([{ dropped: true }]);
+    transport.emit({ type: "dragend", nodeId: tree.props.id, dropped: false });
+    expect(ended).toEqual([{ dropped: true }, { dropped: false }]);
     expect(parseNativeEvent('{"type":"dragend","nodeId":"n1","dropped":false}')).toEqual({
       type: "dragend",
       nodeId: "n1",
@@ -953,22 +958,50 @@ describe("file drag and drop", () => {
     });
   });
 
-  test("the host's drop line parses, and nothing malformed does", () => {
-    expect(
-      parseNativeEvent(
-        '{"type":"drop","nodeId":"n1","phase":"enter","x":1,"y":2,"paths":["/a",3],"ctrl":false,"alt":true,"shift":false}',
+  test("file selections are sent as a whole and preview sizes stay in range", async () => {
+    const transport = fakeTransport();
+    render(
+      createElement(
+        View,
+        { dragFiles: { paths: [...paths, "relative"] } },
+        createElement(View, { dragFiles: { paths, icon: "relative", iconSize: 3e9 } }),
       ),
-    ).toEqual({
+      transport,
+    );
+    await nextCommit();
+    const tree = JSON.parse(transport.sent.at(-1) ?? "");
+    expect(tree.props.dragFiles).toBeUndefined();
+    expect(tree.children[0].props.dragFiles).toEqual({ paths, iconSize: 512 });
+  });
+
+  test("the host's drop line parses, and nothing malformed does", () => {
+    const event: NativeEvent = {
       type: "drop",
       nodeId: "n1",
       phase: "enter",
       x: 1,
       y: 2,
-      paths: ["/a"],
+      paths,
       ctrl: false,
       alt: true,
       shift: false,
-    });
+    };
+    const parse = (overrides: Record<string, unknown>): NativeEvent | null =>
+      parseNativeEvent(JSON.stringify({ ...event, ...overrides }));
+    expect(parse({})).toEqual(event);
+    expect(parse({ phase: "leave", paths: [] })).toEqual({ ...event, phase: "leave", paths: [] });
+    expect(parse({ phase: "leave" })).toBeNull();
+    expect(parse({ alt: "true" })).toBeNull();
+    for (const invalid of [
+      null,
+      [],
+      [...paths, 3],
+      ["../bad"],
+      ["https://invalid"],
+      [`${root}/x\0`],
+    ]) {
+      expect(parse({ paths: invalid })).toBeNull();
+    }
     expect(
       parseNativeEvent('{"type":"drop","nodeId":"n1","phase":"fling","x":1,"y":2}'),
     ).toBeNull();

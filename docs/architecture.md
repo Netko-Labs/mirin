@@ -84,6 +84,18 @@ The Windows host handles native messages on the UI thread and restores
 taskbar progress when Explorer recreates a window's button. A menu
 belongs to a single host, so the active window receives its own commands.
 
+A confirmation belongs to one regular window. File, confirmation and
+capture pickers share its busy state. The host releases the window borrow
+before waiting for a choice. The driver keeps a bounded set of notification
+callbacks keyed by request ID and only dispatches actions from the accepted
+menu revision. It shares one idle guard across concurrent jobs.
+
+Linux publishes its incremental accessibility tree through AT-SPI.
+On macOS and Windows, sumi owns the platform adapter. While a client is
+active, the host renders the complete tree with the same roles, field
+state and text runs. Both paths dispatch actions through the host's
+existing focus, edit and press handlers.
+
 A host subscribes to sumi display, sleep and wake notifications once for
 its driver loop. The subscriptions survive a deferred hide and end with the
 loop. The driver can read and change a regular window's outer frame in

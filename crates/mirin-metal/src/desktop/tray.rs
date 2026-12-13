@@ -1,12 +1,12 @@
 //! A host owns at most one tray item. It can remain active while the window is hidden.
 
 #[cfg(not(target_os = "windows"))]
-use std::{future::Future, sync::mpsc::Sender};
+use std::future::Future;
+use std::sync::mpsc::Sender;
 
 #[cfg(not(target_os = "windows"))]
 use super::DesktopError;
-#[cfg(not(target_os = "windows"))]
-use crate::NativeUiEvent;
+use crate::{EventKind, NativeUiEvent};
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +14,29 @@ pub(super) struct TrayOptions {
     pub(super) title: String,
     pub(super) icon: String,
     pub(super) tooltip: String,
+    #[serde(default)]
+    pub(super) menu: bool,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub(super) fn emit(events: &Sender<NativeUiEvent>, kind: EventKind) {
+    // A native menu can still be closing as the driver goes away.
+    let _ = std::panic::catch_unwind(|| {
+        let _ = events.send(NativeUiEvent {
+            node_id: "root".into(),
+            kind,
+            bounds: None,
+        });
+    });
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn command(id: i32) -> Option<EventKind> {
+    match id {
+        1 => Some(EventKind::Tray),
+        2 => Some(EventKind::TrayQuit),
+        _ => None,
+    }
 }
 
 impl TrayOptions {
@@ -36,6 +59,8 @@ impl TrayOptions {
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "windows")]
+pub(super) mod windows_menu;
 #[cfg(target_os = "windows")]
 pub(super) use super::win32::Tray;
 #[cfg(target_os = "macos")]
@@ -68,7 +93,7 @@ mod platform {
     use zbus::connection::{Builder, Connection};
 
     use super::*;
-    use crate::EventKind;
+    use crate::desktop::menu::dbus_menu;
 
     const WATCHER: &str = "org.kde.StatusNotifierWatcher";
     const ITEM_PATH: &str = "/StatusNotifierItem";
@@ -123,12 +148,14 @@ mod platform {
     }
 
     async fn register(name: &str, item: Item) -> zbus::Result<Connection> {
-        let bus = Builder::session()?
+        let mut builder = Builder::session()?
             .method_timeout(Duration::from_secs(5))
-            .name(name)?
-            .serve_at(ITEM_PATH, item)?
-            .build()
-            .await?;
+            .name(name)?;
+        if item.options.menu {
+            builder =
+                builder.serve_at(dbus_menu::PATH, dbus_menu::Menu::tray(item.events.clone()))?;
+        }
+        let bus = builder.serve_at(ITEM_PATH, item)?.build().await?;
         bus.call_method(
             Some(WATCHER),
             "/StatusNotifierWatcher",
@@ -185,15 +212,20 @@ mod platform {
 
         #[zbus(property)]
         fn item_is_menu(&self) -> bool {
-            false
+            self.options.menu
+        }
+
+        #[zbus(property)]
+        fn menu(&self) -> zbus::zvariant::ObjectPath<'static> {
+            zbus::zvariant::ObjectPath::from_static_str_unchecked(if self.options.menu {
+                dbus_menu::PATH
+            } else {
+                "/NO_DBUSMENU"
+            })
         }
 
         fn activate(&self, _x: i32, _y: i32) {
-            let _ = self.events.send(NativeUiEvent {
-                node_id: "root".into(),
-                kind: EventKind::Tray,
-                bounds: None,
-            });
+            emit(&self.events, EventKind::Tray);
         }
     }
 }
@@ -208,6 +240,7 @@ mod tests {
             title: "Editor".into(),
             icon: "accessories-text-editor".into(),
             tooltip: "Open document".into(),
+            menu: false,
         };
         assert!(item.valid());
         for icon in [
@@ -224,5 +257,29 @@ mod tests {
         item.icon = "org.demo.Editor".into();
         item.tooltip.push('\0');
         assert!(!item.valid());
+    }
+
+    #[test]
+    fn menu_is_opt_in_and_cancel_is_silent() {
+        let original = r#"{"title":"Editor","icon":"edit","tooltip":"Open"}"#;
+        assert!(!serde_json::from_str::<TrayOptions>(original).unwrap().menu);
+        for (flag, expected) in [
+            ("true", Some(true)),
+            ("false", Some(false)),
+            ("null", None),
+            ("1", None),
+        ] {
+            let json = format!(r#"{{"menu":{flag},{}"#, &original[1..]);
+            assert_eq!(
+                serde_json::from_str::<TrayOptions>(&json)
+                    .ok()
+                    .map(|o| o.menu),
+                expected
+            );
+        }
+        assert_eq!(command(0), None);
+        assert_eq!(command(1), Some(EventKind::Tray));
+        assert_eq!(command(2), Some(EventKind::TrayQuit));
+        assert_eq!(command(3), None);
     }
 }

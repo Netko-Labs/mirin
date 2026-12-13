@@ -9,9 +9,13 @@ import {
   type PowerMode,
   type TrayOptions,
 } from "../desktop.ts";
+import { type ClipboardCommand, clipboardServices } from "./desktop-clipboard.ts";
 import type { MenuGroup } from "./desktop-menu.ts";
+import { type SharingCommand, sharingServices } from "./desktop-sharing.ts";
 
 export type DesktopCommand =
+  | ClipboardCommand
+  | SharingCommand
   | {
       op:
         | "readText"
@@ -31,8 +35,11 @@ export type DesktopCommand =
   | { op: "openPath" | "revealPath"; path: string }
   | { op: "openDialog"; directory: boolean; multiple: boolean }
   | { op: "saveDialog"; directory: string; name: string }
-  | { op: "notify"; title: string; body: string }
-  | { op: "setTray"; tray: Required<TrayOptions> | null }
+  | { op: "confirm"; message: string; detail: string }
+  | { op: "idleSeconds" }
+  | { op: "setBadge"; count: number | null }
+  | { op: "notify" | "notifyAction"; title: string; body: string }
+  | { op: "setTray"; tray: (TrayOptions & { tooltip: string }) | null }
   | { op: "setApplicationMenu"; menus: MenuGroup[] }
   | { op: "setGlobalShortcuts"; shortcuts: GlobalShortcut[] }
   | { op: "setProgress"; value: number | null }
@@ -46,8 +53,14 @@ export type DesktopRequest = <T>(
 
 export type EventServices = Pick<
   DesktopServices,
+  | "watchIdle"
+  | "idleSeconds"
+  | "withIdleSleepPrevented"
+  | "preventIdleSleep"
+  | "notify"
   | "setTray"
   | "onTray"
+  | "onTrayQuit"
   | "setGlobalShortcuts"
   | "onGlobalShortcut"
   | "setApplicationMenu"
@@ -66,7 +79,7 @@ export function isText(value: unknown): value is string {
   return typeof value === "string" && value.isWellFormed() && !value.includes("\0");
 }
 
-function isPath(value: unknown): value is string {
+export function isPath(value: unknown): value is string {
   if (!isText(value) || /\p{Cc}/u.test(value)) return false;
   // Windows host paths are absolute disk paths. UNC and device paths are excluded.
   return process.platform === "win32" ? /^[a-z]:[\\/]/i.test(value) : value.startsWith("/");
@@ -149,6 +162,8 @@ export function desktopServices(request: DesktopRequest, events: EventServices):
   };
   return {
     ...events,
+    ...clipboardServices(request),
+    ...sharingServices(request),
     readText: () => request({ op: "readText" }, (value) => value === null || isText(value)),
     writeText: (text) => (isText(text) ? acknowledge({ op: "writeText", text }) : invalid()),
     openExternal(link) {
@@ -200,9 +215,13 @@ export function desktopServices(request: DesktopRequest, events: EventServices):
       value === null || (Number.isFinite(value) && value >= 0 && value <= 1)
         ? acknowledge({ op: "setProgress", value })
         : invalid(),
-    notify: (title, body) =>
-      isText(title) && title.trim() && isText(body)
-        ? acknowledge({ op: "notify", title, body })
+    confirm: (message, detail = "") =>
+      isText(message) && message.trim() && isText(detail)
+        ? request({ op: "confirm", message, detail }, (value) => typeof value === "boolean")
+        : invalid(),
+    setBadge: (count) =>
+      count === null || (Number.isInteger(count) && count >= 0 && count <= 0xffff_ffff)
+        ? acknowledge({ op: "setBadge", count })
         : invalid(),
     powerMode: () =>
       request(
@@ -213,7 +232,5 @@ export function desktopServices(request: DesktopRequest, events: EventServices):
           value === "balanced" ||
           value === "highPower",
       ),
-    preventIdleSleep: (enabled) =>
-      typeof enabled === "boolean" ? acknowledge({ op: "preventIdleSleep", enabled }) : invalid(),
   };
 }

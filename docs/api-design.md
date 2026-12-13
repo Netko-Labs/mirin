@@ -103,7 +103,7 @@ That layer is future work. See [runtime design, section 10](metal/spec.html#conf
 The owner approved the [desktop API](metal/desktop.md) and selectable
 read-only fields on 2026-12-12. The alpha includes `createApplication`, named windows,
 cancellable quit, per-host `desktop` services, launch forwarding, app paths,
-login items, native macOS application menus, local crash reports, update
+login items, native application menus, local crash reports, update
 staging, driver updates on Linux and Windows, application updates on macOS
 and Linux, `mirin-metal build` and `mirin-metal pack-update`.
 The menu API replaces a host's command list in one request. A listener
@@ -113,6 +113,14 @@ The [editor demo](../packages/mirin-metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`
 with a required `desktop` object. Existing custom transports can omit it.
+
+The [desktop services](metal/desktop.md) extend each host independently.
+Prompt cancellation returns false from `confirm` and null from file and
+window pickers. Notifications and tray actions report intent back to the
+driver, which owns the choice to reopen or quit. Rich clipboard methods
+accept explicit text fallbacks and PNG bytes. Window sharing requires a
+system picker and an explicit `stop()`. The [timeline](metal/diagnostics.md)
+is opt-in and records event metadata without input contents.
 
 Window placement belongs to `host.desktop`. `windowBounds()` and
 `setWindowBounds()` use the same `DesktopWindowBounds` shape so an app

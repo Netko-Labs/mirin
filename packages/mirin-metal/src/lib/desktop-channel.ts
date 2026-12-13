@@ -4,6 +4,7 @@ import { desktopEvents } from "./desktop-events.ts";
 import { type DesktopCommand, desktopServices } from "./desktop-wire.ts";
 
 interface Pending {
+  activation?: { received: boolean };
   timer: ReturnType<typeof setTimeout>;
   result(value: unknown): void;
   fail(code: DesktopErrorCode): void;
@@ -11,7 +12,12 @@ interface Pending {
 
 type DesktopCapabilities = Pick<
   Extract<NativeEvent, { type: "protocol" }>,
-  "applicationMenu" | "windowPlacement" | "desktopEvents"
+  | "applicationMenu"
+  | "windowPlacement"
+  | "desktopEvents"
+  | "clipboardFormats"
+  | "desktopActions"
+  | "windowSharing"
 >;
 
 interface DesktopChannel {
@@ -44,6 +50,9 @@ export function desktopChannel(
   let menus = false;
   let placement = false;
   let notifications = false;
+  let formats = false;
+  let actions = false;
+  let sharing = false;
   let nextId = 1;
   let handshake: ReturnType<typeof setTimeout> | undefined;
   const waiting: Array<() => void> = [];
@@ -73,12 +82,22 @@ export function desktopChannel(
     supported = version === 1;
     menus = capabilities.applicationMenu === true;
     placement = capabilities.windowPlacement === true;
+    sharing = capabilities.windowSharing === true;
+    actions = supported && capabilities.desktopActions === true;
+    formats = capabilities.clipboardFormats === true;
     notifications = supported && capabilities.desktopEvents === true;
     for (const send of waiting.splice(0)) send();
   }
 
-  function supports(op: DesktopCommand["op"]): boolean {
+  function supports(command: DesktopCommand): boolean {
+    const { op } = command;
+    if (op === "setTray" && command.tray?.menu) return actions;
     if (!supported) return false;
+    if (op === "idleSeconds" || op === "notifyAction" || op === "confirm" || op === "setBadge")
+      return actions;
+    if (op === "readHtml" || op === "writeHtml" || op === "readImage" || op === "writeImage")
+      return formats;
+    if (op === "shareWindow" || op === "shareFrame" || op === "stopSharing") return sharing;
     if (op === "setApplicationMenu") return menus;
     if (op === "windowBounds" || op === "setWindowBounds" || op === "setAlwaysOnTop")
       return placement;
@@ -102,7 +121,7 @@ export function desktopChannel(
     return new Promise<T>((resolve, reject) => {
       const fail = (code: DesktopErrorCode): void => reject(new DesktopError(code));
       const send = (): void => {
-        if (closed || !supports(command.op)) {
+        if (closed || !supports(command)) {
           fail(closed ? "unavailable" : "unsupported");
           return;
         }
@@ -112,18 +131,23 @@ export function desktopChannel(
         }
         const id = nextId++;
         const dialog =
+          command.op === "shareWindow" ||
+          command.op === "confirm" ||
           command.op === "openDialog" ||
           command.op === "saveDialog" ||
           command.op === "captureScreenshot" ||
           command.op === "setGlobalShortcuts";
         const timer = setTimeout(() => take(id)?.fail("timeout"), dialog ? dialogMs : requestMs);
+        const activation = command.op === "notifyAction" ? { received: false } : undefined;
         pending.set(id, {
+          activation,
           timer,
           fail,
           result(value) {
             if (accepts(value)) {
               // Install subscriptions before processing the next line of this same chunk.
               accepted?.(id, value);
+              if (activation?.received) events.receive({ type: "notification", id }, notifications);
               resolve(value);
             } else fail("protocol");
           },
@@ -150,6 +174,16 @@ export function desktopChannel(
       else transmit(line);
     },
     receive(record) {
+      // The portal can deliver a click before add_notification returns.
+      if (record.type === "notification") {
+        if (!actions || typeof record.id !== "number" || Object.keys(record).length !== 2)
+          return true;
+        const early = pending.get(record.id)?.activation;
+        if (early) {
+          early.received = true;
+          return true;
+        }
+      }
       if (record.type !== "desktop") return events.receive(record, notifications);
       const { id, result, error } = record;
       if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return true;

@@ -1,3 +1,4 @@
+import type { NativeEventTimeline } from "./event-timeline.ts";
 import type { TitleBarStyle } from "./types.ts";
 
 /**
@@ -158,4 +159,6 @@ export interface NativeHostOptions {
    * instead of inheriting it.
    */
   onStderr?: (line: string) => void;
+  /** Opt in to host frame tracing and a bounded, in-memory interaction timeline. */
+  timeline?: NativeEventTimeline;
 }

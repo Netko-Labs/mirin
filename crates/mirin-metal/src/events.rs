@@ -37,12 +37,16 @@ pub enum EventKind {
     SystemWake,
     /// A correlated response to the driver's desktop request.
     Desktop(crate::DesktopReply),
+    /// The user activated a notification submitted by this request.
+    Notification { id: u64 },
     /// The OS activated a global shortcut registered by this host.
     GlobalShortcut { id: String },
     /// An enabled command from the menu installed by this request.
     ApplicationMenu { revision: u64, id: String },
     /// The user activated the host's tray icon.
     Tray,
+    /// The user chose Quit from this host's tray menu.
+    TrayQuit,
     /// A `view` with `onPress` was clicked (or pressed from the keyboard),
     /// with the modifiers held.
     Press(Modifiers),
@@ -295,9 +299,10 @@ impl EventKind {
             EventKind::DisplayChange { .. } => "displayChange",
             EventKind::SystemSleep => "systemSleep",
             EventKind::SystemWake => "systemWake",
+            EventKind::Notification { .. } => "notification",
             EventKind::GlobalShortcut { .. } => "globalShortcut",
             EventKind::ApplicationMenu { .. } => "applicationMenu",
-            EventKind::Tray => "tray",
+            EventKind::Tray | EventKind::TrayQuit => "tray",
             EventKind::Change { .. } => "change",
             EventKind::Submit { .. } => "submit",
             EventKind::Key { .. } => "key",
@@ -338,9 +343,11 @@ impl EventKind {
             | EventKind::DisplayChange { .. }
             | EventKind::SystemSleep
             | EventKind::SystemWake
+            | EventKind::Notification { .. }
             | EventKind::GlobalShortcut { .. }
             | EventKind::ApplicationMenu { .. }
             | EventKind::Tray
+            | EventKind::TrayQuit
             | EventKind::Selection { .. }
             | EventKind::RunPress { .. }
             | EventKind::WindowKey { .. }

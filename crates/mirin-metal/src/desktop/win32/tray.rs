@@ -1,6 +1,9 @@
 //! One notification-area icon per host. Explorer may recreate the taskbar.
 use super::{DesktopError, EventWindow};
-use crate::{desktop::tray::TrayOptions, EventKind, NativeUiEvent};
+use crate::{
+    desktop::tray::{emit, windows_menu, TrayOptions},
+    EventKind, NativeUiEvent,
+};
 use std::{cell::Cell, future::Future, rc::Rc, sync::mpsc::Sender};
 use windows::{
     core::w,
@@ -14,7 +17,7 @@ use windows::{
             },
             WindowsAndMessaging::{
                 LoadIconW, RegisterWindowMessageW, IDI_APPLICATION, IDI_ERROR, IDI_INFORMATION,
-                IDI_QUESTION, IDI_SHIELD, IDI_WARNING, WM_APP,
+                IDI_QUESTION, IDI_SHIELD, IDI_WARNING, WM_APP, WM_CONTEXTMENU,
             },
         },
     },
@@ -86,18 +89,22 @@ fn add(item: &NOTIFYICONDATAW) -> Result<(), DesktopError> {
 struct Registration {
     window: EventWindow,
     current: Rc<Cell<Option<NOTIFYICONDATAW>>>,
+    menu: Rc<Cell<bool>>,
 }
 
 impl Registration {
     fn new(events: Sender<NativeUiEvent>) -> Result<Self, DesktopError> {
         let current = Rc::new(Cell::new(None));
         let shown = current.clone();
+        let menu = Rc::new(Cell::new(false));
+        let enabled = menu.clone();
+        let tracking = Cell::new(false);
         // SAFETY: Register a static name broadcast by a new Explorer instance.
         let recreated = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
         if recreated == 0 {
             return Err(DesktopError::Unavailable);
         }
-        let window = EventWindow::new(move |msg, _, l| {
+        let window = EventWindow::new(move |msg, w, l| {
             let Some(item) = shown.get() else {
                 return false;
             };
@@ -108,23 +115,33 @@ impl Registration {
             // With version 4, the high word holds the icon ID and the low
             // word selects either mouse or keyboard activation.
             let bits = l.0 as u32;
-            if msg == ACTIVATED
-                && bits >> 16 == ICON
-                && matches!(bits & 0xffff, NIN_SELECT | KEY_SELECT)
-            {
-                let _ = events.send(NativeUiEvent {
-                    node_id: "root".into(),
-                    kind: EventKind::Tray,
-                    bounds: None,
-                });
-                return true;
+            if msg != ACTIVATED || bits >> 16 != ICON {
+                return false;
             }
-            false
+            match bits & 0xffff {
+                NIN_SELECT | KEY_SELECT => emit(&events, EventKind::Tray),
+                WM_CONTEXTMENU if enabled.get() && !tracking.replace(true) => {
+                    let selected = windows_menu::popup(item.hWnd, w);
+                    tracking.set(false);
+                    // A nested menu loop can hide or remove the icon.
+                    if let Some(kind) = selected.filter(|_| enabled.get() && shown.get().is_some())
+                    {
+                        emit(&events, kind);
+                    }
+                }
+                _ => return false,
+            }
+            true
         })?;
-        Ok(Self { window, current })
+        Ok(Self {
+            window,
+            current,
+            menu,
+        })
     }
 
     fn update(&self, entry: TrayOptions) -> Result<(), DesktopError> {
+        let menu = entry.menu;
         let item = data(self.window.0, entry)?;
         // SAFETY: The registration owns the referenced callback window.
         // Re-add if Explorer restarted before its broadcast was delivered.
@@ -134,6 +151,7 @@ impl Registration {
             add(&item)?;
         }
         self.current.set(Some(item));
+        self.menu.set(menu);
         Ok(())
     }
 }
@@ -217,12 +235,14 @@ mod tests {
                     title: "Test".into(),
                     icon: "fallback".into(),
                     tooltip: String::new(),
+                    menu: false,
                 },
             )
             .unwrap(),
         ));
         send(2, NIN_SELECT);
         send(ICON, 0);
+        send(ICON, WM_CONTEXTMENU);
         send(ICON, NIN_SELECT);
         send(ICON, KEY_SELECT);
         registration.current.take();

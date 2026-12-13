@@ -1,12 +1,6 @@
 //! XDG desktop portals. All requests are async on sumi's foreground executor.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use ashpd::desktop::{
-    file_chooser::SelectedFiles,
-    notification::{Notification, NotificationProxy},
-    ResponseError,
-};
+use ashpd::desktop::{file_chooser::SelectedFiles, ResponseError};
 use ashpd::WindowIdentifier;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use sumi::{AsyncApp, WindowHandle};
@@ -114,20 +108,6 @@ pub(super) fn portal_error(error: ashpd::Error) -> DesktopError {
         ashpd::Error::Zbus(_) | ashpd::Error::NoResponse => DesktopError::Unavailable,
         _ => DesktopError::Failed,
     }
-}
-
-pub(super) async fn notify(title: String, body: String) -> Result<(), DesktopError> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let id = format!(
-        "mirin-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let proxy = NotificationProxy::new().await.map_err(portal_error)?;
-    proxy
-        .add_notification(&id, Notification::new(&title).body(body.as_str()))
-        .await
-        .map_err(portal_error)
 }
 
 #[cfg(test)]

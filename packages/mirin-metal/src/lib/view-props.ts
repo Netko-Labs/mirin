@@ -17,6 +17,7 @@ import type {
   ViewStyle,
 } from "../types.ts";
 import { type AccessNodeProps, accessOf } from "./access-props.ts";
+import { dragFilesForHost } from "./file-transfers.ts";
 import { wireJson, wireNumber } from "./wire.ts";
 
 export interface ViewNodeProps {
@@ -694,16 +695,8 @@ export function viewHeadJson(
         }
         break;
       case "dragFiles": {
-        const { dragFiles } = props;
-        if (dragFiles && dragFiles.paths.length > 0) {
-          put(SLOT.dragFiles, {
-            paths: [...dragFiles.paths],
-            ...(dragFiles.icon !== undefined ? { icon: dragFiles.icon } : {}),
-            ...(dragFiles.iconSize !== undefined
-              ? { iconSize: Math.round(dragFiles.iconSize) }
-              : {}),
-          });
-        }
+        const files = dragFilesForHost(props.dragFiles);
+        if (files) put(SLOT.dragFiles, files);
         break;
       }
       case "accessibilityRole":
