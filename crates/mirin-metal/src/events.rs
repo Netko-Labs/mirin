@@ -20,6 +20,12 @@ pub struct NativeUiEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventKind {
+    /// A correlated response to the driver's desktop request.
+    Desktop(crate::DesktopReply),
+    /// A global shortcut activated through this host's portal session.
+    GlobalShortcut { id: String },
+    /// The user activated the host's tray icon.
+    Tray,
     /// A `view` with `onPress` was clicked (or pressed from the keyboard),
     /// with the modifiers held.
     Press(Modifiers),
@@ -268,6 +274,9 @@ impl EventKind {
     pub fn name(&self) -> &'static str {
         match self {
             EventKind::Press(_) => "press",
+            EventKind::Desktop(_) => "desktop",
+            EventKind::GlobalShortcut { .. } => "globalShortcut",
+            EventKind::Tray => "tray",
             EventKind::Change { .. } => "change",
             EventKind::Submit { .. } => "submit",
             EventKind::Key { .. } => "key",
@@ -304,6 +313,9 @@ impl EventKind {
     pub fn value(&self) -> Option<&str> {
         match self {
             EventKind::Press(_)
+            | EventKind::Desktop(_)
+            | EventKind::GlobalShortcut { .. }
+            | EventKind::Tray
             | EventKind::Selection { .. }
             | EventKind::RunPress { .. }
             | EventKind::WindowKey { .. }

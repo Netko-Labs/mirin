@@ -137,6 +137,7 @@ pub fn run(
                     return;
                 };
                 let mut drive = Drive::new(Some(window), events, None, access);
+                drive.desktop.surface = options.surface.is_some();
                 drive.desynced = first.desynced;
                 if !first.rest.is_empty() && !drive.turn(first.rest, cx).await {
                     return;
@@ -652,6 +653,7 @@ const HELD_SCROLLS: usize = 64;
 
 /// The window (when one is shown) and what the driver sent while none was.
 struct Drive {
+    desktop: crate::desktop::Desktop,
     window: Option<WindowHandle<RootView>>,
     events: mpsc::Sender<NativeUiEvent>,
     /// Deferred hosts only: what opening and hiding need.
@@ -802,6 +804,7 @@ impl Drive {
         access: UnboundedSender<SimCommand>,
     ) -> Self {
         Self {
+            desktop: crate::desktop::Desktop::default(),
             window,
             events,
             resident,
@@ -889,6 +892,11 @@ impl Drive {
                 continue;
             }
             match message {
+                HostMessage::Driver(DriverMessage::Desktop(request)) => {
+                    self.desktop
+                        .dispatch(request, self.window, self.events.clone(), cx)
+                        .await;
+                }
                 HostMessage::Driver(DriverMessage::Tree(tree)) => turn.trees.whole(*tree),
                 HostMessage::Driver(DriverMessage::Patch(ops)) => turn.trees.patch(ops),
                 HostMessage::Driver(DriverMessage::Sim(command)) => self.pending.push_back(command),
@@ -1226,6 +1234,7 @@ impl Drive {
         match opened {
             Some(window) => {
                 self.window = Some(window);
+                self.desktop.surface = options.surface.is_some();
                 // What was asked of its scroll views before it was there.
                 let scrolls = std::mem::take(&mut self.held_scrolls);
                 let focus = self.held_focus.take();

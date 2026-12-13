@@ -18,7 +18,11 @@
 import { driverEnv } from "./launch.ts";
 import { cachedBundle, claimBuild } from "./lib/bundle-cache.ts";
 
-const USAGE = "usage: mirin-metal run [--dev] [bun flags] <entry> [args…]";
+const USAGE = [
+  "usage: mirin-metal run [--dev] [bun flags] <entry> [args…]",
+  "       mirin-metal build <entry> --id <app.id> --host <binary> --out <new directory>",
+  "       Linux build options: [--scheme <url-scheme>] [--mime <type/subtype>]",
+].join("\n");
 /** The builder's own verb (`mirin-metal __bundle <entry>`), started by `run`. */
 const BUILD = "__bundle";
 /** How long the builder waits before it builds: the app it was started beside is starting. */
@@ -75,6 +79,17 @@ async function buildInBackground(entry: string, env: Record<string, string>): Pr
 }
 
 const [verb, ...rest] = Bun.argv.slice(2);
+if (verb === "build") {
+  const { buildApplication, parseBuild } = await import("./lib/build-application.ts");
+  try {
+    console.log(await buildApplication(parseBuild(rest)));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Metal application build failed");
+    console.error(USAGE);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 if (verb === BUILD) {
   const [entry = ""] = rest;
   await Bun.sleep(BUILD_DELAY_MS);

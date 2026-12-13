@@ -1,7 +1,7 @@
 import type { NativeEvent } from "../types.ts";
 
 type Protocol = Extract<NativeEvent, { type: "protocol" }>;
-type Capability = Exclude<keyof Protocol, "type" | "nodeId" | "patches">;
+type Capability = Exclude<keyof Protocol, "type" | "nodeId" | "patches" | "desktop">;
 
 // Keep the allowlist exhaustive as capabilities are added to NativeEvent.
 // A newer host may also send flags this driver doesn't understand.
@@ -53,6 +53,7 @@ export function parseProtocol(record: Record<string, unknown>): Protocol | null 
   )
     return null;
   const event: Protocol = { type: "protocol", nodeId, patches };
+  if (record.desktop === 1) event.desktop = 1;
   for (const capability of CAPABILITIES) {
     if (record[capability] === true) event[capability] = true;
   }

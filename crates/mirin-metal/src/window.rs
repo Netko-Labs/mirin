@@ -73,6 +73,8 @@ impl Default for NativeUiOptions {
 /// What a driver sends to the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DriverMessage {
+    /// A correlated OS service or window command (`{"desktop": {...}}`).
+    Desktop(crate::DesktopRequest),
     /// Replace the rendered tree (last write wins per tick).
     Tree(Box<NodeSpec>),
     /// Change the tree in place (`patch/`); patches apply in order, after

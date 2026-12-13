@@ -113,6 +113,11 @@ struct SizeRequest {
 }
 
 fn parse_host_line(line: &str) -> Result<HostLine, String> {
+    if line.trim_start().starts_with("{\"desktop\"") {
+        return mirin_metal::DesktopRequest::parse(line)
+            .map(DriverMessage::Desktop)
+            .map(HostLine::Window);
+    }
     if line.trim_start().starts_with("{\"open\"") {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -381,6 +386,17 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
 
 /// One interaction event as the line the driver reads.
 fn event_line(event: &NativeUiEvent) -> serde_json::Value {
+    if let EventKind::GlobalShortcut { id } = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "id":id});
+    }
+    if let EventKind::Tray = &event.kind {
+        return serde_json::json!({"type":event.kind.name(), "action":"activate"});
+    }
+    if let EventKind::Desktop(reply) = &event.kind {
+        let mut line = serde_json::json!(reply);
+        line["type"] = serde_json::json!(event.kind.name());
+        return line;
+    }
     let mut line = serde_json::json!({ "type": event.kind.name(), "nodeId": event.node_id });
     if let Some(value) = event.kind.value() {
         line["value"] = serde_json::Value::String(value.to_string());
@@ -780,6 +796,8 @@ fn main() {
         "type": "protocol",
         "nodeId": "root",
         "patches": PATCH_PROTOCOL,
+        // Correlated OS service requests. An operation may still be unsupported.
+        "desktop": 1,
         // This host takes the `settle` simulation and answers `settled`.
         "settle": true,
         // And the `activate` and `deactivate` window simulations.

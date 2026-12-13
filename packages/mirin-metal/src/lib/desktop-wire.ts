@@ -1,0 +1,175 @@
+/** The desktop:1 commands and their distinct reply types. */
+import {
+  type DesktopDisplay,
+  DesktopError,
+  type DesktopServices,
+  type GlobalShortcut,
+  type PowerMode,
+  type TrayOptions,
+} from "../desktop.ts";
+
+export type DesktopCommand =
+  | {
+      op:
+        | "readText"
+        | "displays"
+        | "focus"
+        | "minimize"
+        | "toggleZoom"
+        | "toggleFullScreen"
+        | "captureScreenshot"
+        | "powerMode";
+    }
+  | { op: "writeText"; text: string }
+  | { op: "openExternal"; url: string }
+  | { op: "openPath" | "revealPath"; path: string }
+  | { op: "openDialog"; directory: boolean; multiple: boolean }
+  | { op: "saveDialog"; directory: string; name: string }
+  | { op: "notify"; title: string; body: string }
+  | { op: "setTray"; tray: Required<TrayOptions> | null }
+  | { op: "setGlobalShortcuts"; shortcuts: GlobalShortcut[] }
+  | { op: "setProgress"; value: number | null }
+  | { op: "preventIdleSleep"; enabled: boolean };
+
+export type DesktopRequest = <T>(
+  command: DesktopCommand,
+  accepts: (value: unknown) => value is T,
+  accepted?: (id: number, result: T) => void,
+) => Promise<T>;
+
+export type EventServices = Pick<
+  DesktopServices,
+  "setTray" | "onTray" | "setGlobalShortcuts" | "onGlobalShortcut"
+>;
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isText(value: unknown): value is string {
+  // JSON can carry isolated UTF-16 surrogates, but the host needs UTF-8.
+  return typeof value === "string" && value.isWellFormed() && !value.includes("\0");
+}
+
+function isPath(value: unknown): value is string {
+  if (!isText(value) || /\p{Cc}/u.test(value)) return false;
+  // Windows host paths are absolute disk paths. UNC and device paths are excluded.
+  return process.platform === "win32" ? /^[a-z]:[\\/]/i.test(value) : value.startsWith("/");
+}
+
+function selectedPath(value: unknown): value is string | null {
+  return value === null || isPath(value);
+}
+
+function isName(value: unknown): value is string {
+  return (
+    isText(value) &&
+    value.trim() !== "" &&
+    value !== "." &&
+    value !== ".." &&
+    !/[\p{Cc}\\/:]/u.test(value)
+  );
+}
+
+function externalUrl(value: unknown): string | null {
+  if (!isText(value) || /[\p{Cc}\s\\]/u.test(value) || !/^https?:\/\/[^/]/i.test(value))
+    return null;
+  const url = URL.parse(value);
+  return url?.hostname && !url.username && !url.password ? url.href : null;
+}
+
+function hasBounds(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const { x, y, width, height } = value;
+  return (
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    typeof width === "number" &&
+    Number.isFinite(width) &&
+    width > 0 &&
+    typeof height === "number" &&
+    Number.isFinite(height) &&
+    height > 0
+  );
+}
+
+function isDisplay(value: unknown): value is DesktopDisplay {
+  if (!isRecord(value) || !hasBounds(value) || !hasBounds(value.workArea)) return false;
+  const { id, scale } = value;
+  return (
+    typeof id === "number" &&
+    Number.isSafeInteger(id) &&
+    id >= 0 &&
+    (scale === null || (typeof scale === "number" && Number.isFinite(scale) && scale > 0))
+  );
+}
+
+export function invalid(): Promise<never> {
+  return Promise.reject(new DesktopError("invalid"));
+}
+
+export function desktopServices(request: DesktopRequest, events: EventServices): DesktopServices {
+  const acknowledge = async (command: DesktopCommand): Promise<void> => {
+    await request(command, (result) => result === null);
+  };
+  return {
+    ...events,
+    readText: () => request({ op: "readText" }, (value) => value === null || isText(value)),
+    writeText: (text) => (isText(text) ? acknowledge({ op: "writeText", text }) : invalid()),
+    openExternal(link) {
+      const url = externalUrl(link);
+      return url ? acknowledge({ op: "openExternal", url }) : invalid();
+    },
+    openPath: (path) => (isPath(path) ? acknowledge({ op: "openPath", path }) : invalid()),
+    revealPath: (path) => (isPath(path) ? acknowledge({ op: "revealPath", path }) : invalid()),
+    displays: () =>
+      request(
+        { op: "displays" },
+        (value): value is DesktopDisplay[] => Array.isArray(value) && value.every(isDisplay),
+      ),
+    focus: () => acknowledge({ op: "focus" }),
+    minimize: () => acknowledge({ op: "minimize" }),
+    toggleZoom: () => acknowledge({ op: "toggleZoom" }),
+    toggleFullScreen: () => acknowledge({ op: "toggleFullScreen" }),
+    openDialog(options = {}) {
+      if (!isRecord(options)) return invalid();
+      const { directory = false, multiple = false } = options;
+      if (typeof directory !== "boolean" || typeof multiple !== "boolean") return invalid();
+      return request(
+        { op: "openDialog", directory, multiple },
+        (value): value is string[] | null =>
+          value === null ||
+          (Array.isArray(value) &&
+            value.length > 0 &&
+            (multiple || value.length === 1) &&
+            value.every(isPath)),
+      );
+    },
+    saveDialog(options) {
+      if (!isRecord(options)) return invalid();
+      const { directory, name } = options;
+      if (!isPath(directory) || !isName(name)) return invalid();
+      return request({ op: "saveDialog", directory, name }, selectedPath);
+    },
+    captureScreenshot: () => request({ op: "captureScreenshot" }, selectedPath),
+    setProgress: (value) =>
+      value === null || (Number.isFinite(value) && value >= 0 && value <= 1)
+        ? acknowledge({ op: "setProgress", value })
+        : invalid(),
+    notify: (title, body) =>
+      isText(title) && title.trim() && isText(body)
+        ? acknowledge({ op: "notify", title, body })
+        : invalid(),
+    powerMode: () =>
+      request(
+        { op: "powerMode" },
+        (value): value is PowerMode =>
+          value === "unknown" ||
+          value === "lowPower" ||
+          value === "balanced" ||
+          value === "highPower",
+      ),
+    preventIdleSleep: (enabled) =>
+      typeof enabled === "boolean" ? acknowledge({ op: "preventIdleSleep", enabled }) : invalid(),
+  };
+}

@@ -15,6 +15,8 @@ sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, featur
 sumi-platform = { path = "../../forks/sumi/crates/sumi-platform", default-features = false, features = ["font-kit", "wayland", "x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Use the engine's URL parser for desktop commands and portal file URIs.
+url = "2"
 # Async channel that wakes the window when the driver sends (already in sumi's tree).
 futures = "0.3"
 # The engine's startup milestones in the trace (src/trace.rs; already in sumi's tree).
@@ -31,6 +33,13 @@ pprof = { version = "0.15", optional = true }
 # Ask the Wayland compositor which GPU it composites on (src/gpu.rs). Both are
 # already in sumi's dependency tree.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Use sumi's portal and D-Bus clients for desktop services and status items.
+ashpd = { version = "0.13", default-features = false, features = [
+    "async-io", "file_chooser", "notification", "open_uri", "global_shortcuts", "screenshot",
+] }
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+# Read the existing X11 window id for portal parenting.
+raw-window-handle = "0.6"
 # The frame type sumi accepts for software embeds.
 image = { version = "0.25", default-features = false }
 wayland-client = "0.31"
@@ -43,8 +52,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 ash = "0.38"
 # The embed's socket to its producer, with the dmabufs it passes (src/embed/);
 # the version sumi's tree already builds. `time` for the monotonic clock a
-# `presented` message carries.
-rustix = { version = "1", features = ["net", "time"] }
+# `presented` message carries. `fs` opens a nonblocking portal descriptor.
+rustix = { version = "1", features = ["fs", "net", "time"] }
 # Publish the accessibility tree over AT-SPI (src/access/linux.rs), so Orca
 # reads Metal's UI; on zbus 5, which sumi's tree already builds.
 accesskit_unix = "0.24"

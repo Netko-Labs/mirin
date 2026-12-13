@@ -98,6 +98,17 @@ The accepted window configuration design (2026-10-29) also describes a
 manifest with per-window view modules, app identity and capability grants.
 That layer is future work. See [runtime design, section 10](metal/spec.html#config).
 
+## Desktop services and distribution
+
+The [desktop API proposal](metal/desktop.md) is implemented in the alpha
+and awaits owner sign-off. It covers `createApplication`, named windows,
+cancellable quit, per-host `desktop` services, launch forwarding, app paths,
+login items, local crash reports, update staging and `mirin-metal build`.
+The [editor demo](../packages/mirin-metal/demo/editor.tsx) exercises the
+window and file APIs. Existing applications can keep using a single
+`spawnNativeHost` transport. Its return type extends `NativeHostTransport`
+with a required `desktop` object. Existing custom transports can omit it.
+
 ## 1a2. Embedded surfaces
 
 `Embed` and `EmbedProps` are implemented in the alpha. The public API

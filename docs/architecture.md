@@ -65,7 +65,18 @@ A deferred host starts the engine with no window. `open()` shows a window,
 `hide()` removes it while keeping the host, fonts, GPU state and latest tree,
 and another `open()` can show it again. Hiding keeps the transport alive.
 The driver receives exit information through `onExit` and closure through
-`onClose`.
+`onClose`. Native closure unmounts the React root once and runs effect
+cleanup. The optional `createApplication` registry in Bun owns one transport
+per named regular window, asks for close consent and coordinates quit.
+On macOS and Linux a primary instance can use a SQLite write transaction
+for process ownership and a private Unix socket for launch arguments.
+
+Each host negotiates its own desktop request channel. Replies carry a
+request ID scoped to that process. The driver validates them separately
+from tree events. The Rust event loop dispatches requests on the UI thread.
+File choosers can wait for a person without blocking another host or
+stopping rendering. Linux portal and status item callbacks send events
+through the existing host channels.
 
 On Linux a host may create a Wayland layer or session-lock surface. Each
 targets one output. A lock surface requires an explicit `unlock()`. A host
@@ -81,6 +92,10 @@ point with production React by default and can reuse a cached bundle.
 `--dev` runs source with development React. The application supplies a
 compatible host binary. The [release workflow](../RELEASING.md) verifies a
 source archive that builds the host offline.
+
+`mirin-metal build` compiles an app for the current machine and places the
+supplied host beside the standalone driver. The [desktop guide](metal/desktop.md)
+covers the resulting layout, platform integration and update staging.
 
 For automated checks use the host's simulation channel. Set
 `MIRIN_METAL_CHECK=1` for deterministic interactions and wait for the

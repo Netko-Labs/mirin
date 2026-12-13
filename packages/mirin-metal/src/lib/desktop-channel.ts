@@ -1,0 +1,144 @@
+import { DesktopError, type DesktopErrorCode, type DesktopServices } from "../desktop.ts";
+import { desktopEvents } from "./desktop-events.ts";
+import { type DesktopCommand, desktopServices } from "./desktop-wire.ts";
+
+interface Pending {
+  timer: ReturnType<typeof setTimeout>;
+  result(value: unknown): void;
+  fail(code: DesktopErrorCode): void;
+}
+
+interface DesktopChannel {
+  services: DesktopServices;
+  announce(version: 1 | undefined): void;
+  command(line: string): void;
+  receive(record: Record<string, unknown>): boolean;
+  close(): void;
+}
+
+function hostError(value: unknown): DesktopErrorCode {
+  switch (value) {
+    case "invalid":
+    case "unavailable":
+    case "unsupported":
+    case "failed":
+      return value;
+    default:
+      return "protocol";
+  }
+}
+
+/** A host has one channel for its lifetime, even across deferred window opens. */
+export function desktopChannel(
+  write: (line: string) => number | undefined | Promise<unknown>,
+  { handshakeMs = 5_000, requestMs = 30_000, dialogMs = 15 * 60_000 } = {},
+): DesktopChannel {
+  let closed = false;
+  let supported: boolean | undefined;
+  let nextId = 1;
+  let handshake: ReturnType<typeof setTimeout> | undefined;
+  const waiting: Array<() => void> = [];
+  const pending = new Map<number, Pending>();
+
+  function close(): void {
+    if (closed) return;
+    closed = true;
+    events.close();
+    announce(undefined);
+    for (const id of pending.keys()) take(id)?.fail("unavailable");
+  }
+
+  function transmit(line: string): void {
+    if (closed) return;
+    // A closed pipe can surface on either the write or its asynchronous flush.
+    try {
+      const flushed = write(line);
+      if (flushed instanceof Promise) void flushed.catch(close);
+    } catch {
+      close();
+    }
+  }
+
+  function announce(version: 1 | undefined): void {
+    clearTimeout(handshake);
+    supported = version === 1;
+    for (const send of waiting.splice(0)) send();
+  }
+
+  function take(id: number): Pending | undefined {
+    const entry = pending.get(id);
+    if (entry) {
+      pending.delete(id);
+      clearTimeout(entry.timer);
+    }
+    return entry;
+  }
+
+  function request<T>(
+    command: DesktopCommand,
+    accepts: (value: unknown) => value is T,
+    accepted?: (id: number, result: T) => void,
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const fail = (code: DesktopErrorCode): void => reject(new DesktopError(code));
+      const send = (): void => {
+        if (closed || !supported) {
+          fail(closed ? "unavailable" : "unsupported");
+          return;
+        }
+        if (!Number.isSafeInteger(nextId)) {
+          fail("failed");
+          return;
+        }
+        const id = nextId++;
+        const dialog =
+          command.op === "openDialog" ||
+          command.op === "saveDialog" ||
+          command.op === "captureScreenshot" ||
+          command.op === "setGlobalShortcuts";
+        const timer = setTimeout(() => take(id)?.fail("timeout"), dialog ? dialogMs : requestMs);
+        pending.set(id, {
+          timer,
+          fail,
+          result(value) {
+            if (accepts(value)) {
+              // Install subscriptions before processing the next line of this same chunk.
+              accepted?.(id, value);
+              resolve(value);
+            } else fail("protocol");
+          },
+        });
+        transmit(JSON.stringify({ desktop: { id, ...command } }));
+      };
+      if (supported !== undefined || closed) return send();
+      // A host older than the patch protocol stays silent. Do not send it a
+      // command it would misinterpret as a tree. A late word enables later calls.
+      waiting.push(send);
+      handshake ??= setTimeout(() => announce(undefined), handshakeMs);
+    });
+  }
+
+  const events = desktopEvents(request);
+  return {
+    services: desktopServices(request, events.services),
+    close,
+    announce,
+    command(line) {
+      // A deferred open or hide must not overtake a desktop request waiting
+      // for negotiation. Hosts with no queued requests get commands at once.
+      if (waiting.length) waiting.push(() => transmit(line));
+      else transmit(line);
+    },
+    receive(record) {
+      if (record.type !== "desktop") return events.receive(record);
+      const { id, result, error } = record;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return true;
+      const item = take(id);
+      if (!item) return true;
+      if ("error" in record) item.fail("result" in record ? "protocol" : hostError(error));
+      else if ("result" in record) item.result(result);
+      else item.fail("protocol");
+      return true;
+    },
+  };
+}

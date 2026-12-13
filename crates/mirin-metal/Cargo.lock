@@ -190,6 +190,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.1",
  "serde",
+ "serde_repr",
  "zbus",
 ]
 
@@ -2169,10 +2170,12 @@ dependencies = [
  "accesskit_consumer 0.39.2",
  "accesskit_unix",
  "ash",
+ "ashpd",
  "futures",
  "image",
  "log",
  "pprof",
+ "raw-window-handle",
  "rustix",
  "serde",
  "serde_json",
@@ -2181,9 +2184,11 @@ dependencies = [
  "sumi-wgpu",
  "tempfile",
  "ttf-parser",
+ "url",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "zbus",
 ]
 
 [[package]]

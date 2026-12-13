@@ -81,7 +81,11 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   const appearance = new AppearanceStore();
   const scale = new ScaleStore();
   const said = new ProtocolStore();
-  const controls = new WindowControls((line) => transport.send(line));
+  let disposed = false;
+  const send = (line: string): void => {
+    if (!disposed) transport.send(line);
+  };
+  const controls = new WindowControls(send);
   const container: Container = {
     kind: "root",
     children: [],
@@ -94,7 +98,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   };
   // A host that says its protocol first gets the first tree once, after it has said it.
   const awaitHost = announces(transport);
-  const sync = new TreeSync(container, (line) => transport.send(line), fields, { awaitHost });
+  const sync = new TreeSync(container, send, fields, { awaitHost });
   let silence: ReturnType<typeof setTimeout> | null = awaitHost
     ? setTimeout(() => {
         silence = null;
@@ -120,6 +124,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   // as React DOM does: a press right after typing then sees the typed text,
   // not the handlers of a render that hadn't caught up yet.
   transport.onEvent((event) => {
+    if (disposed) return;
     try {
       if (DISCRETE.has(event.type)) syncReconciler.flushSyncFromReconciler(() => dispatch(event));
       else dispatch(event);
@@ -290,17 +295,29 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
     null,
   );
 
+  // Either side can end the window. Mark it disposed before effect cleanups
+  // run, since releasing window controls normally sends another host line.
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    heard();
+    syncReconciler.flushSyncFromReconciler(() =>
+      reconciler.updateContainer(null, root, null, null),
+    );
+  }
+  transport.onClose(dispose);
+
   return {
     unmount() {
-      heard();
-      reconciler.updateContainer(null, root, null, null);
+      if (disposed) return;
+      dispose();
       transport.close();
     },
     lastTree() {
       return sync.lastTree();
     },
     nodeId(testID) {
-      return sync.nodeId(testID);
+      return disposed ? undefined : sync.nodeId(testID);
     },
   };
 }

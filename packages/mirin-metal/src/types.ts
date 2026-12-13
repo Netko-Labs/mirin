@@ -5,6 +5,7 @@
  */
 
 import type { ReactNode, Ref } from "react";
+import type { DesktopServices } from "./desktop.ts";
 
 /** `#RGB`, `#RRGGBB`, or `#RRGGBBAA`. */
 export type Color = string;
@@ -1174,6 +1175,8 @@ export type NativeEvent =
       type: "protocol";
       nodeId: "root";
       patches: number;
+      /** The host accepts correlated desktop requests over stdio. */
+      desktop?: 1;
       settle?: boolean;
       activation?: boolean;
       rebase?: boolean;
@@ -1408,6 +1411,8 @@ export interface HostExit {
  * capability (`spawnNativeHost(binary, { capabilities: ["shell.toplevels"] })`).
  */
 export interface NativeHostTransport extends NativeTransport {
+  /** Always present on the transport returned by spawnNativeHost. */
+  readonly desktop?: DesktopServices;
   /**
    * The host process ended, and how; alongside `onClose`, for a driver that
    * logs why its window went away. A listener added after it ended hears it now.
@@ -1479,6 +1484,11 @@ export interface NativeHostTransport extends NativeTransport {
    * whose `protocol` event does not say `caretBlink` refuses the line (on stderr).
    */
   setCaretBlink(on: boolean): void;
+}
+
+/** A spawned host checks desktop support before sending any desktop request. */
+export interface DesktopHostTransport extends NativeHostTransport {
+  readonly desktop: DesktopServices;
 }
 
 /** What a window is: what `open()` takes for a host spawned deferred. */

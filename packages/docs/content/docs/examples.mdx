@@ -17,6 +17,19 @@ bun demo/counter.tsx
 Follow a press from `onPress` to `useState` and back to the number in the
 window. [Read the counter source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/counter.tsx).
 
+## Two-window text editor
+
+```bash
+cd packages/mirin-metal
+bun demo/editor.tsx
+```
+
+Type in one window and press **Quit** to try the unsaved changes check.
+Use **Open** and **Save as** to try the native file picker. Linux needs a
+session bus and an XDG FileChooser portal. On Linux and macOS, launching
+the demo again with a text file opens it in the same application.
+[Read the editor source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/editor.tsx).
+
 ## Component gallery
 
 ```bash

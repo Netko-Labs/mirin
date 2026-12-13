@@ -4,11 +4,14 @@
  */
 
 import type { NativeHostOptions } from "./host-options.ts";
+import { desktopChannel } from "./lib/desktop-channel.ts";
 import { markAnnounces } from "./lib/handshake.ts";
 import { nativeEventFromRecord } from "./lib/native-events.ts";
+import { markRequestedClose } from "./lib/requested-close.ts";
 import { parseToplevelEvent, toplevelCommand } from "./lib/toplevels.ts";
+import { tell } from "./lib/transport-listeners.ts";
 import { exclusiveZoneLine } from "./lib/wire.ts";
-import type { HostExit, NativeEvent, NativeHostTransport, ToplevelEvent } from "./types.ts";
+import type { DesktopHostTransport, HostExit, NativeEvent, ToplevelEvent } from "./types.ts";
 
 export type {
   LayerSurfaceOptions,
@@ -39,7 +42,7 @@ export function parseNativeEvent(line: string): NativeEvent | null {
 export function spawnNativeHost(
   binaryPath: string,
   options: NativeHostOptions = {},
-): NativeHostTransport {
+): DesktopHostTransport {
   // Bun.spawn's default environment is the one the process started with;
   // pass the live `process.env` so runtime assignments reach the host.
   const env: Record<string, string> = {};
@@ -79,27 +82,20 @@ export function spawnNativeHost(
   if (options.onStderr && child.stderr instanceof ReadableStream) {
     void forwardLines(child.stderr, options.onStderr);
   }
+  const desktop = desktopChannel((line) => {
+    child.stdin.write(`${line}\n`);
+    return child.stdin.flush();
+  });
   const listeners: Array<(event: NativeEvent) => void> = [];
   // The host's word on patches, kept: it is said once, as the host starts,
   // and a host kept warm said it long before anything rendered into it.
   let protocol: NativeEvent | null = null;
   const toplevelListeners: Array<(event: ToplevelEvent) => void> = [];
   const closeListeners: Array<() => void> = [];
-  // A listener is the app's code, called from a reader nothing awaits: a throw
-  // would be an unhandled rejection, which ends the driver and leaves the host
-  // with a window nobody answers.
-  const tell = <T>(all: Array<(value: T) => void>, value: T): void => {
-    for (const listener of all) {
-      try {
-        listener(value);
-      } catch (error) {
-        console.error("[mirin-metal] a transport listener threw:", error);
-      }
-    }
-  };
   const exitListeners: Array<(exit: HostExit) => void> = [];
   let exit: HostExit | null = null;
   void child.exited.then(() => {
+    desktop.close();
     exit = {
       code: child.signalCode ? null : child.exitCode,
       // Typed as a number by some Bun versions' types; at run time it's a name ("SIGSEGV").
@@ -111,7 +107,7 @@ export function spawnNativeHost(
 
   void forwardLines(child.stdout, (line) => {
     const record = parseRecord(line);
-    if (!record) return;
+    if (!record || desktop.receive(record)) return;
     const toplevel = parseToplevelEvent(record);
     if (toplevel) {
       tell(toplevelListeners, toplevel);
@@ -119,14 +115,19 @@ export function spawnNativeHost(
     }
     const event = nativeEventFromRecord(record);
     if (event) {
-      if (event.type === "protocol") protocol = event;
+      if (event.type === "protocol") {
+        protocol = event;
+        desktop.announce(event.desktop);
+      }
       tell(listeners, event);
     }
-  });
+  }).then(desktop.close, desktop.close);
 
   // The host's first line says which patch protocol it takes (or a host
   // from before patches says nothing): the first tree waits for it.
-  return markAnnounces<NativeHostTransport>({
+  const transport = markAnnounces<DesktopHostTransport>({
+    desktop: desktop.services,
+    // The renderer keeps its independent first-tree fallback for old hosts.
     send(treeJson) {
       child.stdin.write(`${treeJson}\n`);
       void child.stdin.flush();
@@ -145,65 +146,57 @@ export function spawnNativeHost(
       else exitListeners.push(listener);
     },
     simulate(command) {
-      child.stdin.write(`${JSON.stringify({ sim: command })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ sim: command }));
     },
     onToplevel(listener) {
       toplevelListeners.push(listener);
     },
     toplevel(id, action) {
-      child.stdin.write(`${toplevelCommand(id, action)}\n`);
-      void child.stdin.flush();
+      desktop.command(toplevelCommand(id, action));
     },
     unlock() {
-      child.stdin.write('{"unlock":true}\n');
-      void child.stdin.flush();
+      desktop.command('{"unlock":true}');
     },
     setTitle(title) {
-      child.stdin.write(`${JSON.stringify({ title })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ title }));
     },
     setSize(width, height) {
       const size = {
         width: Math.max(1, Math.round(width)),
         height: Math.max(1, Math.round(height)),
       };
-      child.stdin.write(`${JSON.stringify({ size })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ size }));
     },
     setMinSize(width, height) {
       const minSize = {
         width: Math.max(1, Math.round(width)),
         height: Math.max(1, Math.round(height)),
       };
-      child.stdin.write(`${JSON.stringify({ minSize })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ minSize }));
     },
     setExclusiveZone(zone) {
-      child.stdin.write(`${exclusiveZoneLine(zone)}\n`);
-      void child.stdin.flush();
+      desktop.command(exclusiveZoneLine(zone));
     },
     open(window) {
-      child.stdin.write(`${JSON.stringify({ open: window })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ open: window }));
     },
     hide() {
-      child.stdin.write('{"hide":true}\n');
-      void child.stdin.flush();
+      desktop.command('{"hide":true}');
     },
     setReduceMotion(reduce) {
-      child.stdin.write(`${JSON.stringify({ reduceMotion: reduce === true })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ reduceMotion: reduce === true }));
     },
     setCaretBlink(on) {
-      child.stdin.write(`${JSON.stringify({ caretBlink: on === true })}\n`);
-      void child.stdin.flush();
+      desktop.command(JSON.stringify({ caretBlink: on === true }));
     },
     close() {
+      if (!exit) markRequestedClose(transport);
+      desktop.close();
       void child.stdin.end();
       child.kill();
     },
   });
+  return transport;
 }
 
 /** Read a byte stream as text and hand each complete line to `onLine`. */

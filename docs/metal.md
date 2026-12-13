@@ -38,6 +38,36 @@ what was carried over is in `forks/sumi/MIRIN.md` and
   in section 6. Section 3 distinguishes the current host from the proposed
   in-process runtime.
 
+## Desktop request protocol
+
+The host announces `"desktop":1` on its existing protocol event. The
+[desktop driver](../packages/mirin-metal/src/lib/desktop-channel.ts) keeps
+a per-host queue until negotiation. It sends no desktop requests to an
+older host. A silent host releases the queue after five seconds. Requests
+can complete in any order. Closing the channel rejects pending requests.
+The renderer's existing first-tree and patch handshake is independent.
+
+```json
+{"desktop":{"id":1,"op":"openDialog","directory":false,"multiple":false}}
+{"type":"desktop","id":1,"result":["/tmp/notes.txt"]}
+{"desktop":{"id":2,"op":"focus"}}
+{"type":"desktop","id":2,"error":"unavailable"}
+```
+
+IDs are positive safe integers. A response carries exactly one result
+or error. Acknowledgements and cancelled pickers return null. The host
+reports `invalid`, `unsupported`, `unavailable` or `failed`. The driver adds
+`protocol` and `timeout`. It waits 30 seconds for most operations and
+15 minutes for pickers, interactive screenshots and shortcut registration.
+The host can independently send `{"type":"tray","action":"activate"}`
+or `{"type":"globalShortcut","id":"open"}` for active subscriptions.
+
+See the [operation schemas](../crates/mirin-metal/src/desktop/wire.rs)
+and [desktop services guide](metal/desktop.md) for inputs, return values,
+OS requirements and the standalone build flow. Simulated and accessibility
+field edits also work before the first patch creates the document index
+and immediately after a full tree replacement.
+
 ## 0b. Direction: a desktop environment
 
 Metal is the app platform of a new Linux desktop environment the owner is
