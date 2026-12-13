@@ -1064,8 +1064,8 @@ export interface ImageProps {
 
 /**
  * A page or other surface from a producer listening on a Unix socket.
- * Linux accepts shared buffers over SOCK_SEQPACKET. macOS accepts framed
- * JPEGs over SOCK_STREAM. The host sends the box's size and scale and
+ * Linux accepts shared buffers over SOCK_SEQPACKET. macOS uses SOCK_STREAM
+ * for IOSurface setup or framed JPEGs. The host sends size and scale and
  * forwards pointer, wheel and key events. A press gives the embed focus.
  * See "Embedded surfaces" in `docs/metal.md` for each platform's wire format.
  * The host reconnects while the element stays mounted. Other platforms

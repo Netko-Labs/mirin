@@ -38,6 +38,8 @@ pub(crate) struct Frame {
 pub(crate) enum FrameImage {
     #[cfg(target_os = "linux")]
     Gpu(Arc<DmaBufImage>),
+    #[cfg(target_os = "macos")]
+    Shared(super::iosurface::Surface),
     Software(Arc<sumi::RenderImage>),
 }
 
@@ -354,6 +356,11 @@ impl Embed {
         let paint = |window: &mut Window| match &frame.image {
             #[cfg(target_os = "linux")]
             FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
+            #[cfg(target_os = "macos")]
+            FrameImage::Shared(image) => {
+                image.paint(window, draw, corners);
+                Ok(true)
+            }
             FrameImage::Software(image) => window
                 .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
                 .map(|()| true),
@@ -394,6 +401,12 @@ impl Embed {
                 interval_ns,
             });
         }
+        // Shared macOS frames return a Mach right after GPU completion.
+        #[cfg(target_os = "macos")]
+        if !previous_was_software {
+            self.painted.set(Some(buffer));
+            return;
+        }
         match self.painted.replace(Some(buffer)) {
             Some(previous) if previous != buffer && previous_was_software => {
                 // The host owns a snapshot. No GPU submission reads the
@@ -421,7 +434,7 @@ fn frame_bounds(bounds: Bounds<Pixels>, scale: f32, width: u32, height: u32) -> 
     if fits(wanted(bounds.size.width), width) && fits(wanted(bounds.size.height), height) {
         return bounds;
     }
-    // A compressed Mac stream can be capped below Retina resolution.
+    // A Mac stream can be capped below Retina resolution.
     // Scale it up only when it has the viewport's aspect ratio (allow
     // rounding to even dimensions). A stale short frame stays short.
     #[cfg(target_os = "macos")]

@@ -142,6 +142,16 @@ What it should fix: select in a scroll view (the one bench still behind),
 the last tenths of a millisecond on a keystroke, and the two trees
 accessibility keeps today.
 
+### Shared page textures on macOS
+
+The scene holds each IOSurface-backed pixel buffer and its producer lease
+together. The Metal renderer uses the Core Video texture cache to sample
+packed BGRA or RGBA pages and keeps the existing two-plane video path.
+Each command buffer that samples a page holds its own reference to the
+lease until completion. Dropping a scene during a tab switch or a resize
+therefore cannot let the producer write into a texture still in use.
+The host handles import failure through the [embed protocol](../metal.md#embedded-surfaces-macos).
+
 ## 4. Order of work
 
 | Step | What | Effort |

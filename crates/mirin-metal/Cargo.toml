@@ -51,6 +51,9 @@ zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 raw-window-handle = "0.6"
 # A private destination for a user-selected screenshot.
 tempfile = "3"
+mach2 = "0.6"
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferIOSurface", "CVReturn", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["IOSurfaceRef", "libc", "objc2-core-foundation"] }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "std"] }

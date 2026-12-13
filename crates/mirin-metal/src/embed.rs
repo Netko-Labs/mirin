@@ -1,6 +1,6 @@
 //! Embedded surfaces (`embed`): a box showing what another process draws,
 //! such as a browser engine's web page, from GPU buffers on Linux or
-//! compressed frames on macOS. Metal draws
+//! IOSurface textures or compressed frames on macOS. Metal draws
 //! everything around and over it in the same frame: corners, clipping,
 //! opacity, whatever overlaps it.
 //!
@@ -24,6 +24,8 @@ use crate::window::RootView;
 
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 mod compose;
+#[cfg(target_os = "macos")]
+mod iosurface;
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 mod keys;
 #[cfg(target_os = "linux")]

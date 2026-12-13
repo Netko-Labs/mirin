@@ -2114,20 +2114,41 @@ with version 1. Cursor (4) and text input (5) use the same layouts.
 | Kind | Payload following the kind |
 | --- | --- |
 | 6 | A little-endian `u64` sequence, then a complete JPEG of the viewport |
-| 7 | No payload. Clear the previous page when switching targets |
+| 7 | No payload. Stop the current stream and clear the previous page |
+| 8 | Start sharing textures. Three little-endian `u32` values (producer PID, physical width and height) and a fresh random 16-byte token |
 
-There are no file descriptors, modifier lists or buffer imports. The host
-accepts at most 16 MiB per packet, 8192 pixels per dimension and 16,777,216
-pixels per frame. A background thread validates the dimensions and decodes
-directly into BGRA. The UI thread paints the latest image across the embed
-bounds with the normal corner radii, clipping and opacity. A new frame
-replaces its predecessor's atlas entry. A broken connection is retried.
+The host accepts at most 16 MiB per socket packet, 8192 pixels per dimension
+and 16,777,216 pixels per frame. Both paths paint inside the same bounds
+with corner radii, clipping and opacity. A broken connection is retried.
+An older host closes the connection on kind 8. The producer can reconnect
+with kind 6, which a worker decodes into BGRA for the image atlas.
+
+For kind 8, the host registers a Mach receiver named `dev.netko.toasti.`
+followed by the token in lowercase hex. It replies on the socket with kind
+32, a little-endian `u32` status and the same token. Status 1 means ready,
+0 means sharing failed, 2 means letterboxed and 3 means full frame. The
+last two report transitions so a producer can correct a stale viewport.
+Clear, disconnect and a new request retire the old receiver. A resize
+keeps the last frame clipped to the new bounds until its replacement
+arrives. Send kind 7 before changing pages to clear the old content.
+
+The producer sends a 40-byte complex Mach message with one IOSurface send
+right and a send-once reply right after the GPU finishes writing. Message
+IDs `0x544f4153` and `0x544f4154` designate full and letterboxed frames.
+Only full frames are imported. The receiver checks the PID in the kernel
+audit trailer, port rights, exact dimensions, packed BGRA or RGBA layout,
+stride and allocation. Metal samples the resulting Core Video texture
+directly. The host drops the reply right when the last scene and GPU
+submission release the frame. Only then may the producer reuse the buffer.
 
 Host messages use the same fields as on Linux. `configure` carries physical
 pixels and the window scale. Input positions and wheel deltas are logical
 pixels. The frame sequence doubles as its buffer id. `presented` acknowledges
 the first paint of a sequence, timed from the first presentation in the
-host process. A producer can use this to bound the number of pending frames.
+host process. It paces the JPEG stream. For shared frames, the high word
+of the sequence is the token's first little-endian word with bit 31 set
+and the low word counts frames from one. A producer can use the high word
+to ignore late paint events when switching pages.
 
 ### Embedded surfaces (Linux)
 

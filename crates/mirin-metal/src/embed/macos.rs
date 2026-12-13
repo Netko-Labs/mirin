@@ -1,4 +1,4 @@
-//! Stream transport for macOS embeds. The link reads and decodes off the UI
+//! The macOS embed link receives IOSurface rights or decodes JPEGs off the UI
 //! thread. A slow producer cannot block paint or build an unbounded input queue.
 
 use std::io::{self, Read, Write};
@@ -11,6 +11,7 @@ use std::time::Duration;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 
+use super::iosurface::{self, Cast, Listener, Status};
 use super::protocol::{self, FrameInfo, FromProducer, TextInput, ToProducer, VERSION};
 use super::surface::{Frame, FrameImage};
 
@@ -26,6 +27,7 @@ struct State {
     stream: Option<UnixStream>,
     sender: Option<mpsc::SyncSender<Vec<u8>>>,
     frame: Option<Frame>,
+    cast: Option<(Arc<Cast>, Listener)>,
     cursor: u32,
     input: Option<TextInput>,
 }
@@ -35,10 +37,11 @@ pub(crate) struct Link {
     state: Arc<Mutex<State>>,
 }
 
-type Wake = Box<dyn Fn() + Send + Sync>;
+type Wake = Arc<dyn Fn() + Send + Sync>;
 
 impl Link {
-    pub(crate) fn open(path: String, _serial: u32, wake: Wake) -> Self {
+    pub(crate) fn open(path: String, _serial: u32, wake: Box<dyn Fn() + Send + Sync>) -> Self {
+        let wake: Wake = wake.into();
         let state = Arc::new(Mutex::new(State::default()));
         let link = Self {
             path: path.clone(),
@@ -101,6 +104,7 @@ impl Drop for Link {
     fn drop(&mut self) {
         let mut state = self.state.lock().unwrap();
         state.stopped = true;
+        state.cast = None;
         state.sender = None;
         if let Some(stream) = &state.stream {
             let _ = stream.shutdown(Shutdown::Both);
@@ -120,7 +124,50 @@ fn packet(reader: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-fn serve(mut stream: UnixStream, state: &Mutex<State>, wake: &Wake) -> io::Result<()> {
+fn start_cast(data: &[u8], state: &Arc<Mutex<State>>, wake: &Wake) -> io::Result<()> {
+    let mut current = state.lock().unwrap();
+    let sender = current.sender.clone().ok_or(io::ErrorKind::BrokenPipe)?;
+    let cast = Arc::new(Cast::parse(data, sender).ok_or(io::ErrorKind::InvalidData)?);
+    // During a resize, keep the last frame clipped to the new bounds until
+    // its replacement arrives. Switching pages sends CLEAR first.
+    current.cast = None;
+    let Some(listener) = cast.listen() else {
+        cast.status(Status::Failed);
+        return Ok(());
+    };
+    let mut receiver = listener.receiver();
+    current.cast = Some((cast.clone(), listener));
+    let state = Arc::clone(state);
+    let wake = wake.clone();
+    let active = cast.clone();
+    thread::Builder::new()
+        .name("mirin-iosurface".into())
+        .spawn(move || {
+            for index in 1..=u32::MAX {
+                let frame = receiver.next(&active, index);
+                let mut current = state.lock().unwrap();
+                if !current
+                    .cast
+                    .as_ref()
+                    .is_some_and(|(now, _)| Arc::ptr_eq(now, &active))
+                {
+                    break;
+                }
+                let Some(frame) = frame else {
+                    active.status(Status::Failed);
+                    current.cast = None;
+                    break;
+                };
+                current.frame = Some(frame);
+                drop(current);
+                wake();
+            }
+        })?;
+    cast.status(Status::Ready);
+    Ok(())
+}
+
+fn serve(mut stream: UnixStream, state: &Arc<Mutex<State>>, wake: &Wake) -> io::Result<()> {
     {
         let mut current = state.lock().unwrap();
         if current.stopped {
@@ -155,10 +202,16 @@ fn serve(mut stream: UnixStream, state: &Mutex<State>, wake: &Wake) -> io::Resul
     loop {
         let data = packet(&mut stream)?;
         if data == CLEAR.to_le_bytes() {
-            state.lock().unwrap().frame = None;
+            let mut current = state.lock().unwrap();
+            current.cast = None;
+            current.frame = None;
+        } else if data.starts_with(&iosurface::START.to_le_bytes()) {
+            start_cast(&data[4..], state, wake)?;
         } else if data.starts_with(&JPEG_FRAME.to_le_bytes()) {
             let frame = decode(&data[4..]).ok_or(io::ErrorKind::InvalidData)?;
-            state.lock().unwrap().frame = Some(frame);
+            let mut current = state.lock().unwrap();
+            current.cast = None;
+            current.frame = Some(frame);
         } else {
             match protocol::parse(&data) {
                 Some(FromProducer::Cursor { cursor }) => state.lock().unwrap().cursor = cursor,
@@ -218,16 +271,40 @@ mod tests {
         assert_eq!(packet(&mut stream).unwrap(), 8u32.to_le_bytes());
     }
 
-    #[test]
-    fn decodes_into_the_atlas_channel_order() {
+    fn red_pixel() -> Frame {
         let mut bytes = 42u64.to_le_bytes().to_vec();
         image::codecs::jpeg::JpegEncoder::new(&mut bytes)
             .encode(&[255, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
             .unwrap();
-        let frame = decode(&bytes).unwrap();
+        decode(&bytes).unwrap()
+    }
+
+    #[test]
+    fn resizing_preserves_the_last_frame_until_its_replacement_arrives() {
+        let (sender, _messages) = mpsc::sync_channel(1);
+        let state = Arc::new(Mutex::new(State {
+            sender: Some(sender),
+            frame: Some(red_pixel()),
+            ..State::default()
+        }));
+        let pid = std::process::id();
+        let mut request = [pid, 800, 600].map(u32::to_le_bytes).concat();
+        request.extend(pid.to_le_bytes().repeat(4));
+        let wake: Wake = Arc::new(|| {});
+        start_cast(&request, &state, &wake).unwrap();
+        let mut current = state.lock().unwrap();
+        current.cast = None;
+        assert_eq!(current.frame.as_ref().unwrap().info.sequence, 42);
+    }
+
+    #[test]
+    fn decodes_into_the_atlas_channel_order() {
+        let frame = red_pixel();
         assert_eq!(frame.info.sequence, 42);
         assert_eq!((frame.info.width, frame.info.height), (1, 1));
-        let FrameImage::Software(image) = frame.image;
+        let FrameImage::Software(image) = frame.image else {
+            panic!("expected JPEG pixels")
+        };
         let pixel = image.as_bytes(0).unwrap();
         assert!(pixel[0] < 5 && pixel[1] < 5 && pixel[2] > 250);
         assert_eq!(pixel[3], 255);

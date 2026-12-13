@@ -6438,17 +6438,33 @@ impl Window {
         bounds: Bounds<Pixels>,
         image_buffer: CFRetained<CVPixelBuffer>,
     ) {
-        use crate::PaintSurface;
+        self.paint_shared_surface(bounds, Corners::default(), image_buffer, None);
+    }
 
+    /// mirin: paint a CoreVideo surface with the same mask and radii as an
+    /// image. Retain its optional producer lease through GPU completion.
+    #[cfg(target_os = "macos")]
+    pub fn paint_shared_surface(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        image_buffer: CFRetained<CVPixelBuffer>,
+        lease: Option<std::sync::Arc<dyn crate::SurfaceLease>>,
+    ) {
         self.invalidator.debug_assert_paint();
-
+        let corner_radii = corner_radii
+            .clamp_radii_for_quad_size(bounds.size)
+            .scale(self.scale_factor());
         let bounds = self.snap_bounds(bounds);
         let content_mask = self.snapped_content_mask();
-        self.next_frame.scene.insert_primitive(PaintSurface {
+        self.next_frame.scene.insert_primitive(crate::PaintSurface {
             order: 0,
             bounds,
             content_mask,
             image_buffer,
+            corner_radii,
+            lease,
+            opacity: self.element_opacity(),
         });
     }
 

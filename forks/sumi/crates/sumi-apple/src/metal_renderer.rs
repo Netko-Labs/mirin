@@ -6,11 +6,14 @@ use image::RgbaImage;
 use objc2::{Message, rc::Retained, runtime::ProtocolObject};
 use objc2_core_foundation::{CFRetained, CGSize};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceDisplayP3};
+// mirin: Chromium captures packed IOSurface images.
 use objc2_core_video::{
     CVMetalTexture, CVMetalTextureCache, CVMetalTextureGetTexture, CVPixelBufferGetHeight,
     CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
-    CVPixelBufferGetWidthOfPlane, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVReturnSuccess,
+    CVPixelBufferGetWidthOfPlane, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange as NV12,
+    kCVReturnSuccess,
 };
+use objc2_core_video::{kCVPixelFormatType_32BGRA as BGRA, kCVPixelFormatType_32RGBA as RGBA};
 use objc2_foundation::{NSRange, NSString};
 #[cfg(target_os = "macos")]
 use objc2_metal::MTLCopyAllDevices;
@@ -581,10 +584,18 @@ impl MetalRenderer {
         )?;
 
         let instance_buffer_pool = self.instance_buffer_pool.clone();
-        let frame_resources = Cell::new(Some((writer.finish(), surface_textures)));
+        // mirin: retaining the texture alone does not stop an external
+        // producer from writing new pixels into the same allocation.
+        let leases: Vec<_> = scene
+            .surfaces
+            .iter()
+            .filter_map(|s| s.lease.clone())
+            .collect();
+        let frame_resources = Cell::new(Some((writer.finish(), surface_textures, leases)));
         let block = RcBlock::new(
             move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
-                if let Some((instance_buffer, _surface_textures)) = frame_resources.take() {
+                if let Some((instance_buffer, _surface_textures, _leases)) = frame_resources.take()
+                {
                     instance_buffer_pool.lock().release(instance_buffer);
                 }
             },
@@ -1203,6 +1214,15 @@ impl MetalRenderer {
             );
         }
 
+        // mirin: the fragment stage also reads the clip radii and format.
+        // SAFETY: The fragment slot uses the same live buffer as the vertex slot.
+        unsafe {
+            command_encoder.setFragmentBuffer_offset_atIndex(
+                Some(&instance_bindings.surfaces.buffer),
+                instance_bindings.surfaces.offset,
+                SurfaceInputIndex::Surfaces as usize,
+            );
+        }
         for (index, surface) in surfaces.iter().enumerate() {
             let image_buffer = &surface.image_buffer;
             let texture_size = size(
@@ -1211,16 +1231,28 @@ impl MetalRenderer {
             );
 
             let pixel_format = CVPixelBufferGetPixelFormatType(image_buffer);
-            anyhow::ensure!(
-                pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                "unsupported surface pixel format: {pixel_format:#x}"
-            );
-
+            // mirin: packed page textures and the existing two-plane video path.
+            let packed = match pixel_format {
+                BGRA => Some(MTLPixelFormat::BGRA8Unorm),
+                RGBA => Some(MTLPixelFormat::RGBA8Unorm),
+                NV12 => None,
+                _ => anyhow::bail!("unsupported surface pixel format: {pixel_format:#x}"),
+            };
             let plane_texture = |plane, format| -> Result<CFRetained<CVMetalTexture>> {
-                let width = CVPixelBufferGetWidthOfPlane(image_buffer, plane);
-                let height = CVPixelBufferGetHeightOfPlane(image_buffer, plane);
+                let (width, height) = if packed.is_some() {
+                    (
+                        CVPixelBufferGetWidth(image_buffer),
+                        CVPixelBufferGetHeight(image_buffer),
+                    )
+                } else {
+                    (
+                        CVPixelBufferGetWidthOfPlane(image_buffer, plane),
+                        CVPixelBufferGetHeightOfPlane(image_buffer, plane),
+                    )
+                };
                 let mut texture = ptr::null_mut();
-                // SAFETY: The buffer has two planes matching these formats and dimensions, and the output pointer is writable.
+                // SAFETY: The pixel format above determines the plane dimensions
+                // and Metal format. The output pointer is writable.
                 let status = unsafe {
                     CVMetalTextureCache::create_texture_from_image(
                         None,
@@ -1243,12 +1275,27 @@ impl MetalRenderer {
                 // SAFETY: The successful create call transfers ownership of this non-null texture.
                 Ok(unsafe { CFRetained::from_raw(texture) })
             };
-            let y_texture = plane_texture(0, MTLPixelFormat::R8Unorm)?;
-            let cb_cr_texture = plane_texture(1, MTLPixelFormat::RG8Unorm)?;
+            // mirin: a packed image uses a single texture. Bind it to both
+            // slots so Metal validation also sees a populated chroma slot.
+            let y_texture = match plane_texture(0, packed.unwrap_or(MTLPixelFormat::R8Unorm)) {
+                Ok(texture) => texture,
+                Err(error) => {
+                    if let Some(lease) = &surface.lease {
+                        lease.import_failed();
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
+            let cb_cr_texture = if packed.is_some() {
+                y_texture.clone()
+            } else {
+                plane_texture(1, MTLPixelFormat::RG8Unorm)?
+            };
             let y_metal_texture =
-                CVMetalTextureGetTexture(&y_texture).context("retrieving luma Metal texture")?;
+                CVMetalTextureGetTexture(&y_texture).context("retrieving first Metal texture")?;
             let cb_cr_metal_texture = CVMetalTextureGetTexture(&cb_cr_texture)
-                .context("retrieving chroma Metal texture")?;
+                .context("retrieving second Metal texture")?;
 
             // SAFETY: The size is copied from a live value, and both planes match their shader texture slots.
             // The frame completion handler retains the CoreVideo wrappers until GPU reads finish.
@@ -1442,6 +1489,10 @@ fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<I
         surfaces: writer.write_iter(scene.surfaces.iter().map(|surface| SurfaceBounds {
             bounds: surface.bounds,
             content_mask: surface.content_mask,
+            // mirin: keep the pre-existing full-range YUV shader for NV12.
+            corner_radii: surface.corner_radii,
+            opacity: surface.opacity,
+            packed: u32::from(CVPixelBufferGetPixelFormatType(&surface.image_buffer) != NV12),
         }))?,
     })
 }
@@ -1629,11 +1680,15 @@ enum PathTileInputIndex {
     Paints = 4,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 #[repr(C)]
 pub struct SurfaceBounds {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
+    // mirin: native page surfaces have one packed plane and rounded edges.
+    pub corner_radii: sumi::Corners<ScaledPixels>,
+    pub packed: u32,
+    pub opacity: f32,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1736,8 +1791,28 @@ mod tests {
         Ok(())
     }
 
+    // mirin: cover the existing video path and a leased, packed BGRA page.
     #[test]
     fn render_core_video_surface() {
+        check_surface(NV12);
+    }
+
+    #[test]
+    fn render_shared_page_surface() {
+        check_surface(BGRA);
+    }
+
+    #[derive(Debug)]
+    struct TestLease;
+
+    impl sumi::SurfaceLease for TestLease {
+        fn import_failed(&self) {
+            panic!("failed to import test IOSurface");
+        }
+    }
+
+    fn check_surface(format: u32) {
+        // SAFETY: CoreVideo exports this application-lifetime dictionary key.
         let surface_properties_key = unsafe { kCVPixelBufferIOSurfacePropertiesKey };
         let attributes = CFDictionary::from_slices(
             &[surface_properties_key],
@@ -1750,7 +1825,7 @@ mod tests {
                     None,
                     16,
                     16,
-                    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                    format,
                     Some(attributes.as_opaque()),
                     ptr::NonNull::from(&mut image_buffer),
                 )
@@ -1764,11 +1839,25 @@ mod tests {
                 CVPixelBufferLockBaseAddress(&image_buffer, CVPixelBufferLockFlags::empty()),
                 kCVReturnSuccess
             );
-            for plane in 0..2 {
-                let bytes = CVPixelBufferGetBaseAddressOfPlane(&image_buffer, plane).cast::<u8>();
-                let length = CVPixelBufferGetBytesPerRowOfPlane(&image_buffer, plane)
-                    * CVPixelBufferGetHeightOfPlane(&image_buffer, plane);
-                slice::from_raw_parts_mut(bytes, length).fill(128);
+            if format == BGRA {
+                // mirin: write a non-gray fixture so channel swaps are visible.
+                // SAFETY: The locked, single-plane buffer has 16 full rows.
+                let stride = objc2_core_video::CVPixelBufferGetBytesPerRow(&image_buffer);
+                let bytes =
+                    objc2_core_video::CVPixelBufferGetBaseAddress(&image_buffer).cast::<u8>();
+                for row in slice::from_raw_parts_mut(bytes, 16 * stride).chunks_exact_mut(stride) {
+                    for pixel in row[..64].chunks_exact_mut(4) {
+                        pixel.copy_from_slice(&[10, 30, 230, 255]);
+                    }
+                }
+            } else {
+                for plane in 0..2 {
+                    let bytes =
+                        CVPixelBufferGetBaseAddressOfPlane(&image_buffer, plane).cast::<u8>();
+                    let length = CVPixelBufferGetBytesPerRowOfPlane(&image_buffer, plane)
+                        * CVPixelBufferGetHeightOfPlane(&image_buffer, plane);
+                    slice::from_raw_parts_mut(bytes, length).fill(128);
+                }
             }
             assert_eq!(
                 CVPixelBufferUnlockBaseAddress(&image_buffer, CVPixelBufferLockFlags::empty()),
@@ -1781,11 +1870,17 @@ mod tests {
             size: size(ScaledPixels(16.0), ScaledPixels(16.0)),
         };
         let mut scene = Scene::default();
+        let lease = Arc::new(TestLease);
+        let weak = Arc::downgrade(&lease);
         scene.insert_primitive(PaintSurface {
             order: 0,
             bounds,
             content_mask: ContentMask { bounds },
             image_buffer: image_buffer.clone(),
+            // mirin: verify the packed fragment's rounded clip and lifetime.
+            corner_radii: sumi::Corners::all(ScaledPixels(if format == BGRA { 6.0 } else { 0.0 })),
+            lease: Some(lease),
+            opacity: 1.0,
         });
         drop(image_buffer);
         scene.finish();
@@ -1796,11 +1891,16 @@ mod tests {
         let image = renderer
             .render_scene_to_image(&scene, size(DevicePixels(16), DevicePixels(16)))
             .unwrap();
-        for image::Rgba([red, green, blue, alpha]) in image.pixels() {
-            assert!(red.abs_diff(128) <= 2);
-            assert!(green.abs_diff(128) <= 2);
-            assert!(blue.abs_diff(128) <= 2);
-            assert_eq!(*alpha, 255);
+        if format == BGRA {
+            assert_eq!(image.get_pixel(8, 8).0, [230, 30, 10, 255]);
+            assert_ne!(image.get_pixel(0, 0), image.get_pixel(8, 8));
+        } else {
+            for image::Rgba([red, green, blue, alpha]) in image.pixels() {
+                assert!(red.abs_diff(128) <= 2);
+                assert!(green.abs_diff(128) <= 2);
+                assert!(blue.abs_diff(128) <= 2);
+                assert_eq!(*alpha, 255);
+            }
         }
 
         let descriptor = MTLTextureDescriptor::new();
@@ -1834,8 +1934,11 @@ mod tests {
         }
         drop(scene);
         drop(renderer);
+        // mirin: only the in-flight GPU work still needs the producer now.
+        assert!(weak.upgrade().is_some());
         command_buffer.commit();
         command_buffer.waitUntilCompleted();
+        assert!(weak.upgrade().is_none());
         assert_eq!(command_buffer.status(), MTLCommandBufferStatus::Completed);
         assert_eq!(read_texture_to_image(&target_texture).unwrap(), image);
     }

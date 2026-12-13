@@ -1847,6 +1847,14 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
+/// mirin: a producer may recycle a shared surface only when its last
+/// retained scene and Metal command buffer have both finished with it.
+#[cfg(target_os = "macos")]
+pub trait SurfaceLease: std::fmt::Debug + Send + Sync {
+    /// The device could not import the shared texture.
+    fn import_failed(&self);
+}
+
 #[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct PaintSurface {
@@ -1855,6 +1863,13 @@ pub struct PaintSurface {
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(target_os = "macos")]
     pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    // mirin: clip shared textures exactly like image sprites.
+    #[cfg(target_os = "macos")]
+    pub corner_radii: Corners<ScaledPixels>,
+    #[cfg(target_os = "macos")]
+    pub lease: Option<std::sync::Arc<dyn SurfaceLease>>,
+    #[cfg(target_os = "macos")]
+    pub opacity: f32,
 }
 
 impl From<PaintSurface> for Primitive {

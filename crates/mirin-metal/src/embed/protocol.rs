@@ -7,7 +7,7 @@
 //! packet, little-endian, a `u32` kind first and the fields after it in
 //! order, with no padding. A `frame` carries the buffer's descriptor as an
 //! `SCM_RIGHTS` file descriptor. On macOS, `macos.rs` reads length-prefixed
-//! messages on a stream, with inline JPEG frames and no file descriptors.
+//! messages for Mach port negotiation, inline JPEG fallback and input.
 
 /// The version a `hello` names.
 pub(crate) const VERSION: u32 = 1;
