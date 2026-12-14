@@ -101,6 +101,46 @@ impl Embeds {
         embed
     }
 
+    /// Gives embed `id` the keyboard, as a press on it does: the others
+    /// are told they lost it (with their held modifiers let go) and it is
+    /// told it has it (the driver's `focus` line, `focus/driver.rs`). False
+    /// when no embed is named `id`.
+    pub(crate) fn focus(&self, id: &str, window: &mut Window, cx: &mut App) -> bool {
+        let Some(embed) = self.embeds.get(id) else {
+            return false;
+        };
+        for (other, lost) in &self.embeds {
+            if other != id {
+                lost.lose_keyboard();
+            }
+        }
+        window.focus(&embed.focus, cx);
+        embed.link.send(&ToProducer::Focus { focused: true });
+        true
+    }
+
+    /// Takes the keyboard from embed `id` when it has it, telling its
+    /// producer so (the driver's `blur` line); the caller gives it to the
+    /// window. False when `id` is no embed with the keyboard.
+    pub(crate) fn blur(&self, id: &str, window: &Window) -> bool {
+        match self.embeds.get(id) {
+            Some(embed) if embed.focus.is_focused(window) => {
+                embed.lose_keyboard();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The embed with the keyboard, if one has it.
+    #[cfg(test)]
+    pub(crate) fn focused(&self, window: &Window) -> Option<&str> {
+        self.embeds
+            .iter()
+            .find(|(_, embed)| embed.focus.is_focused(window))
+            .map(|(id, _)| id.as_str())
+    }
+
     /// Closes the connections of embeds no longer in `tree`. By the tree,
     /// not by what a frame rendered: a retained subtree (`retain.rs`) isn't
     /// rendered again, and its embeds are still there.
@@ -176,6 +216,13 @@ impl Embed {
             modifiers: mods,
             clicks,
         }));
+    }
+
+    /// Tells the producer it no longer has the keyboard.
+    fn lose_keyboard(&self) {
+        // The page would otherwise think a key it no longer hears is held.
+        self.modifiers(0);
+        self.link.send(&ToProducer::Focus { focused: false });
     }
 
     fn say_once(&self, message: String) {
@@ -435,11 +482,7 @@ pub(super) fn render(
     element
         .cursor(cursor_style(embed.link.cursor()))
         .track_focus(&embed.focus)
-        .on_mouse_down_out(move |_, _, _| {
-            // The page would otherwise think a key it no longer hears is held.
-            blur.modifiers(0);
-            blur.link.send(&ToProducer::Focus { focused: false });
-        })
+        .on_mouse_down_out(move |_, _, _| blur.lose_keyboard())
         .on_any_mouse_down(move |event, window, cx| {
             window.focus(&focus.focus, cx);
             focus.link.send(&ToProducer::Focus { focused: true });

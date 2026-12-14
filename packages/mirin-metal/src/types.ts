@@ -410,6 +410,19 @@ export interface ViewHandle {
   blur(): void;
 }
 
+/**
+ * What an `<Embed>`'s `ref` holds. `focus()` gives the embed the keyboard as
+ * a press on it does: its producer is told it has it (and any other embed
+ * that it lost it), and keys go to it. An embed behind the shown
+ * `focusTrap` is left alone. `blur()` gives the keyboard back to the window
+ * when the embed has it. Needs a host whose `protocol` event says
+ * `embedFocus`; an older one leaves the keyboard where it is.
+ */
+export interface EmbedHandle {
+  focus(): void;
+  blur(): void;
+}
+
 /** What `ViewHandle.focus()` and `TextInputHandle.focus()` take. */
 export interface FocusOptions {
   /** Whether the focus ring shows (`:focus-visible`); whatever moved focus last when left out. */
@@ -1074,6 +1087,8 @@ export interface ImageProps {
  * `protocol` event says `embed` (an older one refuses the tree).
  */
 export interface EmbedProps {
+  /** Receives an `EmbedHandle` (`focus`, `blur`). */
+  ref?: Ref<EmbedHandle>;
   /** The producer's socket: an absolute path. */
   socket: string;
   /**
@@ -1253,6 +1268,8 @@ export type NativeEvent =
       embed?: boolean;
       /** An `<Embed>` takes `passKeys` and shows the producer's cursor (an older one refuses a tree with `passKeys`). */
       embedKeys?: boolean;
+      /** An `<Embed>`'s ref takes `focus()` and `blur()` (`EmbedHandle`; an older one leaves the keyboard where it is). */
+      embedFocus?: boolean;
       /** It takes the `windowControls` line (`useHideWindowControls`; an older one refuses it). */
       windowControls?: boolean;
       /** It takes the `windowControlsOrigin` line (`useWindowControlsOrigin`; an older one refuses it). */

@@ -2,6 +2,7 @@
 
 import type {
   DotsProps,
+  EmbedHandle,
   EmbedProps,
   FocusOptions,
   ImageProps,
@@ -216,6 +217,35 @@ export class InputNode implements InputInstance, TextInputHandle {
 
   focus(options?: FocusOptions): void {
     ask(this, focusLine(this.key, options), "focus");
+  }
+
+  blur(): void {
+    ask(this, blurLine(this.key), "focus");
+  }
+}
+
+/** A mounted `<Embed>`: what its `ref` holds (`EmbedHandle`). */
+export class EmbedNode implements EmbedInstance, EmbedHandle {
+  readonly kind = "embed";
+  key: string;
+  children: HostNode[] = [];
+  parent: HostParent | null = null;
+  slot = -1;
+  propCount = -1;
+  styleCount = -1;
+  wire?: string;
+  head?: string;
+  headProps?: object;
+
+  constructor(
+    public id: number,
+    public props: EmbedProps,
+  ) {
+    this.key = String(id);
+  }
+
+  focus(): void {
+    ask(this, focusLine(this.key, undefined), "focus");
   }
 
   blur(): void {
