@@ -58,6 +58,7 @@ const CAPABILITIES = Object.keys({
   exclusiveZone: true,
   embed: true,
   embedKeys: true,
+  embedFocus: true,
   windowControls: true,
   windowControlsOrigin: true,
 } satisfies Record<Capability, true>) as Capability[];

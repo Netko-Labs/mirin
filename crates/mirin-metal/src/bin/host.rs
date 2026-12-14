@@ -863,6 +863,9 @@ fn main() {
         // the producer) and shows the producer's `cursor`; one from before
         // refuses a tree with `passKeys`.
         "embedKeys": true,
+        // The driver's `focus` and `blur` lines reach an embed too
+        // (`EmbedHandle`, `focus/driver.rs`).
+        "embedFocus": true,
         // This host loops a view's opacity (`pulse`) a few steps a second and
         // takes the `reduceMotion` line (`pulse.rs`).
         "pulse": true,

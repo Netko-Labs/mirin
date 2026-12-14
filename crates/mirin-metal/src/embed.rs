@@ -66,6 +66,14 @@ pub(crate) struct Embeds {}
 #[cfg(not(target_os = "linux"))]
 impl Embeds {
     pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
+
+    pub(crate) fn focus(&self, _id: &str, _window: &mut sumi::Window, _cx: &mut sumi::App) -> bool {
+        false
+    }
+
+    pub(crate) fn blur(&self, _id: &str, _window: &sumi::Window) -> bool {
+        false
+    }
 }
 
 /// The box an embed takes, without its content.
