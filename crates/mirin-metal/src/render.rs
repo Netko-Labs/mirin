@@ -821,8 +821,8 @@ pub(crate) fn sans_family() -> SharedString {
                     fontconfig_families,
                 )
             })
-                .map(SharedString::from)
-                .unwrap_or_else(|| ".SystemUIFont".into())
+            .map(SharedString::from)
+            .unwrap_or_else(|| ".SystemUIFont".into())
         })
         .clone()
 }
