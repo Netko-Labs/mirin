@@ -338,6 +338,32 @@ fn the_driver_gives_an_embed_the_keyboard(cx: &mut TestAppContext) {
 }
 
 #[cfg(target_os = "linux")]
+fn told_focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|_, cx| {
+        view.read(cx)
+            .embeds
+            .told_focused()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[sumi::test]
+fn an_embed_is_told_when_a_field_takes_its_keyboard(cx: &mut TestAppContext) {
+    let (view, cx, _rx) = open(cx, PANES);
+    command(&view, cx, focus("left", None));
+    assert_eq!(told_focused(&view, cx), ["left"]);
+    command(&view, cx, focus("right", None));
+    assert_eq!(told_focused(&view, cx), ["right"]);
+    // The driver gives a field the keyboard: the page hears it lost it.
+    command(&view, cx, focus("name", Some(true)));
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+    assert!(told_focused(&view, cx).is_empty());
+}
+
+#[cfg(target_os = "linux")]
 #[sumi::test]
 fn an_embed_behind_a_trap_keeps_no_keyboard(cx: &mut TestAppContext) {
     let tree = r##"{"type":"view","props":{"id":"root","fill":true},"children":[

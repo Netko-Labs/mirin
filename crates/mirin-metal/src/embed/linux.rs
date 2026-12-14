@@ -51,6 +51,8 @@ struct Embed {
     said: RefCell<Option<String>>,
     /// The modifier keys the producer was told are down.
     held: Cell<u32>,
+    /// Whether the producer was last told it has the keyboard.
+    told_focused: Cell<bool>,
     /// The composition the producer was told to show, while an input
     /// method composes in it (`compose.rs`).
     composition: RefCell<Composition>,
@@ -94,6 +96,7 @@ impl Embeds {
             refused: Cell::new(false),
             said: RefCell::new(None),
             held: Cell::new(0),
+            told_focused: Cell::new(false),
             composition: RefCell::new(Composition::default()),
             caret_told: Cell::new(None),
         });
@@ -115,8 +118,16 @@ impl Embeds {
             }
         }
         window.focus(&embed.focus, cx);
-        embed.link.send(&ToProducer::Focus { focused: true });
+        embed.tell_focused(true);
         true
+    }
+
+    /// Tells every embed it lost the keyboard, with its held modifiers let
+    /// go: the driver gives it to a field or a view (`focus/driver.rs`).
+    pub(crate) fn lose_keyboard(&self) {
+        for embed in self.embeds.values() {
+            embed.lose_keyboard();
+        }
     }
 
     /// Takes the keyboard from embed `id` when it has it, telling its
@@ -130,6 +141,19 @@ impl Embeds {
             }
             _ => false,
         }
+    }
+
+    /// The embeds whose producers were last told they have the keyboard.
+    #[cfg(test)]
+    pub(crate) fn told_focused(&self) -> Vec<&str> {
+        let mut told: Vec<&str> = self
+            .embeds
+            .iter()
+            .filter(|(_, embed)| embed.told_focused.get())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        told.sort_unstable();
+        told
     }
 
     /// The embed with the keyboard, if one has it.
@@ -222,7 +246,13 @@ impl Embed {
     fn lose_keyboard(&self) {
         // The page would otherwise think a key it no longer hears is held.
         self.modifiers(0);
-        self.link.send(&ToProducer::Focus { focused: false });
+        self.tell_focused(false);
+    }
+
+    /// Tells the producer whether it has the keyboard.
+    fn tell_focused(&self, focused: bool) {
+        self.told_focused.set(focused);
+        self.link.send(&ToProducer::Focus { focused });
     }
 
     fn say_once(&self, message: String) {
@@ -485,7 +515,7 @@ pub(super) fn render(
         .on_mouse_down_out(move |_, _, _| blur.lose_keyboard())
         .on_any_mouse_down(move |event, window, cx| {
             window.focus(&focus.focus, cx);
-            focus.link.send(&ToProducer::Focus { focused: true });
+            focus.tell_focused(true);
             if let Some(button) = button_number(event.button) {
                 down.pointer(
                     PointerAction::Down,
