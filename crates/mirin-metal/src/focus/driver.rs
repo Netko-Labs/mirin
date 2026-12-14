@@ -50,6 +50,9 @@ impl RootView {
                     return;
                 }
                 let visible = visible.unwrap_or(self.focus.visible);
+                // An embed with the keyboard is told it lost it, as a press
+                // elsewhere tells it, or its producer keeps modifiers held.
+                self.embeds.lose_keyboard();
                 self.give_keyboard(&id, visible, window, cx);
             }
             FocusCommand::Blur { id } => {

@@ -2171,7 +2171,9 @@ The driver moves the keyboard to an embed as a press does: `{"focus":
 {"id"}}` with the embed's id (a host whose `protocol` line says
 `"embedFocus": true`; `focus()` on an `<Embed>`'s `ref`, an `EmbedHandle`)
 tells every other embed it lost the keyboard and this one it has it, and
-`{"blur":{"id"}}` takes it back to the window when the embed has it. An
+`{"blur":{"id"}}` takes it back to the window when the embed has it. A
+`focus` line that gives a field or a `focusable` view the keyboard tells
+every embed it lost it too, with its held modifiers let go. An
 embed behind the shown `focusTrap` is left alone. A browser moves the keys
 between pages side by side this way:
 

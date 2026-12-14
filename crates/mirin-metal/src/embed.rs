@@ -74,6 +74,8 @@ impl Embeds {
     pub(crate) fn blur(&self, _id: &str, _window: &sumi::Window) -> bool {
         false
     }
+
+    pub(crate) fn lose_keyboard(&self) {}
 }
 
 /// The box an embed takes, without its content.
