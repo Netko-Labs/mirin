@@ -12,11 +12,11 @@ async function started(options: Parameters<typeof spawnNativeHost>[1]): Promise<
     const script = join(dir, "host");
     writeFileSync(
       script,
-      `#!/bin/sh\nprintf '%s|%s' "$MIRIN_METAL_FONT_FILES" "$MIRIN_METAL_DISPLAY_FONT" > "${dir}/started"\nprintf '%s\\n' '{"type":"protocol","nodeId":"root","patches":1}'\ncat > /dev/null\n`,
+      `#!/bin/sh\nprintf '%s|%s|%s' "$MIRIN_METAL_FONT_FILES" "$MIRIN_METAL_FONT" "$MIRIN_METAL_DISPLAY_FONT" > "${dir}/started"\nprintf '%s\\n' '{"type":"protocol","nodeId":"root","patches":1}'\ncat > /dev/null\n`,
     );
     chmodSync(script, 0o755);
     const host = spawnNativeHost(script, {
-      env: { MIRIN_METAL_FONT_FILES: "", MIRIN_METAL_DISPLAY_FONT: "" },
+      env: { MIRIN_METAL_FONT_FILES: "", MIRIN_METAL_FONT: "", MIRIN_METAL_DISPLAY_FONT: "" },
       ...options,
     });
     await new Promise<void>((heard) =>
@@ -33,14 +33,14 @@ async function started(options: Parameters<typeof spawnNativeHost>[1]): Promise<
   }
 }
 
-test("a host starts with the app's fonts and its display family", async () => {
+test("a host starts with the app's fonts, its words' family and its display family", async () => {
   const fonts = ["/app/fonts/Title.ttf", "/app/fonts/Body.otf"];
   const separator = process.platform === "win32" ? ";" : ":";
-  expect(await started({ fonts, displayFont: "Title Sans", env: {} })).toBe(
-    `${fonts.join(separator)}|Title Sans`,
+  expect(await started({ fonts, font: "Body Sans", displayFont: "Title Sans", env: {} })).toBe(
+    `${fonts.join(separator)}|Body Sans|Title Sans`,
   );
 });
 
 test("no fonts named, none set", async () => {
-  expect(await started({ fonts: [] })).toBe("|");
+  expect(await started({ fonts: [] })).toBe("||");
 });

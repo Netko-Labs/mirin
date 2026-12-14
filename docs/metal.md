@@ -323,7 +323,8 @@ patches change it in place, in order (section "Patches").
   `fontVariant: ["tabular-nums"]`, as React Native names it), `truncate`,
   `opacity`, `hoverColor` (above, "Looks for a
   state") and `nativeId` (section 4, "Accessibility"). Words are set in the family
-  `MIRIN_METAL_FONT` names when fontconfig has it (Dashi's session names
+  `MIRIN_METAL_FONT` names (`spawnNativeHost({ font })`) when the app
+  registered it (`fonts`) or fontconfig has it (Dashi's session names
   Inter), else fontconfig's `sans-serif`; a family fontconfig lacks is
   passed over, said on stderr, since the text system would draw it in a
   fallback face without weights (`src/fonts.rs`). The text system finds the face nearest the
