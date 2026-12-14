@@ -1,10 +1,11 @@
 //! Fonts an app bundles: the files `MIRIN_METAL_FONT_FILES` lists (absolute
 //! paths, separated as `PATH` is), registered with the text system as the
-//! host starts, before the first window. A text asks for one by family
-//! through `MIRIN_METAL_DISPLAY_FONT` (the display cut, `fonts.rs`), which
-//! takes a family the app registered as it takes an installed one. The
-//! driver sets both from `spawnNativeHost({ fonts, displayFont })`; a host
-//! from before ignores them, and texts keep the families they had.
+//! host starts, before the first window. Texts are set in one by family
+//! through `MIRIN_METAL_FONT` (the words' family, `render::sans_family`) and
+//! `MIRIN_METAL_DISPLAY_FONT` (the display cut, `fonts.rs`), which take a
+//! family the app registered as they take an installed one. The driver sets
+//! them from `spawnNativeHost({ fonts, font, displayFont })`; a host from
+//! before ignores them, and texts keep the families they had.
 //!
 //! A file that is missing, unreadable or not a font is passed over, said on
 //! stderr: the app still starts, in the installed families.
@@ -132,6 +133,12 @@ mod tests {
                 with_app_families(p, &app, fontconfig)
             }),
             "Bricolage Grotesque"
+        );
+        assert_eq!(
+            crate::fonts::pick_sans(Some("Bricolage Grotesque"), |p| {
+                with_app_families(p, &app, fontconfig)
+            }),
+            Some("Bricolage Grotesque".to_owned())
         );
     }
 

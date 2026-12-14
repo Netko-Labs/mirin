@@ -72,6 +72,7 @@ export function spawnNativeHost(
   if (options.fonts !== undefined && options.fonts.length > 0) {
     env.MIRIN_METAL_FONT_FILES = options.fonts.join(process.platform === "win32" ? ";" : ":");
   }
+  if (options.font !== undefined) env.MIRIN_METAL_FONT = options.font;
   if (options.displayFont !== undefined) env.MIRIN_METAL_DISPLAY_FONT = options.displayFont;
   Object.assign(env, options.env);
   const timeline = options.timeline?.[observeTimeline]();

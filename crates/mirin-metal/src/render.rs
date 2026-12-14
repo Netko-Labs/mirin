@@ -812,7 +812,15 @@ pub(crate) fn sans_family() -> SharedString {
     FAMILY
         .get_or_init(|| {
             let named = std::env::var("MIRIN_METAL_FONT").ok();
-            crate::fonts::pick_sans(named.as_deref(), fontconfig_families)
+            // A family the app bundles (`app_fonts.rs`, registered before
+            // the first frame asks) is found as an installed one is.
+            crate::fonts::pick_sans(named.as_deref(), |pattern| {
+                crate::app_fonts::with_app_families(
+                    pattern,
+                    crate::app_fonts::families(),
+                    fontconfig_families,
+                )
+            })
                 .map(SharedString::from)
                 .unwrap_or_else(|| ".SystemUIFont".into())
         })
