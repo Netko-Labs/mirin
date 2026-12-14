@@ -1734,6 +1734,23 @@ mod display_mode_tests {
                     );
                     entity.update(cx, |value, _| *value += 1);
                     assert_eq!(entity.read_with(cx, |value, _| *value), 3);
+                    // A compositor that isn't there gets no GPU work: a thread
+                    // still loading Vulkan's drivers (and Mesa's LLVM) as the
+                    // process exits made this child abort on CI. Such a thread
+                    // opens the loader within milliseconds; watch for 200.
+                    for _ in 0..20 {
+                        let maps = std::fs::read_to_string("/proc/self/maps")
+                            .expect("read this process's mappings");
+                        assert!(
+                            !maps.contains("libvulkan"),
+                            "a failed attach started loading Vulkan"
+                        );
+                        #[allow(
+                            clippy::disallowed_methods,
+                            reason = "the scenario waits for a thread it can't join"
+                        )]
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
                 })
             },
         );

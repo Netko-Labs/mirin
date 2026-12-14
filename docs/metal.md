@@ -1268,7 +1268,8 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).
   `focus({ visible? })` and `blur()` on a view's `ref` (`ViewHandle`) and a
-  `<TextInput>`'s (`TextInputHandle`), sent only to a host that said
+  `<TextInput>`'s (`TextInputHandle`), and `focus()` and `blur()` on an
+  `<Embed>`'s (`EmbedHandle`, a host that says `embedFocus`), sent only to a host that said
   `focusCommands` (elsewhere they do nothing), after the tree that has the
   node; `onFocusChange({ focused, visible })` on both, said to the host only
   when it said `focusEvents`.
@@ -2166,6 +2167,21 @@ key that finishes a compose sequence commits its text instead of going as
 a `key`. The input method's candidates sit under the producer's caret.
 With no text field focused the producer says `textInput` disabled, and
 the input method is off, so keys reach the page as keys.
+
+The driver moves the keyboard to an embed as a press does: `{"focus":
+{"id"}}` with the embed's id (a host whose `protocol` line says
+`"embedFocus": true`; `focus()` on an `<Embed>`'s `ref`, an `EmbedHandle`)
+tells every other embed it lost the keyboard and this one it has it, and
+`{"blur":{"id"}}` takes it back to the window when the embed has it. An
+embed behind the shown `focusTrap` is left alone. A browser moves the keys
+between pages side by side this way:
+
+```tsx
+const right = useRef<EmbedHandle>(null);
+// ❖⌥→
+right.current?.focus();
+<Embed ref={right} socket={pane} style={{ flex: 1 }} />
+```
 
 `passKeys` (a host whose `protocol` line says `"embedKeys": true`) names
 shortcuts the window hears instead of the producer: a keystroke with

@@ -299,3 +299,52 @@ fn typing_is_not_the_pointer_leaving(cx: &mut TestAppContext) {
     draw(cx);
     assert_eq!(hovers(&rx), [false]);
 }
+
+/// Two pages side by side, and a field: the driver moves the keyboard
+/// between the embeds as a press would, and back to the window.
+#[cfg(target_os = "linux")]
+const PANES: &str = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
+  {"type":"input","props":{"id":"name","value":""}},
+  {"type":"embed","props":{"id":"left","socket":"/nonexistent/mirin-test-left","width":100,"height":100}},
+  {"type":"embed","props":{"id":"right","socket":"/nonexistent/mirin-test-right","width":100,"height":100}}]}"##;
+
+#[cfg(target_os = "linux")]
+fn embed_with_keys(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|window, cx| view.read(cx).embeds.focused(window).map(str::to_owned))
+}
+
+#[cfg(target_os = "linux")]
+#[sumi::test]
+fn the_driver_gives_an_embed_the_keyboard(cx: &mut TestAppContext) {
+    let (view, cx, _rx) = open(cx, PANES);
+    command(&view, cx, focus("left", None));
+    assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("left"));
+    assert_eq!(focused(&view, cx), None);
+    command(&view, cx, focus("right", Some(true)));
+    assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("right"));
+    // A blur of the embed without the keyboard does nothing.
+    command(&view, cx, FocusCommand::Blur { id: "left".into() });
+    assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("right"));
+    command(&view, cx, FocusCommand::Blur { id: "right".into() });
+    assert_eq!(embed_with_keys(&view, cx), None);
+    // From a field to an embed, and an embed to a field.
+    command(&view, cx, focus("name", None));
+    command(&view, cx, focus("left", None));
+    assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("left"));
+    assert_eq!(focused(&view, cx), None);
+    command(&view, cx, focus("name", None));
+    assert_eq!(embed_with_keys(&view, cx), None);
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+}
+
+#[cfg(target_os = "linux")]
+#[sumi::test]
+fn an_embed_behind_a_trap_keeps_no_keyboard(cx: &mut TestAppContext) {
+    let tree = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
+      {"type":"embed","props":{"id":"page","socket":"/nonexistent/mirin-test-page","width":100,"height":100}},
+      {"type":"view","props":{"id":"sheet","focusTrap":true},"children":[
+        {"type":"view","props":{"id":"ok","focusable":true,"onPress":true}}]}]}"##;
+    let (view, cx, _rx) = open(cx, tree);
+    command(&view, cx, focus("page", None));
+    assert_eq!(embed_with_keys(&view, cx), None);
+}

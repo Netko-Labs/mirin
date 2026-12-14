@@ -52,6 +52,7 @@ import type {
   RawTextInstance,
 } from "./instances.ts";
 import {
+  EmbedNode,
   forgetHints,
   InputNode,
   insertNodeBefore,
@@ -140,7 +141,7 @@ export const hostConfig: HostConfig = {
     if (type === SVG_TYPE) return { kind: "svg", props: props as SvgProps, ...base };
     if (type === IMAGE_TYPE) return { kind: "image", props: props as ImageProps, ...base };
     if (type === DOTS_TYPE) return { kind: "dots", props: props as DotsProps, ...base };
-    if (type === EMBED_TYPE) return { kind: "embed", props: props as EmbedProps, ...base };
+    if (type === EMBED_TYPE) return new EmbedNode(id, props as EmbedProps);
     if (type === TEXT_TYPE_NAME) {
       // Its own text takes a string's id, as the node React no longer makes for it did.
       if (ownText(props as TextProps) !== null) nextTextId += 1;
