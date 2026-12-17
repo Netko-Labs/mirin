@@ -46,6 +46,8 @@ const CAPABILITIES = Object.keys({
   glass: true,
   materialTint: true,
   keepsFocus: true,
+  pressOnRelease: true,
+  passRightPress: true,
   focusGap: true,
   selectedText: true,
   highlightText: true,

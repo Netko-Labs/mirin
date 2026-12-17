@@ -253,6 +253,8 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
           focusEvents: event.focusEvents === true,
           accessRoles: event.accessRoles === true,
           readOnly: event.readOnly === true,
+          pressOnRelease: event.pressOnRelease === true,
+          passRightPress: event.passRightPress === true,
         });
         break;
       case "resync":

@@ -61,3 +61,27 @@ test("handlers and flags say only that they are there; accessibility is gathered
   );
   expect(head({ selectsOnFocus: true }).props).toEqual({ id: "7" });
 });
+
+test("a menu's presses go only to a host that takes them, with the handler they need", () => {
+  const row: ViewProps = { onPress: () => {}, pressOnRelease: true };
+  const outside: ViewProps = { occlude: true, onContextMenu: () => {}, passRightPress: true };
+  const says = { pressOnRelease: true, passRightPress: true };
+  // An older host refuses a tree with a field it doesn't know: it isn't told.
+  expect(viewHeadJson("7", row, false)).toBe('{"type":"view","props":{"id":"7","onPress":true}}');
+  expect(viewHeadJson("7", outside, false)).toBe(
+    '{"type":"view","props":{"id":"7","occlude":true,"onContextMenu":true}}',
+  );
+  expect(viewHeadJson("7", row, false, says)).toBe(
+    '{"type":"view","props":{"id":"7","onPress":true,"pressOnRelease":true}}',
+  );
+  expect(viewHeadJson("7", outside, false, says)).toBe(
+    '{"type":"view","props":{"id":"7","occlude":true,"onContextMenu":true,"passRightPress":true}}',
+  );
+  // Without the handler each needs, nothing to say.
+  expect(viewHeadJson("7", { pressOnRelease: true }, false, says)).toBe(
+    '{"type":"view","props":{"id":"7"}}',
+  );
+  expect(viewHeadJson("7", { occlude: true, passRightPress: true }, false, says)).toBe(
+    '{"type":"view","props":{"id":"7","occlude":true}}',
+  );
+});
