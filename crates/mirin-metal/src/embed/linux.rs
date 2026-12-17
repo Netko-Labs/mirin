@@ -217,6 +217,13 @@ impl Embeds {
         }
     }
 
+    /// Whether one of the embeds has the keyboard.
+    pub(crate) fn has_keyboard(&self, window: &Window) -> bool {
+        self.embeds
+            .values()
+            .any(|embed| embed.focus.is_focused(window))
+    }
+
     /// The embeds whose producers were last told they have the keyboard.
     #[cfg(test)]
     pub(crate) fn told_focused(&self) -> Vec<&str> {

@@ -374,3 +374,63 @@ fn an_embed_behind_a_trap_keeps_no_keyboard(cx: &mut TestAppContext) {
     command(&view, cx, focus("page", None));
     assert_eq!(embed_with_keys(&view, cx), None);
 }
+
+/// A page under its tab's name, which the driver draws again each time the
+/// page renames itself (a chat's unread count in its title).
+#[cfg(target_os = "linux")]
+fn titled(title: &str) -> crate::tree::NodeSpec {
+    parse_tree(&format!(
+        r##"{{"type":"view","props":{{"id":"root","fill":true}},"children":[
+      {{"type":"text","props":{{}},"children":["{title}"]}},
+      {{"type":"input","props":{{"id":"name","value":""}}}},
+      {{"type":"embed","props":{{"id":"page","socket":"/nonexistent/mirin-test-page","width":100,"height":100}}}}]}}"##
+    ))
+    .expect("the tree parses")
+}
+
+/// A new tree from the driver, applied as its loop applies one (`drive.rs`).
+#[cfg(target_os = "linux")]
+fn new_tree(view: &Entity<RootView>, cx: &mut VisualTestContext, tree: crate::tree::NodeSpec) {
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.set_tree(tree, cx);
+            view.apply_pending_focus(window, cx);
+        })
+    });
+    draw(cx);
+}
+
+#[cfg(target_os = "linux")]
+#[sumi::test]
+fn an_embed_keeps_the_keyboard_when_the_tree_changes_around_it(cx: &mut TestAppContext) {
+    let (view, cx, _rx) = open(cx, r##"{"type":"view","props":{"id":"root","fill":true}}"##);
+    new_tree(&view, cx, titled("Inbox"));
+    command(&view, cx, focus("page", None));
+    assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("page"));
+    // The page renames itself as it is typed into: its keys stay its own.
+    for unread in 1..=3 {
+        new_tree(&view, cx, titled(&format!("({unread}) Inbox")));
+        assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("page"));
+        assert_eq!(told_focused(&view, cx), ["page"]);
+    }
+    // A field the driver gives the keyboard still takes it.
+    command(&view, cx, focus("name", None));
+    assert_eq!(embed_with_keys(&view, cx), None);
+    assert_eq!(focused(&view, cx).as_deref(), Some("name"));
+}
+
+#[cfg(target_os = "linux")]
+#[sumi::test]
+fn a_trap_appearing_still_takes_the_keyboard_from_an_embed(cx: &mut TestAppContext) {
+    let (view, cx, _rx) = open(cx, r##"{"type":"view","props":{"id":"root","fill":true}}"##);
+    new_tree(&view, cx, titled("Inbox"));
+    command(&view, cx, focus("page", None));
+    assert_eq!(embed_with_keys(&view, cx).as_deref(), Some("page"));
+    // A sheet with its trap opens over the page: the window takes the keyboard.
+    let sheet = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
+      {"type":"embed","props":{"id":"page","socket":"/nonexistent/mirin-test-page","width":100,"height":100}},
+      {"type":"view","props":{"id":"sheet","focusTrap":true},"children":[
+        {"type":"view","props":{"id":"ok","focusable":true,"onPress":true}}]}]}"##;
+    new_tree(&view, cx, parse_tree(sheet).expect("the tree parses"));
+    assert_eq!(embed_with_keys(&view, cx), None);
+}

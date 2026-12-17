@@ -2149,7 +2149,10 @@ fields after it in order, no padding.
 | `27` selection | host → producer | `u32 selection`, `u32 state`: `0` another program's (or the host app's own copy), `1` the producer's offer was published, `2` it was refused (no window focused or no press yet: the producer keeps its copy to itself) |
 
 A press on an embed gives it the keyboard (and sends `focus`); its keys
-then go to the producer and stop there. The key value is the character the
+then go to the producer and stop there. It keeps the keyboard while new
+trees and patches change the window around it (a page renaming itself
+redraws its tab as it is typed into), until a press elsewhere, the
+driver, a `focusTrap` appearing or the embed leaving the tree takes it. The key value is the character the
 key types, or the key's W3C name; with control held a key types nothing and
 is named by its character ("c"). `code` is the evdev code sumi's key events
 carry (`KeyDownEvent::key_code`, from Wayland's and X11's keycodes); it is
