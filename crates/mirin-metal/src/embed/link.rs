@@ -19,6 +19,7 @@ use rustix::net::{
 };
 use sumi::{DmaBufImage, RenderImage};
 
+use super::clipboard::{self, Request};
 use super::protocol::{self, FrameInfo, FromProducer, TextInput, ToProducer, MAX_MESSAGE, VERSION};
 
 /// How long to wait before connecting again to a producer that isn't there.
@@ -87,6 +88,8 @@ struct State {
     cursor: u32,
     /// What has the keyboard in the producer takes text, and its caret.
     text_input: Option<TextInput>,
+    /// What the producer asked of the clipboard, for the window to serve.
+    clipboard: Vec<Request>,
 }
 
 /// Wakes the window when something new has arrived.
@@ -128,6 +131,11 @@ impl Link {
     /// Whether the producer takes text now, with its caret (`textInput`).
     pub(crate) fn text_input(&self) -> Option<TextInput> {
         lock(&self.state).text_input
+    }
+
+    /// What the producer asked of the clipboard since last asked.
+    pub(crate) fn take_clipboard(&self) -> Vec<Request> {
+        std::mem::take(&mut lock(&self.state).clipboard)
     }
 
     pub(crate) fn is_connected(&self) -> bool {
@@ -218,6 +226,7 @@ fn run(path: &str, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) {
         locked.newest = None;
         locked.cursor = 0;
         locked.text_input = None;
+        locked.clipboard.clear();
         let gone: Vec<u64> = locked
             .buffers
             .drain()
@@ -350,6 +359,41 @@ fn receive(state: &mut State, message: FromProducer, fds: Vec<OwnedFd>, serial: 
         FromProducer::TextInput(text_input) => {
             let now = text_input.enabled.then_some(text_input);
             std::mem::replace(&mut state.text_input, now) != now
+        }
+        FromProducer::ClipboardOffer { selection, hint } => {
+            let (Some(selection), Some(fd)) =
+                (clipboard::selection(selection), fds.into_iter().next())
+            else {
+                return false;
+            };
+            let Some(entries) = clipboard::parse_offer(File::from(fd), hint & 1 != 0) else {
+                eprintln!("[mirin-metal] embed: a clipboard offer it can't read");
+                return false;
+            };
+            state.clipboard.push(Request::Offer { selection, entries });
+            true
+        }
+        FromProducer::ClipboardRead { selection, mime } => {
+            let (Some(selection), Some(pipe)) =
+                (clipboard::selection(selection), fds.into_iter().next())
+            else {
+                return false;
+            };
+            state.clipboard.push(Request::Read {
+                selection,
+                mime: mime.as_str().to_owned(),
+                pipe,
+            });
+            true
+        }
+        FromProducer::ClipboardTypes { selection } => {
+            let (Some(selection), Some(pipe)) =
+                (clipboard::selection(selection), fds.into_iter().next())
+            else {
+                return false;
+            };
+            state.clipboard.push(Request::Types { selection, pipe });
+            true
         }
         FromProducer::Retire { buffer } => {
             if let Some(Buffer::Gpu(_)) = state.buffers.remove(&buffer) {

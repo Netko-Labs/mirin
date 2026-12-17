@@ -2142,6 +2142,11 @@ fields after it in order, no padding.
 | `23` modifiers | host → producer | `u32 fourcc, u32 count` (at most 6), `u64 modifiers[count]`: buffers of `fourcc` can be shown with these DRM format modifiers, one plane each. Sent when the host connects, before `configure`, in as many messages as it takes; each adds to the list |
 | `24` compose | host → producer | `u32 cursor`, `u8[48] text`: an input method's composition (a dead key, a compose sequence, an IME's pre-edit) to show at the caret, not yet typed; `cursor` is where in it the caret is, in UTF-16 units. UTF-8 cut to whole characters and padded with zeros. Empty `text` ends the composition without typing it |
 | `25` commit | host → producer | `u8[48] text`: text the input method typed, in place of the composition if one is shown. Longer text comes as several, in order, each whole characters |
+| `6` clipboardOffer | producer → host | `u32 selection` (0 clipboard, 1 primary), `u32 hint` (1: a secret, kept out of clipboard histories); a memfd as one `SCM_RIGHTS` fd holding the copy whole: entries from the file's start, each `u32` length and MIME type, then `u32` length and its bytes (at most 64 types, 64 MiB). The host answers `selection` |
+| `7` clipboardRead | producer → host | `u32 selection`, `u8[128] mime` (padded with zeros); a pipe's writing end as the fd. The host has the selection's owner write that type into it, `text/plain` read as text's best spelling, and closes it at once when there is none |
+| `8` clipboardTypes | producer → host | `u32 selection`; a pipe's writing end as the fd, into which the host writes the selection's MIME types, one per line |
+| `26` clipboard | host → producer | `u32 flags` (1 clipboard, 2 primary): the selections the host keeps for the producer. Sent as it connects, when it keeps any |
+| `27` selection | host → producer | `u32 selection`, `u32 state`: `0` another program's (or the host app's own copy), `1` the producer's offer was published, `2` it was refused (no window focused or no press yet: the producer keeps its copy to itself) |
 
 A press on an embed gives it the keyboard (and sends `focus`); its keys
 then go to the producer and stop there. The key value is the character the
@@ -2213,6 +2218,22 @@ power-saver (`inactive_frame_interval`, `low_power_frame_interval`).
 `MIRIN_METAL_TRACE=1` traces each frame's arrival, paint, and release
 (`embed: frame N (buffer B) arrived` / `painted`, `embed: buffer B
 released`), to line up with the producer's own timings.
+
+**Clipboard.** On Wayland the host keeps the desktop's clipboard and
+primary selection for its producers (`src/embed/clipboard.rs`): an offer is
+published as its own MIME types through the window's seat, with the serial
+of the person's last press or key in the window
+(`App::write_raw_selection` in sumi, `wl_data_device` and
+`zwp_primary_selection_device_v1`), so a page's copy reaches other programs
+when it follows the person's own gesture; a paste is read from the owner
+straight into the producer's pipe (`App::receive_raw_selection`), never
+through the host's memory. Every embed hears `selection` when a selection
+changes hands: `1` goes to the embed whose offer it is, `0` to the others.
+A producer honours the answer of the connection it offered through, since
+each of its windows hears the same change. The copy lives as long as the
+host: when the host quits, it goes, as any Wayland client's selection does.
+X11 hosts send no `clipboard`, and a producer then keeps its copies to
+itself, as one did before.
 
 **Layouts.** The host announces the modifiers its renderer imports and
 samples for each format it draws (`Window::dmabuf_modifiers` in sumi, from

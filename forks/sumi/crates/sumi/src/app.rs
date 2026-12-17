@@ -1969,6 +1969,51 @@ impl App {
         self.platform.write_to_primary(item)
     }
 
+    /// mirin: which raw selections the platform publishes (`Platform::raw_selections`).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn raw_selections(&self) -> crate::RawSelections {
+        self.platform.raw_selections()
+    }
+
+    /// mirin: offers `entries` (MIME type, bytes) as `kind`; false when it can't now
+    /// (`Platform::write_raw_selection`).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn write_raw_selection(
+        &self,
+        kind: crate::SelectionKind,
+        entries: Vec<(String, std::sync::Arc<[u8]>)>,
+    ) -> bool {
+        self.platform.write_raw_selection(kind, entries)
+    }
+
+    /// mirin: the MIME types `kind` offers now (`Platform::raw_selection_types`).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn raw_selection_types(&self, kind: crate::SelectionKind) -> Vec<String> {
+        self.platform.raw_selection_types(kind)
+    }
+
+    /// mirin: has `kind`'s owner write `mime_type` into `fd`
+    /// (`Platform::receive_raw_selection`).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn receive_raw_selection(
+        &self,
+        kind: crate::SelectionKind,
+        mime_type: &str,
+        fd: std::os::fd::OwnedFd,
+    ) {
+        self.platform.receive_raw_selection(kind, mime_type, fd)
+    }
+
+    /// mirin: calls `callback` when `kind` changes, with whether this app owns it
+    /// (`Platform::on_raw_selection_changed`).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn on_raw_selection_changed(
+        &self,
+        callback: impl FnMut(crate::SelectionKind, bool) + 'static,
+    ) {
+        self.platform.on_raw_selection_changed(Box::new(callback))
+    }
+
     /// Reads data from macOS's "Find" pasteboard.
     ///
     /// Used to share the current search string between apps.

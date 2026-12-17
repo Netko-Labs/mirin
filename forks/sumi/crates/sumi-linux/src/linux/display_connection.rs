@@ -189,4 +189,53 @@ impl DisplayConnection {
     pub(crate) fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         dispatch!(self, connection => connection.read_from_clipboard(), headless => None)
     }
+
+    // mirin: raw selections are Wayland's alone for now; X11 and headless publish none.
+    pub(crate) fn raw_selections(&self) -> sumi::RawSelections {
+        match self {
+            #[cfg(feature = "wayland")]
+            Self::Wayland(connection) => connection.raw_selections(),
+            _ => sumi::RawSelections::default(),
+        }
+    }
+
+    pub(crate) fn write_raw_selection(
+        &self,
+        kind: sumi::SelectionKind,
+        entries: Vec<(String, std::sync::Arc<[u8]>)>,
+    ) -> bool {
+        match self {
+            #[cfg(feature = "wayland")]
+            Self::Wayland(connection) => connection.write_raw_selection(kind, entries),
+            _ => {
+                let _ = (kind, entries);
+                false
+            }
+        }
+    }
+
+    pub(crate) fn raw_selection_types(&self, kind: sumi::SelectionKind) -> Vec<String> {
+        match self {
+            #[cfg(feature = "wayland")]
+            Self::Wayland(connection) => connection.raw_selection_types(kind),
+            _ => {
+                let _ = kind;
+                Vec::new()
+            }
+        }
+    }
+
+    pub(crate) fn receive_raw_selection(
+        &self,
+        kind: sumi::SelectionKind,
+        mime_type: &str,
+        fd: std::os::fd::OwnedFd,
+    ) {
+        match self {
+            #[cfg(feature = "wayland")]
+            Self::Wayland(connection) => connection.receive_raw_selection(kind, mime_type, fd),
+            // Closing `fd` says there is nothing.
+            _ => drop((kind, mime_type, fd)),
+        }
+    }
 }

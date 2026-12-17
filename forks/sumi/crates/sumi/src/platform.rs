@@ -623,6 +623,48 @@ pub trait Platform: 'static {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn write_to_primary(&self, item: ClipboardItem);
 
+    /// mirin: which raw selections this platform publishes ([`Platform::write_raw_selection`]):
+    /// none, the clipboard, or the clipboard and the primary selection.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn raw_selections(&self) -> RawSelections {
+        RawSelections::default()
+    }
+
+    /// mirin: offers `entries` (each a MIME type and its bytes, as another program will read
+    /// them) as `kind`, owned by this app until another takes it. False when it can't be offered
+    /// now: no input has given the app a serial to take the selection with, or no window of the
+    /// app has the pointer or the keyboard.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn write_raw_selection(
+        &self,
+        _kind: SelectionKind,
+        _entries: Vec<(String, Arc<[u8]>)>,
+    ) -> bool {
+        false
+    }
+
+    /// mirin: the MIME types `kind` offers now, as its owner listed them (this app's own too).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn raw_selection_types(&self, _kind: SelectionKind) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// mirin: has `kind`'s owner write its `mime_type` into `fd`, which closes when it is
+    /// done (at once, with nothing written, when `kind` has no such type).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn receive_raw_selection(
+        &self,
+        _kind: SelectionKind,
+        _mime_type: &str,
+        _fd: std::os::fd::OwnedFd,
+    ) {
+    }
+
+    /// mirin: calls `callback` each time `kind` changes hands or contents, with whether it is
+    /// this app's raw selection now (`write_raw_selection`; its own item is another's).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn on_raw_selection_changed(&self, _callback: Box<dyn FnMut(SelectionKind, bool)>) {}
+
     #[cfg(target_os = "macos")]
     fn read_from_find_pasteboard(&self) -> Option<ClipboardItem>;
     #[cfg(target_os = "macos")]
@@ -3281,6 +3323,24 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+}
+
+/// mirin: a selection a raw selection call names (`Platform::write_raw_selection`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SelectionKind {
+    /// The clipboard: what copy and paste use.
+    Clipboard,
+    /// The primary selection: the selected text, pasted with the middle button (Linux).
+    Primary,
+}
+
+/// mirin: the raw selections a platform publishes (`Platform::raw_selections`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RawSelections {
+    /// The clipboard.
+    pub clipboard: bool,
+    /// The primary selection.
+    pub primary: bool,
 }
 
 /// A clipboard item that should be copied to the clipboard
