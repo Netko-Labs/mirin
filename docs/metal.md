@@ -332,7 +332,13 @@ patches change it in place, in order (section "Patches").
   `test/menu-presses.test.ts`).
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
-  100 to 900), `mono` (system monospace via `fc-match`), `display` (the
+  100 to 900), `mono` (the family
+  `MIRIN_METAL_MONO_FONT` names, `spawnNativeHost({ monoFont })`, when the
+  app registered it or fontconfig has it, else fontconfig's `monospace`; on
+  macOS and Windows the named family at its word, else Menlo or Consolas:
+  `fonts::pick_mono`. Until 2026-12-17 macOS was asked for a family called
+  "monospace", which it lacks, and drew bold and italic code plain),
+  `display` (the
   display cut of the words' own family, its name and " Display" when
   fontconfig has that family: Inter's is Inter Display; else the words'
   family. `MIRIN_METAL_DISPLAY_FONT` overrides it when the app registered

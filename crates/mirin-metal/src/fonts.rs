@@ -1,5 +1,6 @@
 //! A text's weight, its family and its figures: the nine CSS weights drawn as
-//! asked (`Weight`); the family words are set in (`pick_sans`); `display`, the
+//! asked (`Weight`); the family words are set in (`pick_sans`) and code is
+//! (`pick_mono`); `display`, the
 //! family numbers and large titles are set in, the display cut of the words'
 //! own family (`pick_display`); and `tabular`, figures of one width.
 //!
@@ -98,6 +99,43 @@ pub(crate) fn pick_sans(
     families("sans-serif").into_iter().next()
 }
 
+/// The monospace family of a platform without fontconfig, one with a bold and
+/// an italic face of its own. There is no family called "monospace" there: the
+/// text system drew it in its fallback face, which has neither.
+pub(crate) const PLATFORM_MONO: Option<&str> = if cfg!(target_os = "macos") {
+    Some("Menlo")
+} else if cfg!(target_os = "windows") {
+    Some("Consolas")
+} else {
+    None
+};
+
+/// The monospace family from the override (`MIRIN_METAL_MONO_FONT`), the
+/// `platform`'s own, and fontconfig: the named family when the app registered
+/// it or fontconfig has it, else fontconfig's `monospace`. Where the platform
+/// has its own, fontconfig says nothing of what is installed (Homebrew's
+/// knows other folders), so the name is taken at its word.
+pub(crate) fn pick_mono(
+    named: Option<&str>,
+    platform: Option<&str>,
+    families: impl Fn(&str) -> Vec<String>,
+) -> String {
+    let named = named.map(str::trim).filter(|named| !named.is_empty());
+    if let Some(named) = named {
+        match (installed(named, &families(named)), platform) {
+            (Some(family), _) => return family,
+            (None, Some(_)) => return named.to_owned(),
+            (None, None) => eprintln!(
+                "mirin-metal: fontconfig has no {named:?} (MIRIN_METAL_MONO_FONT); using monospace"
+            ),
+        }
+    }
+    platform
+        .map(str::to_owned)
+        .or_else(|| families("monospace").into_iter().next())
+        .unwrap_or_else(|| "monospace".to_owned())
+}
+
 /// The display family for words in `sans`: the override when fontconfig has
 /// it, else `sans`'s own display cut when fontconfig has that, else `sans`.
 /// Numbers and large titles are always set in the words' family: words in
@@ -131,7 +169,7 @@ fn installed(family: &str, matched: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{font_weight, pick_display, pick_sans};
+    use super::{font_weight, pick_display, pick_mono, pick_sans};
     use crate::tree::{parse_tree, NodeSpec, Weight};
     use sumi::FontWeight;
 
@@ -188,6 +226,22 @@ mod tests {
             _ => &["Noto Sans"],
         };
         names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn code_is_set_in_the_named_family_or_the_platforms() {
+        assert_eq!(pick_mono(Some(" inter "), None, fedora), "Inter");
+        // fontconfig lacks it: its own monospace, whatever that is here.
+        assert_eq!(pick_mono(Some("Missing"), None, fedora), "Noto Sans");
+        assert_eq!(pick_mono(None, None, fedora), "Noto Sans");
+        assert_eq!(pick_mono(None, None, nothing), "monospace");
+        // macOS: Menlo, or the name as it is; fontconfig isn't believed.
+        assert_eq!(pick_mono(None, Some("Menlo"), fedora), "Menlo");
+        assert_eq!(pick_mono(Some(""), Some("Menlo"), nothing), "Menlo");
+        assert_eq!(
+            pick_mono(Some("JetBrains Mono"), Some("Menlo"), nothing),
+            "JetBrains Mono"
+        );
     }
 
     fn nothing(_: &str) -> Vec<String> {
