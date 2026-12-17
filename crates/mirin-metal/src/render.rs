@@ -8,7 +8,7 @@ use std::sync::{mpsc, Mutex, OnceLock};
 use sumi::{
     div, prelude::*, px, relative, rgba, AlignItems, AnyElement, App, ClickEvent, Context, Div,
     ElementId, FontWeight, HitboxBehavior, HoverListenerMode, KeyDownEvent, MouseButton,
-    MouseDownEvent, ScrollDelta, SharedString, Stateful, StyledText, Window,
+    MouseDownEvent, MouseUpEvent, ScrollDelta, SharedString, Stateful, StyledText, Window,
 };
 
 use crate::edges::{apply_box_edges, shadow_preset};
@@ -523,6 +523,7 @@ fn render_view_content(
     }
     if props.on_context_menu {
         let menu_id = id.to_string();
+        let passes = props.pass_right_press;
         // The innermost `onContextMenu` view under the pointer opens its
         // menu; the ones around it don't (press.rs).
         element = element.on_mouse_down(
@@ -535,6 +536,17 @@ fn render_view_content(
                         f32::from(event.position.y),
                         event.modifiers.into(),
                     );
+                    if passes {
+                        // Sent on to what is under it once it has gone.
+                        view.passing = Some(crate::press::PassedPress {
+                            node: menu_id.clone(),
+                            position: event.position,
+                            modifiers: event.modifiers,
+                            click_count: event.click_count,
+                            released: None,
+                            at: std::time::Instant::now(),
+                        });
+                    }
                 }
             }),
         );
@@ -550,6 +562,24 @@ fn render_view_content(
                 view.claims.claim_press(&press_id);
             }),
         );
+        if props.press_on_release {
+            // A button let go over it presses it though the press began
+            // elsewhere (a menu's row reached with the button held, press.rs).
+            for button in [MouseButton::Left, MouseButton::Right] {
+                let release_id = id.to_string();
+                element = element.on_mouse_up(
+                    button,
+                    cx.listener(move |view, event: &MouseUpEvent, _window, _cx| {
+                        if view
+                            .claims
+                            .release_presses(&release_id, event.button, event.position)
+                        {
+                            view.events.press(&release_id, event.modifiers.into());
+                        }
+                    }),
+                );
+            }
+        }
         // Only the view that took the press fires, with the modifiers held
         // (⇧-click, ❖-click). GPUI's own keyboard click (on key up) is
         // ignored: Space and Enter on a focused view press it on key down

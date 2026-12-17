@@ -1,0 +1,194 @@
+//! A menu's presses through a painted window (`press.rs`): rows chosen by
+//! letting the button go over them (`pressOnRelease`), and an outside that
+//! hands a right press on to what is under it once it has gone
+//! (`passRightPress`). Pixel positions are the window's.
+
+use std::sync::mpsc::{channel, Receiver};
+
+use sumi::{point, px, size, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+
+use crate::events::{EventKind, EventSender, NativeUiEvent};
+use crate::patch::Document;
+use crate::sim::LayoutMap;
+use crate::tree::parse_tree;
+use crate::window::RootView;
+
+/// A page (with its own menu) filling 400 × 300, and over it what `over` adds.
+fn tree(over: serde_json::Value) -> crate::tree::NodeSpec {
+    let json = serde_json::json!({
+        "type": "view", "props": { "id": "root", "fill": true },
+        "children": [
+            { "type": "view", "props": { "id": "page", "fill": true, "onContextMenu": true } },
+            over,
+        ]
+    });
+    parse_tree(&json.to_string()).expect("a menu's tree")
+}
+
+/// A menu at (100, 100), two rows of 30 that choose on release.
+fn menu() -> serde_json::Value {
+    let row = |id: &str, top: f32| {
+        serde_json::json!({
+            "type": "view",
+            "props": { "id": id, "absolute": true, "left": 0, "top": top, "width": 120, "height": 30,
+                       "onPress": true, "pressOnRelease": true }
+        })
+    };
+    serde_json::json!({
+        "type": "view",
+        "props": { "id": "menu", "absolute": true, "left": 100, "top": 100, "width": 120, "height": 60, "occlude": true },
+        "children": [row("first", 0.0), row("second", 30.0)]
+    })
+}
+
+/// The outside of an open menu: it closes on a right press and passes it on.
+fn outside() -> serde_json::Value {
+    serde_json::json!({
+        "type": "view",
+        "props": { "id": "outside", "absolute": true, "left": 0, "top": 0, "right": 0, "bottom": 0,
+                   "occlude": true, "onContextMenu": true, "passRightPress": true }
+    })
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    over: serde_json::Value,
+) -> (Receiver<NativeUiEvent>, &mut VisualTestContext) {
+    let tree = tree(over);
+    let (tx, events) = channel();
+    let layout = LayoutMap::default();
+    let sender = EventSender::new(tx, layout.clone());
+    let (_, cx) = cx.add_window_view(move |_, cx| {
+        RootView::new(Document::new(tree), false, sender, layout, cx)
+    });
+    cx.simulate_resize(size(px(400.0), px(300.0)));
+    draw(cx);
+    (events, cx)
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+}
+
+/// A new tree comes, with `over` over the page, as the driver's does
+/// (`drive.rs`): whether a press waiting on the outside was passed on.
+fn new_tree(cx: &mut VisualTestContext, over: serde_json::Value) -> bool {
+    let next = tree(over);
+    let passed = cx.update(|window, cx| {
+        let view = window.root::<RootView>().flatten().expect("the root view");
+        view.update(cx, |view, cx| {
+            view.tree.replace(next);
+            cx.notify();
+            view.take_passed()
+        })
+    });
+    let sent = passed.is_some();
+    if let Some(passed) = passed {
+        cx.update(|window, cx| crate::pointer::pass_on(passed, window, cx));
+    }
+    sent
+}
+
+/// Presses and menus asked for, by node.
+fn heard(events: &Receiver<NativeUiEvent>) -> Vec<(String, &'static str)> {
+    events
+        .try_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Press(_) => Some((event.node_id, "press")),
+            EventKind::ContextMenu { .. } => Some((event.node_id, "menu")),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pressed(id: &str) -> (String, &'static str) {
+    (id.to_string(), "press")
+}
+
+fn menu_of(id: &str) -> (String, &'static str) {
+    (id.to_string(), "menu")
+}
+
+#[sumi::test]
+fn holding_the_right_button_onto_a_row_and_letting_go_chooses_it(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, menu());
+    let none = Modifiers::default();
+    // Pressed on the page, beside the menu, moved onto its second row.
+    cx.simulate_mouse_down(point(px(60.0), px(60.0)), MouseButton::Right, none);
+    cx.simulate_mouse_move(point(px(150.0), px(145.0)), MouseButton::Right, none);
+    cx.simulate_mouse_up(point(px(150.0), px(145.0)), MouseButton::Right, none);
+    assert_eq!(heard(&events), [menu_of("page"), pressed("second")]);
+}
+
+#[sumi::test]
+fn a_plain_click_that_opens_a_menu_under_the_pointer_chooses_nothing(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, menu());
+    let none = Modifiers::default();
+    // Down and up where it began (the menu opened there) or hardly moved.
+    cx.simulate_mouse_down(point(px(110.0), px(110.0)), MouseButton::Right, none);
+    cx.simulate_mouse_up(point(px(110.0), px(110.0)), MouseButton::Right, none);
+    cx.simulate_mouse_down(point(px(110.0), px(110.0)), MouseButton::Right, none);
+    cx.simulate_mouse_move(point(px(114.0), px(113.0)), MouseButton::Right, none);
+    cx.simulate_mouse_up(point(px(114.0), px(113.0)), MouseButton::Right, none);
+    assert!(heard(&events).is_empty());
+}
+
+#[sumi::test]
+fn a_left_click_on_a_row_presses_it_once(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, menu());
+    let none = Modifiers::default();
+    // Its own click, moved within it past the travel: once, not twice.
+    cx.simulate_mouse_down(point(px(105.0), px(110.0)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(px(180.0), px(112.0)), MouseButton::Left, none);
+    cx.simulate_mouse_up(point(px(180.0), px(112.0)), MouseButton::Left, none);
+    assert_eq!(heard(&events), [pressed("first")]);
+    // Down on one row, let go on the other: the other.
+    cx.simulate_mouse_down(point(px(110.0), px(110.0)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(px(110.0), px(145.0)), MouseButton::Left, none);
+    cx.simulate_mouse_up(point(px(110.0), px(145.0)), MouseButton::Left, none);
+    assert_eq!(heard(&events), [pressed("second")]);
+}
+
+#[sumi::test]
+fn an_outside_passes_its_right_press_on_once_it_has_gone(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, outside());
+    let none = Modifiers::default();
+    let at = point(px(60.0), px(70.0));
+    cx.simulate_mouse_down(at, MouseButton::Right, none);
+    cx.simulate_mouse_up(at, MouseButton::Right, none);
+    // The outside heard it, the page under it not yet.
+    assert_eq!(heard(&events), [menu_of("outside")]);
+    // A tree that still has it passes nothing on.
+    assert!(!new_tree(cx, outside()));
+    assert!(heard(&events).is_empty());
+    // The app closes it: the tree without it is drawn at once, and the
+    // press goes on to the page under it, where it was made.
+    assert!(new_tree(
+        cx,
+        serde_json::json!({ "type": "view", "props": { "id": "nothing" } })
+    ));
+    assert_eq!(heard(&events), [menu_of("page")]);
+    // Once: the next tree passes nothing again.
+    assert!(!new_tree(cx, outside()));
+    assert!(heard(&events).is_empty());
+}
+
+#[sumi::test]
+fn a_press_the_outside_kept_is_dropped(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, outside());
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(point(px(60.0), px(70.0)), MouseButton::Right, none);
+    assert_eq!(heard(&events), [menu_of("outside")]);
+    // A newer press is the person's: the first is not passed on with it.
+    cx.simulate_mouse_down(point(px(80.0), px(90.0)), MouseButton::Left, none);
+    cx.simulate_mouse_up(point(px(80.0), px(90.0)), MouseButton::Left, none);
+    assert!(!new_tree(
+        cx,
+        serde_json::json!({ "type": "view", "props": { "id": "nothing" } })
+    ));
+    assert!(heard(&events).is_empty());
+}

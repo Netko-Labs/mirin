@@ -212,6 +212,8 @@ export interface HeadOptions {
   focusEvents?: boolean;
   accessActions?: boolean;
   readOnly?: boolean;
+  pressOnRelease?: boolean;
+  passRightPress?: boolean;
 }
 
 /**

@@ -921,6 +921,13 @@ fn main() {
         // `chrome` event says `movable` where the platform does it.
         "windowControlsOrigin": true,
     });
+    // This host takes a view's `pressOnRelease` (a button let go over it
+    // presses it though the press began elsewhere) and `passRightPress` (an
+    // outside's right press goes on to what is under it once the outside has
+    // gone, `press.rs`); one from before refuses them. Set here: the literal
+    // above is at `json!`'s recursion limit.
+    protocol["pressOnRelease"] = true.into();
+    protocol["passRightPress"] = true.into();
     // Correlated desktop requests. A platform may lack individual operations.
     protocol["desktop"] = 1.into();
     protocol["applicationMenu"] = cfg!(any(
