@@ -221,11 +221,17 @@ impl RootView {
     }
 
     /// After a new tree's autofocus: what had the keyboard went away, or is
-    /// behind the trap now, so the window takes it.
+    /// behind the trap now, so the window takes it. An embed still in the
+    /// tree keeps it, however the tree changed around it (a page renaming
+    /// itself redraws its tab as it is typed into); one gone is no longer
+    /// in `embeds`, and none keeps it while a trap shows.
     pub(crate) fn settle_focus(&mut self, window: &mut Window, cx: &mut App) {
         let lost = match self.focus.focused_view(window) {
             Some(id) => !self.focus.order.reachable(id),
-            None => !self.text_focused(window),
+            None => {
+                !self.text_focused(window)
+                    && (self.focus.order.trap().is_some() || !self.embeds.has_keyboard(window))
+            }
         };
         if lost {
             window.focus(&self.focus.root, cx);

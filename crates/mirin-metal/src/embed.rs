@@ -76,6 +76,10 @@ impl Embeds {
     }
 
     pub(crate) fn lose_keyboard(&self) {}
+
+    pub(crate) fn has_keyboard(&self, _window: &sumi::Window) -> bool {
+        false
+    }
 }
 
 /// The box an embed takes, without its content.

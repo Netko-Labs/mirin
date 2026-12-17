@@ -2144,7 +2144,10 @@ fields after it in order, no padding.
 | `25` commit | host → producer | `u8[48] text`: text the input method typed, in place of the composition if one is shown. Longer text comes as several, in order, each whole characters |
 
 A press on an embed gives it the keyboard (and sends `focus`); its keys
-then go to the producer and stop there. The key value is the character the
+then go to the producer and stop there. It keeps the keyboard while new
+trees and patches change the window around it (a page renaming itself
+redraws its tab as it is typed into), until a press elsewhere, the
+driver, a `focusTrap` appearing or the embed leaving the tree takes it. The key value is the character the
 key types, or the key's W3C name; with control held a key types nothing and
 is named by its character ("c"). `code` is the evdev code sumi's key events
 carry (`KeyDownEvent::key_code`, from Wayland's and X11's keycodes); it is
