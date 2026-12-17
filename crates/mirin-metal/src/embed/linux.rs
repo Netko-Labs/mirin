@@ -13,12 +13,13 @@ use sumi::{
     Modifiers, ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
+use super::clipboard::{self, Request};
 use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
 use super::link::{FrameImage, Link};
 use super::protocol::{
-    modifiers, KeyAction, KeyValue, ModifierList, Pointer, PointerAction, ToProducer,
-    MODIFIERS_PER_MESSAGE,
+    clipboard_flags, modifiers, selection_state, KeyAction, KeyValue, ModifierList, Pointer,
+    PointerAction, ToProducer, MODIFIERS_PER_MESSAGE,
 };
 use super::EmbedProps;
 use crate::tree::NodeSpec;
@@ -29,6 +30,10 @@ use crate::window::RootView;
 pub(crate) struct Embeds {
     embeds: HashMap<String, Rc<Embed>>,
     next_serial: u32,
+    /// The embed whose offer each selection is, while it is (`clipboard.rs`).
+    raw_owner: HashMap<sumi::SelectionKind, String>,
+    /// Whether the desktop's selections are watched for the embeds.
+    watching: bool,
 }
 
 struct Embed {
@@ -67,11 +72,16 @@ impl Embeds {
                 return Rc::clone(embed);
             }
         }
+        self.watch_selections(cx);
         let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
         cx.spawn(async move |this, cx| {
             while wake_rx.next().await.is_some() {
                 // The window may be gone: nothing left to paint.
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let served = this.update(cx, |view, cx| {
+                    view.embeds.serve_clipboard(cx);
+                    cx.notify();
+                });
+                if served.is_err() {
                     break;
                 }
             }
@@ -102,6 +112,70 @@ impl Embeds {
         });
         self.embeds.insert(props.id.clone(), Rc::clone(&embed));
         embed
+    }
+
+    /// Tells every embed when a selection changes hands, once per window.
+    fn watch_selections(&mut self, cx: &mut Context<RootView>) {
+        if std::mem::replace(&mut self.watching, true) {
+            return;
+        }
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<(sumi::SelectionKind, bool)>();
+        cx.on_raw_selection_changed(move |selection, ours| {
+            let _ = tx.unbounded_send((selection, ours));
+        });
+        cx.spawn(async move |this, cx| {
+            while let Some((selection, ours)) = rx.next().await {
+                let told =
+                    this.update(cx, |view, _| view.embeds.selection_changed(selection, ours));
+                if told.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// `selection` changed: its owner embed is told its offer is out, every
+    /// other that another program's is.
+    fn selection_changed(&mut self, selection: sumi::SelectionKind, ours: bool) {
+        if !ours {
+            self.raw_owner.remove(&selection);
+        }
+        let owner = self.raw_owner.get(&selection);
+        for (id, embed) in &self.embeds {
+            let state = if owner == Some(id) {
+                selection_state::OURS
+            } else {
+                selection_state::ANOTHERS
+            };
+            embed.link.send(&ToProducer::Selection {
+                selection: clipboard::selection_value(selection),
+                state,
+            });
+        }
+    }
+
+    /// Serves what the embeds asked of the clipboard (`clipboard.rs`).
+    fn serve_clipboard(&mut self, cx: &mut App) {
+        for (id, embed) in &self.embeds {
+            for request in embed.link.take_clipboard() {
+                let offered = match &request {
+                    Request::Offer { selection, .. } => Some(*selection),
+                    _ => None,
+                };
+                let published = clipboard::serve(request, cx);
+                match (offered, published) {
+                    (Some(selection), Some(true)) => {
+                        self.raw_owner.insert(selection, id.clone());
+                    }
+                    (Some(selection), Some(false)) => embed.link.send(&ToProducer::Selection {
+                        selection: clipboard::selection_value(selection),
+                        state: selection_state::REFUSED,
+                    }),
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// Gives embed `id` the keyboard, as a press on it does: the others
@@ -347,6 +421,24 @@ impl Embed {
         }
     }
 
+    /// Tells the producer which of the desktop's selections it may use
+    /// (`clipboard.rs`); a host on a platform without them says nothing.
+    fn announce_clipboard(&self, cx: &App) {
+        let selections = cx.raw_selections();
+        let flags = if selections.clipboard {
+            clipboard_flags::CLIPBOARD
+        } else {
+            0
+        } | if selections.primary {
+            clipboard_flags::PRIMARY
+        } else {
+            0
+        };
+        if flags != 0 {
+            self.link.send(&ToProducer::Clipboard { flags });
+        }
+    }
+
     /// Paints the newest frame over `bounds` and tells the producer what
     /// changed: its size, and buffers it may draw into again.
     fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window, cx: &App) {
@@ -360,8 +452,9 @@ impl Embed {
         if self.link.is_connected() && self.told.get() != Some(size) {
             if self.told.get().is_none() {
                 // A new connection: the layouts first, so the producer's
-                // first buffers can use them.
+                // first buffers can use them, and the selections it may use.
                 self.announce_modifiers(window);
+                self.announce_clipboard(cx);
             }
             self.link.send(&ToProducer::Configure {
                 width: size.0,

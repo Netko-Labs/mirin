@@ -58,6 +58,8 @@ pub(crate) struct PlatformHandlers {
     pub(crate) system_wake: Option<Box<dyn FnMut()>>,
     pub(crate) power_mode_change: Option<Box<dyn FnMut()>>,
     pub(crate) displays_changed: Option<Box<dyn FnMut()>>,
+    // mirin: a raw selection changed (`Platform::on_raw_selection_changed`).
+    pub(crate) raw_selection_changed: Option<Box<dyn FnMut(sumi::SelectionKind, bool)>>,
 }
 
 /// A system power change, forwarded from D-Bus to the client's event loop.
@@ -995,6 +997,38 @@ impl Platform for LinuxPlatform {
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         self.connection.borrow().read_from_clipboard()
+    }
+
+    // mirin: raw selections, for a browser's clipboard (Wayland only for now).
+    fn raw_selections(&self) -> sumi::RawSelections {
+        self.connection.borrow().raw_selections()
+    }
+
+    fn write_raw_selection(
+        &self,
+        kind: sumi::SelectionKind,
+        entries: Vec<(String, std::sync::Arc<[u8]>)>,
+    ) -> bool {
+        self.connection.borrow().write_raw_selection(kind, entries)
+    }
+
+    fn raw_selection_types(&self, kind: sumi::SelectionKind) -> Vec<String> {
+        self.connection.borrow().raw_selection_types(kind)
+    }
+
+    fn receive_raw_selection(
+        &self,
+        kind: sumi::SelectionKind,
+        mime_type: &str,
+        fd: std::os::fd::OwnedFd,
+    ) {
+        self.connection
+            .borrow()
+            .receive_raw_selection(kind, mime_type, fd)
+    }
+
+    fn on_raw_selection_changed(&self, callback: Box<dyn FnMut(sumi::SelectionKind, bool)>) {
+        self.with_common(|common| common.callbacks.raw_selection_changed = Some(callback));
     }
 
     fn add_recent_document(&self, _path: &Path) {}

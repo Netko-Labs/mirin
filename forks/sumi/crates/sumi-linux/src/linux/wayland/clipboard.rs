@@ -1,7 +1,8 @@
 use std::{
     fs::File,
     io::{ErrorKind, Write},
-    os::fd::{AsRawFd, BorrowedFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+    sync::Arc,
 };
 
 use calloop::{LoopHandle, PostAction};
@@ -29,6 +30,10 @@ pub(crate) struct Clipboard {
     // Internal clipboard
     contents: Option<ClipboardItem>,
     primary_contents: Option<ClipboardItem>,
+    // mirin: raw selections (a browser's copy, `write_raw_selection`): each MIME type offered and
+    // its bytes, in place of `contents` while set.
+    raw: Option<Vec<(String, Arc<[u8]>)>>,
+    raw_primary: Option<Vec<(String, Arc<[u8]>)>>,
 
     // External clipboard
     cached_read: Option<ClipboardItem>,
@@ -136,6 +141,31 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 }
 
+// mirin: a raw selection as an item, for this app's own reads of it (`read`): its text, else
+// its PNG.
+fn raw_item(entries: &[(String, Arc<[u8]>)]) -> Option<ClipboardItem> {
+    let find = |wanted: &str| {
+        entries
+            .iter()
+            .find(|(mime, _)| mime == wanted)
+            .map(|(_, bytes)| bytes)
+    };
+    if let Some(text) = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"]
+        .into_iter()
+        .find_map(find)
+        .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok())
+    {
+        return Some(ClipboardItem::new_string(text));
+    }
+    find(ImageFormat::Png.mime_type()).map(|bytes| ClipboardItem {
+        entries: vec![ClipboardEntry::Image(Image {
+            format: ImageFormat::Png,
+            bytes: bytes.to_vec(),
+            id: hash(bytes),
+        })],
+    })
+}
+
 impl Clipboard {
     pub fn new(connection: Connection, loop_handle: LoopHandle<'static, ()>) -> Self {
         Self {
@@ -145,6 +175,8 @@ impl Clipboard {
 
             contents: None,
             primary_contents: None,
+            raw: None,
+            raw_primary: None,
 
             cached_read: None,
             current_offer: None,
@@ -155,10 +187,79 @@ impl Clipboard {
 
     pub fn set(&mut self, item: ClipboardItem) {
         self.contents = Some(item);
+        self.raw = None;
     }
 
     pub fn set_primary(&mut self, item: ClipboardItem) {
         self.primary_contents = Some(item);
+        self.raw_primary = None;
+    }
+
+    // mirin: a raw selection this app offers, in place of an item.
+    pub fn set_raw(&mut self, entries: Vec<(String, Arc<[u8]>)>) {
+        self.contents = raw_item(&entries);
+        self.raw = Some(entries);
+    }
+
+    pub fn set_raw_primary(&mut self, entries: Vec<(String, Arc<[u8]>)>) {
+        self.primary_contents = raw_item(&entries);
+        self.raw_primary = Some(entries);
+    }
+
+    // mirin: the types the current offer of the clipboard or the primary selection lists.
+    pub fn offer_types(&self, primary: bool) -> Vec<String> {
+        if primary {
+            self.current_primary_offer
+                .as_ref()
+                .map(|offer| offer.mime_types.clone())
+                .unwrap_or_default()
+        } else {
+            self.current_offer
+                .as_ref()
+                .map(|offer| offer.mime_types.clone())
+                .unwrap_or_default()
+        }
+    }
+
+    // mirin: whether the current offer is this app's raw selection (`set_raw`). The app's own
+    // item (`set`) counts as another's: a producer's copy was replaced all the same.
+    pub fn offer_is_ours(&self, primary: bool) -> bool {
+        if primary {
+            self.raw_primary.is_some()
+                && self
+                    .current_primary_offer
+                    .as_ref()
+                    .is_some_and(|offer| offer.has_mime_type(&self.self_mime))
+        } else {
+            self.raw.is_some()
+                && self
+                    .current_offer
+                    .as_ref()
+                    .is_some_and(|offer| offer.has_mime_type(&self.self_mime))
+        }
+    }
+
+    // mirin: has the current offer's owner write `mime_type` into `fd`; `fd` closes here
+    // either way (the compositor holds its own copy while the owner writes).
+    pub fn receive(&self, primary: bool, mime_type: &str, fd: OwnedFd) {
+        let asked = if primary {
+            self.current_primary_offer.as_ref().is_some_and(|offer| {
+                offer.has_mime_type(mime_type) && {
+                    offer.inner.receive_data(mime_type.to_string(), fd.as_fd());
+                    true
+                }
+            })
+        } else {
+            self.current_offer.as_ref().is_some_and(|offer| {
+                offer.has_mime_type(mime_type) && {
+                    offer.inner.receive_data(mime_type.to_string(), fd.as_fd());
+                    true
+                }
+            })
+        };
+        if asked && let Err(error) = self.connection.flush() {
+            log::error!("error asking for the selection: {error:?}");
+        }
     }
 
     pub fn set_offer(&mut self, data_offer: Option<DataOffer<WlDataOffer>>) {
@@ -175,13 +276,26 @@ impl Clipboard {
         self.self_mime.clone()
     }
 
-    pub fn send(&self, _mime_type: String, fd: OwnedFd) {
+    pub fn send(&self, mime_type: String, fd: OwnedFd) {
+        // mirin: a raw selection writes the type asked for, or nothing.
+        if let Some(raw) = &self.raw {
+            if let Some((_, bytes)) = raw.iter().find(|(mime, _)| *mime == mime_type) {
+                self.send_bytes(fd, bytes.to_vec());
+            }
+            return;
+        }
         if let Some(text) = self.contents.as_ref().and_then(|contents| contents.text()) {
             self.send_bytes(fd, text.as_bytes().to_owned());
         }
     }
 
-    pub fn send_primary(&self, _mime_type: String, fd: OwnedFd) {
+    pub fn send_primary(&self, mime_type: String, fd: OwnedFd) {
+        if let Some(raw) = &self.raw_primary {
+            if let Some((_, bytes)) = raw.iter().find(|(mime, _)| *mime == mime_type) {
+                self.send_bytes(fd, bytes.to_vec());
+            }
+            return;
+        }
         if let Some(text) = self
             .primary_contents
             .as_ref()
