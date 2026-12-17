@@ -332,7 +332,13 @@ patches change it in place, in order (section "Patches").
   `test/menu-presses.test.ts`).
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
-  100 to 900), `mono` (system monospace via `fc-match`), `display` (the
+  100 to 900), `mono` (the family
+  `MIRIN_METAL_MONO_FONT` names, `spawnNativeHost({ monoFont })`, when the
+  app registered it or fontconfig has it, else fontconfig's `monospace`; on
+  macOS and Windows the named family at its word, else Menlo or Consolas:
+  `fonts::pick_mono`. Until 2026-12-17 macOS was asked for a family called
+  "monospace", which it lacks, and drew bold and italic code plain),
+  `display` (the
   display cut of the words' own family, its name and " Display" when
   fontconfig has that family: Inter's is Inter Display; else the words'
   family. `MIRIN_METAL_DISPLAY_FONT` overrides it when the app registered
@@ -382,6 +388,31 @@ patches change it in place, in order (section "Patches").
   `MIRIN_METAL_DOTS`); one from before refuses a tree with it.
   `@mirinjs/metal`: `<Dots count pitch radius lit color unlitColor head
   headColor headRing cells opacity />`.
+- `textgrid`: text in fixed cells drawn in one paint, no element per span
+  (`src/text_grid.rs`): a terminal's screen, a hex dump. `columns`,
+  `cellWidth` and `cellHeight` (px; a fraction is kept, and cells still meet
+  on whole device pixels), `size` (16), `color` (white), `opacity`, and
+  `lines`: the rows from the top, each a list of spans. A span has `x` (its
+  first column), `width` (in columns), `text`, `color`, `background`,
+  `bold`, `italic`, `underline` (`single`, `double`, `curly`, `dotted` or
+  `dashed`), `underlineColor`, `lineThrough` and `opacity` (not its
+  background's). The node is `columns` by `lines` cells whatever the spans
+  say. A span with one character a column has each in its own column,
+  whatever the font's advance; any other text is one cluster centred in the
+  span's columns (a wide character, an emoji, a letter with its marks).
+  Box-drawing and block characters (U+2500 to U+259F) are shapes that fill
+  their cells, not glyphs: lines join from row to row at any cell height. Text is
+  in the `mono` family. A screen reader hears a grid as one text, a line a
+  row. A patch sets a whole node, and a view holding a grid is a retained
+  subtree, so a screen whose rows change apart is a view and a grid a row:
+  one row typed in is one small patch and one row built. A 172 × 43 screen
+  of four-character spans, all of it new 60 times a second, took 4.2 ms a
+  frame and 32% of a core against 10 ms and 70% as a view and a text a span;
+  one row of it, 1.3 ms (M-series Mac, 2×, 2026-12-17). A host that draws it
+  says `"textGrid":true` in its `protocol` line (names
+  `MIRIN_METAL_TEXT_GRID`); one from before refuses a tree with it.
+  `@mirinjs/metal`: `<TextGrid columns cellWidth cellHeight fontSize color
+  lines opacity />`, its spans with `backgroundColor`.
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
   `fill`, `cornerRadius`, `opacity`. Linux only; see "Embedded surfaces

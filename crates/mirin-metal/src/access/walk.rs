@@ -215,16 +215,15 @@ impl<'a> Walk<'a> {
                 making.children.push(fragment);
             }
             NodeSpec::Text { props, children } => {
-                let words = children.concat();
-                if words.trim().is_empty() {
-                    return;
-                }
-                let id = node_id(&place.key());
-                self.keep(id, tree::text_node(words), None, Field::None, None);
-                self.relations.note(id, props.native_id.as_deref(), None);
-                making.own.push(id);
-                out.push(id);
+                self.words(
+                    children.concat(),
+                    props.native_id.as_deref(),
+                    place,
+                    making,
+                    out,
+                );
             }
+            NodeSpec::TextGrid { props } => self.words(props.words(), None, place, making, out),
             NodeSpec::Input { props } => {
                 let id = node_id(&props.id);
                 let field = if props.secure {
@@ -244,6 +243,25 @@ impl<'a> Walk<'a> {
             | NodeSpec::Dots { .. }
             | NodeSpec::Embed { .. } => {}
         }
+    }
+
+    /// A text of `words` at `place`; blank ones are no node.
+    fn words(
+        &mut self,
+        words: String,
+        native_id: Option<&str>,
+        place: Place,
+        making: &mut Making,
+        out: &mut Vec<NodeId>,
+    ) {
+        if words.trim().is_empty() {
+            return;
+        }
+        let id = node_id(&place.key());
+        self.keep(id, tree::text_node(words), None, Field::None, None);
+        self.relations.note(id, native_id, None);
+        making.own.push(id);
+        out.push(id);
     }
 
     /// The group view `props` moves its content as, if it does: a scroll

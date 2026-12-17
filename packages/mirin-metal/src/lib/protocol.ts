@@ -40,6 +40,7 @@ const CAPABILITIES = Object.keys({
   fontWeights: true,
   displayFont: true,
   dots: true,
+  textGrid: true,
   pulse: true,
   caretBlink: true,
   motion: true,
