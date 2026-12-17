@@ -1071,6 +1071,7 @@ impl Drive {
         // leased, because keystrokes re-enter the view's listeners.
         let desynced = &mut self.desynced;
         let resolved = window.update(cx, |view, window, cx| {
+            let mut passed = None;
             if !trees.is_empty() {
                 let failed = trees.apply(desynced, view, cx);
                 for error in failed {
@@ -1078,6 +1079,8 @@ impl Drive {
                 }
                 view.apply_pending_focus(window, cx);
                 cx.notify();
+                // A right press an outside let go of goes on (press.rs).
+                passed = view.take_passed();
             }
             for command in asked.scrolls {
                 view.scroll(command, cx);
@@ -1089,16 +1092,22 @@ impl Drive {
                 .iter()
                 .filter_map(|command| sim::resolve(command, view))
                 .collect();
-            (actions, view.events.clone())
+            (actions, view.events.clone(), passed)
         });
-        let Ok((actions, events)) = resolved else {
+        let Ok((actions, events, passed)) = resolved else {
             // Window is gone; nothing left to drive.
             return false;
         };
+        let any_window: sumi::AnyWindowHandle = window.into();
+        if let Some(passed) = passed {
+            // With only the window leased: the press re-enters the view's listeners.
+            let _ = any_window.update(cx, |_, window, cx| {
+                crate::pointer::pass_on(passed, window, cx)
+            });
+        }
         if actions.is_empty() {
             return true;
         }
-        let any_window: sumi::AnyWindowHandle = window.into();
         let dispatched = any_window.update(cx, |root, window, cx| {
             let root = root.downcast::<RootView>().ok();
             for action in actions {

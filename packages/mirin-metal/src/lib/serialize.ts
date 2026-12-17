@@ -210,6 +210,8 @@ export interface HeadOptions {
   imageErrors?: boolean;
   focusEvents?: boolean;
   accessActions?: boolean;
+  pressOnRelease?: boolean;
+  passRightPress?: boolean;
 }
 
 /**

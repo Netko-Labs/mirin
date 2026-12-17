@@ -700,6 +700,27 @@ export interface ViewProps extends AccessibilityProps {
   /** Right-click, in window pixels, with the modifiers held. Only the innermost `onContextMenu` view fires. */
   onContextMenu?: (event: { x: number; y: number; modifiers: Modifiers }) => void;
   /**
+   * With `onPress`: letting a button go over this view (the left or the
+   * right) presses it though the press began elsewhere, once the pointer is
+   * 6 px or more from where it went down: a menu's row chosen by holding the
+   * button that opened the menu and letting go over it. A click that opens a
+   * menu under the pointer never presses the row it lands on. The innermost
+   * such view under the pointer is pressed; a left press that began on it is
+   * its own click, as without. Needs a host whose `protocol` event says
+   * `pressOnRelease`; an older one is not told of it.
+   */
+  pressOnRelease?: boolean;
+  /**
+   * With `onContextMenu`, on an overlay's outside (with `occlude`): after its
+   * `onContextMenu`, the right press goes on to whatever is under it, an
+   * `Embed` included, once this view has left the tree; close the overlay in
+   * the handler. One right press then closes a menu and opens the next one
+   * where it was made. A view still there 750 ms later keeps the press. Needs
+   * a host whose `protocol` event says `passRightPress`; an older one is not
+   * told of it.
+   */
+  passRightPress?: boolean;
+  /**
    * Take the keyboard (when the view appears and when pressed) and receive
    * every key raw, with its modifiers. For views that handle keys
    * themselves, like a terminal; text fields don't need it.
@@ -1202,6 +1223,10 @@ export type NativeEvent =
       materialTint?: boolean;
       /** It takes a view's `keepsFocus`, and a press outside a focused field blurs it (an older one refuses a tree with it). */
       keepsFocus?: boolean;
+      /** It takes a view's `pressOnRelease` (an older one is not told of it). */
+      pressOnRelease?: boolean;
+      /** It takes a view's `passRightPress` (an older one is not told of it). */
+      passRightPress?: boolean;
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
       selectedText?: boolean;

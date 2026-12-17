@@ -143,6 +143,8 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.embedKeys === true ? { embedKeys: true } : {}),
             ...(record.windowControls === true ? { windowControls: true } : {}),
             ...(record.windowControlsOrigin === true ? { windowControlsOrigin: true } : {}),
+            ...(record.pressOnRelease === true ? { pressOnRelease: true } : {}),
+            ...(record.passRightPress === true ? { passRightPress: true } : {}),
           }
         : null;
     case "settled":

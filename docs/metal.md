@@ -230,6 +230,34 @@ patches change it in place, in order (section "Patches").
   renderer decides in `src/press.rs`: GPUI runs listeners in reverse paint
   order, so the first view to claim a press is the innermost, topmost one,
   and the claims reset in each press's capture phase.
+- Menus that behave as a desktop's (since 2026-12-17), two opt-in props:
+  - `pressOnRelease` on an `onPress` view: a button let go over it (the left
+    or the right) presses it though the press began elsewhere, once the
+    pointer is `RELEASE_TRAVEL` (6 px) or more from where the button went
+    down. Hold the right button on a page, move onto a row of the menu it
+    opened, let go: the row is chosen; a plain click that opens a menu under
+    the pointer never chooses the row it lands on, nor does a release where
+    the press began. The innermost such view under the pointer takes the
+    release; a left press that began on the view is its own click, as
+    without the prop, so it is pressed once.
+  - `passRightPress` on an `onContextMenu` view (an overlay's outside, with
+    `occlude`): after its `contextmenu`, the right press goes on to
+    whatever is under it, an embed included, once the view has left the
+    tree. The app closes the overlay in its handler (answering what it must
+    first: a browser's page menu is answered before the press reaches the
+    page); the host keeps the press, and the release if it comes meanwhile,
+    until a tree without the view comes, draws that tree at once (not when
+    the compositor next asks for a frame, which a window out of sight may
+    not do for a while), and sends them again where they were made
+    (`PassedPress::replay`), so they find what is under them now. One right press closes
+    a menu and opens the next one where it was made, over a page or the
+    app's own views. A newer press drops a waiting one, and so does the
+    view staying `PASS_WAIT` (750 ms).
+  A host that takes them says `"pressOnRelease":true` and
+  `"passRightPress":true` in its `protocol` line; an older one refuses a
+  tree with either, so a driver sends each only to a host that said so
+  (`src/press.rs`, `press/gpui_tests.rs`; `packages/mirin-metal`
+  `test/menu-presses.test.ts`).
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
   100 to 900), `mono` (system monospace via `fc-match`), `display` (the
@@ -1190,7 +1218,8 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   a group) with the Focus action, and it is the tree's focus while it has
   the keyboard, so Orca follows Tab.
 - `@mirinjs/metal`: `focusable`, `focusGroup`, `selectsOnFocus`,
-  `focusTrap`, `keepsFocus`, `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
+  `focusTrap`, `keepsFocus`, `pressOnRelease`, `passRightPress`,
+  `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
   `style.focusRingColor`; `onPress` gets `{ bounds, modifiers }` and
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).

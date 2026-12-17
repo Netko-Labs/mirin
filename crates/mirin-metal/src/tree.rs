@@ -230,6 +230,19 @@ pub struct ViewProps {
     pub on_pointer: bool,
     /// Emit `contextmenu` on right-click with window coordinates (needs `id`).
     pub on_context_menu: bool,
+    /// With `onPress`: letting a button (left or right) go over this view
+    /// presses it though the press began elsewhere, once the pointer is
+    /// [`crate::press::RELEASE_TRAVEL`] or more from where it went down: a
+    /// menu's row chosen by holding the button that opened the menu and
+    /// letting go over the row. The innermost such view under the pointer
+    /// takes it; a left press that began on it is its own click, as without.
+    pub press_on_release: bool,
+    /// With `onContextMenu` (an overlay's outside, usually `occlude`): after
+    /// its `contextmenu`, the right press goes on to whatever is under it,
+    /// embeds included, once this view has left the tree (the app closed
+    /// the overlay in its handler); still there after
+    /// [`crate::press::PASS_WAIT`], the press is dropped (`press.rs`).
+    pub pass_right_press: bool,
     /// Take the keyboard (focused when the node appears and when pressed)
     /// and emit `keydown` for every key, with its modifiers and the text it
     /// types (needs `id`). For views that handle raw keys themselves: a

@@ -42,6 +42,10 @@ export interface HostSays {
   focusEvents?: boolean;
   /** It takes a screen reader's steps of a value (`onAccessibilityAction`). */
   accessRoles?: boolean;
+  /** It takes a view's `pressOnRelease`. */
+  pressOnRelease?: boolean;
+  /** It takes a view's `passRightPress`. */
+  passRightPress?: boolean;
 }
 
 /** What a line asked of the host needs it to take: scrolls, or the keyboard moved. */
@@ -65,6 +69,9 @@ export class TreeSync {
   private focusEvents = false;
   /** The host takes a screen reader's steps (its `protocol` line says `accessRoles`). */
   private accessActions = false;
+  /** The host takes `pressOnRelease` and `passRightPress` (its `protocol` line says each). */
+  private pressOnRelease = false;
+  private passRightPress = false;
   /** The host tells of images it cannot draw (its `protocol` line says `imageError`). */
   private imageErrors = false;
   /** The next send is the whole tree (the first, after a resync, a new root). */
@@ -106,17 +113,23 @@ export class TreeSync {
     const imageErrors = says.imageError === true;
     const focusEvents = says.focusEvents === true;
     const accessActions = says.accessRoles === true;
+    const pressOnRelease = says.pressOnRelease === true;
+    const passRightPress = says.passRightPress === true;
     this.focuses = says.focusCommands === true;
     if (
       this.scrolls !== scrolls ||
       this.imageErrors !== imageErrors ||
       this.focusEvents !== focusEvents ||
-      this.accessActions !== accessActions
+      this.accessActions !== accessActions ||
+      this.pressOnRelease !== pressOnRelease ||
+      this.passRightPress !== passRightPress
     ) {
       this.scrolls = scrolls;
       this.imageErrors = imageErrors;
       this.focusEvents = focusEvents;
       this.accessActions = accessActions;
+      this.pressOnRelease = pressOnRelease;
+      this.passRightPress = passRightPress;
       // Heads written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
       // it goes again when nothing below sends it.
@@ -166,6 +179,8 @@ export class TreeSync {
       imageErrors: this.imageErrors,
       focusEvents: this.focusEvents,
       accessActions: this.accessActions,
+      pressOnRelease: this.pressOnRelease,
+      passRightPress: this.passRightPress,
     };
   }
 

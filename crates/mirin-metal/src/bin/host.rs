@@ -776,7 +776,7 @@ fn main() {
         "{ACCESS_ROLES_MARKER}: roles, states, values, relations and actions for screen readers; \
          {STATE_LOOKS_MARKER}: pressed and hovered looks the host draws"
     ));
-    write_line(&serde_json::json!({
+    let mut protocol = serde_json::json!({
         "type": "protocol",
         "nodeId": "root",
         "patches": PATCH_PROTOCOL,
@@ -883,7 +883,15 @@ fn main() {
         // placed by the app (`Window::set_window_controls_origin`); the
         // `chrome` event says `movable` where the platform does it.
         "windowControlsOrigin": true,
-    }));
+    });
+    // This host takes a view's `pressOnRelease` (a button let go over it
+    // presses it though the press began elsewhere) and `passRightPress` (an
+    // outside's right press goes on to what is under it once the outside has
+    // gone, `press.rs`); one from before refuses them. Set here: the literal
+    // above is at `json!`'s recursion limit.
+    protocol["pressOnRelease"] = true.into();
+    protocol["passRightPress"] = true.into();
+    write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
     // open it again as often as the driver asks (a resident host).
