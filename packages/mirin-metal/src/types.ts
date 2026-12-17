@@ -842,6 +842,56 @@ export interface DotsProps {
   opacity?: number;
 }
 
+/**
+ * Text in fixed cells drawn by the host in one paint, with no element per
+ * span: a terminal's screen, a hex dump. It is `columns` × `cellWidth` wide
+ * and `lines.length` × `cellHeight` tall, in the host's monospace family
+ * (`spawnNativeHost({ monoFont })`). Box-drawing and block characters
+ * (U+2500 to U+259F) fill their cells, so lines join from row to row.
+ *
+ * A grid that changes is sent whole: for one whose rows change apart, such
+ * as a terminal, use a `<TextGrid>` a row with its `lines` kept while the
+ * row is the same. Needs a host whose `protocol` event says `textGrid` (an
+ * older one refuses the tree).
+ */
+export interface TextGridProps {
+  columns: number;
+  /** One cell's size; a fraction is fine, cells still meet without seams. */
+  cellWidth: number;
+  cellHeight: number;
+  /** The text's size (16 without it). */
+  fontSize?: number;
+  /** The colour of a span with none of its own (white without it). */
+  color?: Color;
+  /** The rows from the top, each its spans from the left. */
+  lines: readonly (readonly TextGridSpan[])[];
+  opacity?: number;
+}
+
+/** Cells of one look beside each other in a `<TextGrid>`'s row. */
+export interface TextGridSpan {
+  /** Its first column, from 0. */
+  x: number;
+  /** How many columns it covers. */
+  width: number;
+  /**
+   * One character a column, or one cluster centred in the span's columns (a
+   * wide character, an emoji, a letter with its marks): any text with
+   * another number of characters than `width` is taken as one cluster.
+   */
+  text: string;
+  color?: Color;
+  backgroundColor?: Color;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: "single" | "double" | "curly" | "dotted" | "dashed";
+  /** The underline's colour; the text's without it. */
+  underlineColor?: Color;
+  lineThrough?: boolean;
+  /** The text's and its lines', not the background's. */
+  opacity?: number;
+}
+
 export interface TextProps {
   style?: TextStyle;
   /** The name other nodes' accessibility relations call it by (`AccessibilityProps.nativeID`). */
@@ -1209,7 +1259,7 @@ export type NativeEvent =
    * that takes the `settext` and `inserttext` simulations. `fontWeights`
    * from one that draws all nine weights (thin to black), `displayFont` from
    * one that takes `fontFamily: "display"`, `dots` from one that draws
-   * `<Dots>`, and `pulse` from one that takes a view's `pulse` and
+   * `<Dots>`, `textGrid` from one that draws `<TextGrid>`, and `pulse` from one that takes a view's `pulse` and
    * `setReduceMotion`: an older host refuses a tree with any of them.
    * Under Reduce Motion a caret also blinks twice, hard, then stays.
    */
@@ -1247,6 +1297,7 @@ export type NativeEvent =
       fontWeights?: boolean;
       displayFont?: boolean;
       dots?: boolean;
+      textGrid?: boolean;
       pulse?: boolean;
       /**
        * It blinks a field's caret (a fade on a 1,250 ms cycle, steady while

@@ -80,6 +80,7 @@ pub(crate) fn render_node(
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
+        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props),
         NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }
@@ -733,7 +734,8 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => None,
+        | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. } => None,
         NodeSpec::Embed { props } => Some(props.id.clone()),
         NodeSpec::Input { props } => Some(props.id.clone()),
     }
@@ -934,6 +936,7 @@ fn text_weights(node: &NodeSpec, found: &mut Vec<FontWeight>) {
         NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. }
         | NodeSpec::Embed { .. } => {}
     }
 }

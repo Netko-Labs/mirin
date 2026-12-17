@@ -129,6 +129,7 @@ impl Order {
             | NodeSpec::Svg { .. }
             | NodeSpec::Image { .. }
             | NodeSpec::Dots { .. }
+            | NodeSpec::TextGrid { .. }
             | NodeSpec::Embed { .. } => {}
         }
     }

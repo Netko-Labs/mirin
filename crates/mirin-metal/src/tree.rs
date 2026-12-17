@@ -10,6 +10,7 @@ mod access;
 pub use crate::dots::DotsProps;
 pub use crate::embed::EmbedProps;
 pub use crate::grid::GridTrack;
+pub use crate::text_grid::TextGridProps;
 pub use access::{AccessProps, AccessValue, Orientation, Tristate};
 
 /// One node in the UI tree. The JSON shape is React-element-like:
@@ -44,6 +45,9 @@ pub enum NodeSpec {
     /// A row or field of dots in two colours, drawn in one paint and no
     /// element per dot (`dots.rs`): progress, a history, a picture in dots.
     Dots { props: DotsProps },
+    /// Text in fixed cells, drawn in one paint and no element per span
+    /// (`text_grid.rs`): a terminal's screen.
+    TextGrid { props: TextGridProps },
     /// What another process draws, shown without a copy (`embed.rs`).
     Embed { props: EmbedProps },
 }
@@ -67,6 +71,7 @@ impl NodeSpec {
             NodeSpec::Svg { props } => props.id.as_deref(),
             NodeSpec::Image { props } => props.id.as_deref(),
             NodeSpec::Dots { props } => props.id.as_deref(),
+            NodeSpec::TextGrid { props } => props.id.as_deref(),
             NodeSpec::Embed { props } => Some(props.id.as_str()),
         }
     }
@@ -763,6 +768,7 @@ pub(crate) fn collect_inputs<'a>(node: &'a NodeSpec, out: &mut Vec<&'a InputProp
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. }
         | NodeSpec::Embed { .. } => {}
         NodeSpec::Input { props } => out.push(props),
     }

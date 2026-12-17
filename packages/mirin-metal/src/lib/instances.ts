@@ -7,6 +7,7 @@ import type {
   FocusOptions,
   ImageProps,
   SvgProps,
+  TextGridProps,
   TextInputHandle,
   TextInputProps,
   TextProps,
@@ -84,6 +85,11 @@ export interface DotsInstance extends InstanceBase {
   props: DotsProps;
 }
 
+export interface TextGridInstance extends InstanceBase {
+  kind: "textgrid";
+  props: TextGridProps;
+}
+
 export interface EmbedInstance extends InstanceBase {
   kind: "embed";
   props: EmbedProps;
@@ -101,6 +107,7 @@ export type HostInstance =
   | SvgInstance
   | ImageInstance
   | DotsInstance
+  | TextGridInstance
   | EmbedInstance;
 export type HostNode = HostInstance | RawTextInstance;
 /** What a node is attached to: another instance, or a root's container (a portal's target is an instance). */

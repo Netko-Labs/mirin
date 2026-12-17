@@ -178,6 +178,34 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
     });
 }
 
+/// A terminal's screen, a view and a text grid a row: typing builds one row.
+#[sumi::test]
+fn a_view_with_only_a_text_grid_is_kept(cx: &mut TestAppContext) {
+    let screen = |typed: &str| {
+        let rows: Vec<String> = ["$ ls", "src", typed]
+            .into_iter()
+            .enumerate()
+            .map(|(row, text)| {
+                let width = text.len();
+                format!(
+                    r#"{{"type":"view","props":{{"id":"row{row}","height":20}},"children":[
+                      {{"type":"textgrid","props":{{"columns":8,"cellWidth":8,"cellHeight":20,
+                        "lines":[[{{"x":0,"width":{width},"text":"{text}"}}]]}}}}]}}"#
+                )
+            })
+            .collect();
+        parse_tree(&format!(
+            r#"{{"type":"view","props":{{"id":"root"}},"children":[{}]}}"#,
+            rows.join(",")
+        ))
+        .expect("test tree must parse")
+    };
+    let (view, window) = open(cx, screen("$ c"));
+    set_tree(&view, window, screen("$ ca"));
+    // The row typed in, and the root around it.
+    assert_eq!(take_counts().built, 2);
+}
+
 #[sumi::test]
 fn a_subtree_whose_id_is_not_unique_is_not_kept(cx: &mut TestAppContext) {
     let card = r#"{"type":"view","props":{"id":"card"},"children":[
