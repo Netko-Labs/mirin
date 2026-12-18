@@ -27,7 +27,7 @@ use sumi::{App, FocusHandle, Window};
 use crate::tree::NodeSpec;
 use crate::window::RootView;
 
-pub use driver::{FocusCommand, FOCUS_COMMANDS_MARKER};
+pub use driver::{FieldEdit, FocusCommand, FOCUS_COMMANDS_MARKER};
 pub(crate) use keys::key_root;
 pub use keys::GROUP_ENDS_MARKER;
 pub(crate) use order::Order;
@@ -263,6 +263,8 @@ impl RootView {
     }
 }
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;
 

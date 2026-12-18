@@ -245,8 +245,11 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
           scroll: event.scroll === true,
           imageError: event.imageError === true,
           focusCommands: event.focusCommands === true,
+          fieldEdits: event.fieldEdits === true,
           focusEvents: event.focusEvents === true,
           accessRoles: event.accessRoles === true,
+          pressOnRelease: event.pressOnRelease === true,
+          passRightPress: event.passRightPress === true,
         });
         break;
       case "resync":

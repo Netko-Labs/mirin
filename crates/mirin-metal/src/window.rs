@@ -180,6 +180,9 @@ pub(crate) struct RootView {
     /// The views the current presses belong to: the innermost with the
     /// handler (`press.rs`).
     pub(crate) claims: crate::press::Claims,
+    /// A right press a `passRightPress` view took, until its view goes
+    /// and it is sent on (`press.rs`).
+    pub(crate) passing: Option<crate::press::PassedPress>,
     /// Scroll state of scrollable nodes, by id, for programmatic scrolling.
     pub(crate) scrolls: HashMap<String, ScrollHandle>,
     /// When each scrollable node last scrolled, for its auto-hiding scroll bar (`scrollbar.rs`).
@@ -267,6 +270,7 @@ impl RootView {
             press_claimed: false,
             press_keeps_focus: false,
             claims: crate::press::Claims::default(),
+            passing: None,
             scrolls: HashMap::new(),
             scroll_activity: HashMap::new(),
             scroll_reports: HashMap::new(),

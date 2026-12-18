@@ -230,6 +230,39 @@ patches change it in place, in order (section "Patches").
   renderer decides in `src/press.rs`: GPUI runs listeners in reverse paint
   order, so the first view to claim a press is the innermost, topmost one,
   and the claims reset in each press's capture phase.
+- Menus that behave as a desktop's (since 2026-12-17), two opt-in props:
+  - `pressOnRelease` on an `onPress` view: a button let go over it (the left
+    or the right) presses it though the press began elsewhere, once the
+    pointer is `RELEASE_TRAVEL` (6 px) or more from where the button went
+    down. Hold the right button on a page, move onto a row of the menu it
+    opened, let go: the row is chosen; a plain click that opens a menu under
+    the pointer never chooses the row it lands on, nor does a release where
+    the press began. The innermost such view under the pointer takes the
+    release; a left press that began on the view is its own click, as
+    without the prop, so it is pressed once.
+  - `passRightPress` on an `onContextMenu` view (an overlay's outside, with
+    `occlude`): after its `contextmenu`, the right press goes on to
+    whatever is under it, an embed included, once the view has left the
+    tree. The app closes the overlay in its handler (answering what it must
+    first: a browser's page menu is answered before the press reaches the
+    page); the host keeps the press, and the release if it comes meanwhile,
+    until a tree without the view comes, draws that tree at once (not when
+    the compositor next asks for a frame, which a window out of sight may
+    not do for a while), and sends them again where they were made
+    (`PassedPress::replay`), so they find what is under them now. One right press closes
+    a menu and opens the next one where it was made, over a page or the
+    app's own views. A newer press drops a waiting one, and so does the
+    view staying `PASS_WAIT` (750 ms).
+    An overlay on a surface of its own (a layer over another of the app's
+    surfaces) can't reach the one under it this way: the app passes the
+    right click on itself, with `simulate({kind: "contextmenu", x, y})` on
+    the host under it, a real right press and release at that point (in
+    its window pixels) that the innermost `onContextMenu` view there takes.
+  A host that takes them says `"pressOnRelease":true` and
+  `"passRightPress":true` in its `protocol` line; an older one refuses a
+  tree with either, so a driver sends each only to a host that said so
+  (`src/press.rs`, `press/gpui_tests.rs`; `packages/mirin-metal`
+  `test/menu-presses.test.ts`).
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
   100 to 900), `mono` (system monospace via `fc-match`), `display` (the
@@ -1156,6 +1189,15 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   `MIRIN_METAL_FOCUS_COMMANDS`); one from before refuses the lines on
   stderr. The screen reader's focus is the `focus` simulation, which moves
   the keyboard without touching the ring.
+- A field's editing menu (since 2026-12-17): `{"edit":{"id","command"}}`,
+  `command` one of `cut`, `copy`, `paste` and `selectAll`
+  (`TextInputHandle.edit()`), gives field `id` the keyboard and plays the
+  key that does it there (⌃X, ⌃C, ⌃V, ⌃A) once the update that asked is
+  over, so the field's own code runs: a secure field never copies or cuts,
+  and the driver hears the change and the selection. Not kept for a window
+  that is not shown. A host that takes it says `"fieldEdits":true`; the
+  driver asks only such a host (`focus/edit_tests.rs`,
+  `packages/mirin-metal` `test/field-edits.test.ts`).
 - Focus events (`src/focus/report.rs`): a field or a focusable view with
   `onFocusChange` hears `{"type":"focus","nodeId","focused","visible"}`
   when it takes the keyboard (`focused`), when it lets it go (`visible`
@@ -1190,7 +1232,8 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   a group) with the Focus action, and it is the tree's focus while it has
   the keyboard, so Orca follows Tab.
 - `@mirinjs/metal`: `focusable`, `focusGroup`, `selectsOnFocus`,
-  `focusTrap`, `keepsFocus`, `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
+  `focusTrap`, `keepsFocus`, `pressOnRelease`, `passRightPress`,
+  `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
   `style.focusRingColor`; `onPress` gets `{ bounds, modifiers }` and
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).

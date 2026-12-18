@@ -87,6 +87,8 @@ export interface ViewNodeProps {
   onPointer?: boolean;
   pointerHover?: boolean;
   onContextMenu?: boolean;
+  pressOnRelease?: boolean;
+  passRightPress?: boolean;
   onKeyDown?: boolean;
   onWheel?: boolean;
   onScroll?: boolean;
@@ -243,6 +245,8 @@ const ORDER = [
   "onAccessAction",
   "nativeId",
   "pointerHover",
+  "pressOnRelease",
+  "passRightPress",
 ] as const satisfies ReadonlyArray<keyof ViewNodeProps>;
 
 type Field = (typeof ORDER)[number];
@@ -574,6 +578,10 @@ export interface HeadSays {
   focusEvents?: boolean;
   /** It takes a screen reader's steps (`onAccessibilityAction`). */
   accessActions?: boolean;
+  /** It takes `pressOnRelease`. */
+  pressOnRelease?: boolean;
+  /** It takes `passRightPress`. */
+  passRightPress?: boolean;
 }
 
 /**
@@ -629,6 +637,15 @@ export function viewHeadJson(
         break;
       case "onContextMenu":
         truthy(SLOT.onContextMenu, props.onContextMenu && true);
+        break;
+      // Only to a host that takes them, and only with the handler they need.
+      case "pressOnRelease":
+        if (says.pressOnRelease && props.onPress)
+          truthy(SLOT.pressOnRelease, props.pressOnRelease && true);
+        break;
+      case "passRightPress":
+        if (says.passRightPress && props.onContextMenu)
+          truthy(SLOT.passRightPress, props.passRightPress && true);
         break;
       case "onKeyDown":
         truthy(SLOT.onKeyDown, props.onKeyDown && true);

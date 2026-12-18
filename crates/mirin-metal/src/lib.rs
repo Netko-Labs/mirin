@@ -72,7 +72,8 @@ pub use drive::{run, run_deferred, HostMessage, OPEN_MIN_SIZE_MARKER, RESIDENT_M
 pub use embed::{EmbedProps, EMBED_MARKER};
 pub use events::{AccessAction, EventKind, Modifiers, NativeUiEvent, PointerPhase};
 pub use focus::{
-    FocusCommand, FOCUS_COMMANDS_MARKER, FOCUS_EVENTS_MARKER, FOCUS_MARKER, GROUP_ENDS_MARKER,
+    FieldEdit, FocusCommand, FOCUS_COMMANDS_MARKER, FOCUS_EVENTS_MARKER, FOCUS_MARKER,
+    GROUP_ENDS_MARKER,
 };
 pub use fonts::{DISPLAY_FONT_MARKER, FONT_WEIGHTS_MARKER, TABULAR_FIGURES_MARKER};
 pub use glass::{Material, GLASS_MARKER};

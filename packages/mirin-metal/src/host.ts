@@ -133,6 +133,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.selectedText === true ? { selectedText: true } : {}),
             ...(record.highlightText === true ? { highlightText: true } : {}),
             ...(record.focusCommands === true ? { focusCommands: true } : {}),
+            ...(record.fieldEdits === true ? { fieldEdits: true } : {}),
             ...(record.focusEvents === true ? { focusEvents: true } : {}),
             ...(record.groupEnds === true ? { groupEnds: true } : {}),
             ...(record.accessRoles === true ? { accessRoles: true } : {}),
@@ -143,6 +144,8 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.embedKeys === true ? { embedKeys: true } : {}),
             ...(record.windowControls === true ? { windowControls: true } : {}),
             ...(record.windowControlsOrigin === true ? { windowControlsOrigin: true } : {}),
+            ...(record.pressOnRelease === true ? { pressOnRelease: true } : {}),
+            ...(record.passRightPress === true ? { passRightPress: true } : {}),
           }
         : null;
     case "settled":

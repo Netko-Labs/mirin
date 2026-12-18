@@ -10,7 +10,7 @@ use std::sync::mpsc;
 #[cfg(target_os = "linux")]
 use mirin_metal::toplevels::{self, ToplevelCommand, ToplevelUpdate, Toplevels};
 use mirin_metal::{
-    parse_patch, parse_surface, parse_tree, run, run_deferred, DriverMessage, EventKind,
+    parse_patch, parse_surface, parse_tree, run, run_deferred, DriverMessage, EventKind, FieldEdit,
     FocusCommand, HostMessage, NativeUiEvent, NativeUiOptions, ScrollCommand, SimCommand, Surface,
     TitleBar, ACCESS_ROLES_MARKER, ACTIVATION_MARKER, CARET_BLINK_MARKER, DISPLAY_FONT_MARKER,
     DOTS_MARKER, EMBED_MARKER, EXCLUSIVE_ZONE_MARKER, FIELD_TEXT_MARKER, FOCUS_COMMANDS_MARKER,
@@ -364,6 +364,26 @@ fn parse_host_line(line: &str) -> Result<HostLine, String> {
         let parsed: BlurLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
         return Ok(HostLine::Window(DriverMessage::Focus(FocusCommand::Blur {
             id: parsed.blur.id,
+        })));
+    }
+    // A field's editing menu: cut, copy, paste or select all there (`TextInputHandle.edit()`).
+    if line.trim_start().starts_with("{\"edit\"") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            id: String,
+            command: FieldEdit,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct EditLine {
+            edit: Request,
+        }
+        let parsed: EditLine = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let Request { id, command } = parsed.edit;
+        return Ok(HostLine::Window(DriverMessage::Focus(FocusCommand::Edit {
+            id,
+            command,
         })));
     }
     #[cfg(target_os = "linux")]
@@ -776,7 +796,7 @@ fn main() {
         "{ACCESS_ROLES_MARKER}: roles, states, values, relations and actions for screen readers; \
          {STATE_LOOKS_MARKER}: pressed and hovered looks the host draws"
     ));
-    write_line(&serde_json::json!({
+    let mut protocol = serde_json::json!({
         "type": "protocol",
         "nodeId": "root",
         "patches": PATCH_PROTOCOL,
@@ -883,7 +903,19 @@ fn main() {
         // placed by the app (`Window::set_window_controls_origin`); the
         // `chrome` event says `movable` where the platform does it.
         "windowControlsOrigin": true,
-    }));
+    });
+    // This host takes a view's `pressOnRelease` (a button let go over it
+    // presses it though the press began elsewhere) and `passRightPress` (an
+    // outside's right press goes on to what is under it once the outside has
+    // gone, `press.rs`); one from before refuses them. Set here: the literal
+    // above is at `json!`'s recursion limit.
+    protocol["pressOnRelease"] = true.into();
+    protocol["passRightPress"] = true.into();
+    // It takes the `edit` line: a field cuts, copies, pastes or selects all
+    // as its keys do (`focus/driver.rs`); one from before refuses the line,
+    // so a driver sends it only to a host that says so.
+    protocol["fieldEdits"] = true.into();
+    write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and
     // open it again as often as the driver asks (a resident host).
@@ -1104,7 +1136,7 @@ mod line_tests {
 
     #[test]
     fn the_driver_moves_the_keyboard_and_hears_where_it_went() {
-        use mirin_metal::{DriverMessage, EventKind, FocusCommand, NativeUiEvent};
+        use mirin_metal::{DriverMessage, EventKind, FieldEdit, FocusCommand, NativeUiEvent};
         let focus = |line: &str| match parse_host_line(line) {
             Ok(HostLine::Window(DriverMessage::Focus(command))) => Some(command),
             _ => None,
@@ -1127,6 +1159,14 @@ mod line_tests {
             focus(r#"{"blur":{"id":"12"}}"#),
             Some(FocusCommand::Blur { id: "12".into() })
         );
+        assert_eq!(
+            focus(r#"{"edit":{"id":"12","command":"selectAll"}}"#),
+            Some(FocusCommand::Edit {
+                id: "12".into(),
+                command: FieldEdit::SelectAll,
+            })
+        );
+        assert!(parse_host_line(r#"{"edit":{"id":"12","command":"undo"}}"#).is_err());
         assert!(parse_host_line(r#"{"focus":{"id":"12","preventScroll":true}}"#).is_err());
         assert!(parse_host_line(r#"{"blur":{}}"#).is_err());
         let line = super::event_line(&NativeUiEvent {
