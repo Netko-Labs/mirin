@@ -334,8 +334,7 @@ impl RootView {
     }
 
     /// Change the tree in place (`patch/`) and reconcile input state with
-    /// it. On an error the tree is as far as the patch got; the driver is
-    /// to send it whole.
+    /// it. On an error the document rolls back and the driver resends the tree.
     pub(crate) fn apply_patch(
         &mut self,
         ops: Vec<PatchOp>,
@@ -343,7 +342,8 @@ impl RootView {
     ) -> Result<(), PatchError> {
         let applied = self.tree.apply(ops);
         // A patch: the generations say which retained subtrees changed (retain.rs).
-        self.boundaries.sync(None, &self.tree, applied.is_ok(), cx);
+        self.boundaries
+            .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
             Ok(applied) => self.tree_changed(applied, cx),
@@ -382,7 +382,7 @@ impl RootView {
                 .keys()
                 .any(|id| self.tree.subtree_generation(id) == generation)
         {
-            crate::list::sync(&mut self.lists, &self.tree);
+            crate::list::sync_patch(&mut self.lists, &self.tree, applied);
         }
         if touched.contains(Touched::HEIGHTS) {
             self.heights.sync(&self.tree);

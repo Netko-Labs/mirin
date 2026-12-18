@@ -17,6 +17,8 @@ mod error;
 mod index;
 mod ops;
 #[cfg(test)]
+mod replay;
+#[cfg(test)]
 mod tests;
 mod touched;
 mod undo;
