@@ -174,7 +174,9 @@ impl Boundaries {
         let NodeSpec::View { props, children } = node else {
             return Walk {
                 traits: Traits {
-                    pure: !matches!(node, NodeSpec::Input { .. }),
+                    // A field keeps its text; an embed draws its producer's pictures, which
+                    // arrive without the tree changing and wake the window, not a boundary.
+                    pure: !matches!(node, NodeSpec::Input { .. } | NodeSpec::Embed { .. }),
                     movable: true,
                     skippable: true,
                 },
