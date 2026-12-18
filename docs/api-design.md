@@ -8,12 +8,72 @@ and platform support.
 | Import | Public surface |
 | --- | --- |
 | `@mirinjs/metal` | React renderer, primitives, host transport, window hooks and simulation types |
+| `@mirinjs/metal/store` | Opt-in app state with `createStore`, `Store<S>`, `useStore` and `useSelected` |
 | `@mirinjs/metal-ui` | Unstyled parts, `LayerHost`, `ThemeProvider`, `useTheme` |
 | `@mirinjs/metal-ui/behaviors` | Hooks for plain views, including undo and selection |
 | `@mirinjs/metal-ui/kernel` | `definePrimitive`, `createParts`, `createHook` |
 | `@mirinjs/metal-ui/tailwind` | `TailwindStyles`, `tw` |
 | `@mirinjs/metal-ui/icons` | Lucide icons |
 | `@mirinjs/metal-ui/icons/create` | `createLucideIcon` and icon types |
+
+## Application state
+
+The [store guide](metal/store.html#api) describes the opt-in subpath. The
+renderer and the rest of the package keep their existing imports. There
+is no default store, provider, scheduler or state message on the wire.
+Create an instance once per owner, such as a window or terminal session.
+
+```tsx
+import { useState } from "react";
+import { Text, View } from "@mirinjs/metal";
+import { createStore, type Store, useSelected, useStore } from "@mirinjs/metal/store";
+
+type Queue = { current: number | null; count: number };
+
+function Row({ queue, id }: { queue: Store<Queue>; id: number }) {
+  const current = useSelected(queue, "current", id);
+  return (
+    <View accessibilityState={{ selected: current }}
+      onPress={() => queue.setState({ current: id })}>
+      <Text>{current ? "Selected" : "Open"}</Text>
+    </View>
+  );
+}
+
+function Panel() {
+  const [queue] = useState(() => createStore<Queue>({ current: null, count: 2 }));
+  const count = useStore(queue, (s) => s.count);
+  return <View><Text>{count} jobs</Text><Row queue={queue} id={1} /><Row queue={queue} id={2} /></View>;
+}
+```
+
+- `getState()` returns the current stable, read-only snapshot. Treat it as
+  immutable, including nested objects. `setState(partialOrUpdater)` merges
+  own enumerable fields one level deep. An updater reads the latest snapshot.
+  Equal fields under `Object.is` preserve the snapshot and skip publication.
+- `useStore(store, select, equal?)` uses React’s `useSyncExternalStore`. A
+  pure selector can retain the previous result with a comparator. The
+  default is `Object.is`. An ordinary subscription can run the selector
+  even when the component skips a render.
+- `useSelected(store, field, id)` reads a boolean. Its subscription is
+  indexed by the field and an application string or number ID. Only
+  listeners for IDs leaving or entering the selection need to run.
+  IDs use Map equality, so both signed zeros match and NaN matches NaN.
+- `subscribe(listener)` and `subscribeKey(field, id, listener)` return an
+  idempotent unsubscribe. Listeners take no arguments and read `getState()`.
+  Each notification pass snapshots subscriptions. Removal takes effect
+  immediately. New subscriptions wait for another pass. A listener can
+  write again. Failures are collected in an `AggregateError` after delivery.
+- `batch(() => { … })` groups synchronous writes. The callback must return
+  `undefined`. A throw or invalid return restores that batch’s starting
+  snapshot. A nested failure can be caught by its caller. Only the
+  outermost successful batch publishes, and only when the result differs.
+  Side effects and later asynchronous work cannot be rolled back. Await
+  outside the batch and check that the owner is still current.
+
+[Latty](metal/latty.html) uses per-tab stores with separate subscriptions
+for the cursor, rows and grid geometry. The [queue workload](metal/store.html#evidence)
+compares the cost of keyed selection against simpler local state.
 
 ## 1. Driver and rendering
 

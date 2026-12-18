@@ -20,7 +20,8 @@
     "react-native"
   ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./store": "./src/store/index.ts"
   },
   "bin": {
     "mirin-metal": "./src/cli.ts"
