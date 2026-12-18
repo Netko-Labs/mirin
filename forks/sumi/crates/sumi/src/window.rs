@@ -4174,8 +4174,16 @@ impl Window {
 
     #[inline]
     fn snapped_content_mask(&self) -> ContentMask<ScaledPixels> {
-        ContentMask {
-            bounds: self.cover_bounds(self.content_mask().bounds),
+        // mirin: consecutive glyphs often share a clip. Every retained
+        // recording must still account for its own rounding of that clip.
+        let mask = self.content_mask();
+        let snap = || ContentMask {
+            bounds: self.cover_bounds(mask.bounds),
+        };
+        if let Some(recording) = self.retained_recordings.last() {
+            recording.clip.snap(mask, self.scale_factor(), snap)
+        } else {
+            snap()
         }
     }
 

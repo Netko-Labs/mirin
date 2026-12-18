@@ -90,6 +90,7 @@ impl Recorded {
 /// A retained subtree being drawn anew, in the phase being drawn.
 pub(crate) struct Recording {
     recorded: Recorded,
+    pub(crate) clip: super::clip::Clip,
     /// The content mask around it.
     outer: ContentMask<Pixels>,
     /// The element offset at its root: one that differs inside it (a
@@ -130,6 +131,7 @@ impl Window {
             .replace(SceneReach::new(cover(&outer, scale), keep.bounds));
         self.retained_recordings.push(Recording {
             recorded: carried.unwrap_or_default(),
+            clip: Default::default(),
             outer,
             // Read in either phase (`element_offset` asserts prepaint).
             offset: self

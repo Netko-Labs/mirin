@@ -47,6 +47,14 @@ row. These are host measurements. They include the changes in
   clears them. The attributed string is filled once where safe, with
   boundaries counted in UTF-16. This removes repeated font creation
   even when every character in a line changes.
+- A retained drawing records how the edges of its current clip round
+  to device pixels. [Clip reuse](../../forks/sumi/crates/sumi/src/elements/retained/clip.rs)
+  keeps one result for the same bounds and scale. When nested drawings
+  share that clip each still records its own rounding constraints. Masks,
+  transforms, colours and paint order remain attached to every primitive.
+  A 172 × 43 replay of 896 screen rewrites used less host CPU in all six
+  alternating pairs. The median dropped from 3.00 to 2.77 CPU seconds.
+  This included window startup, patch application and draw work.
 - The host's [Menlo grid path](../../crates/mirin-metal/src/text_grid/paint/menlo.rs)
   can reuse the positions of ASCII letters and digits in the four system
   faces. It checks glyphs, advances, fallback runs and byte offsets before

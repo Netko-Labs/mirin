@@ -76,6 +76,7 @@ use crate::{
     window::{ElementStateScope, ElementStates},
 };
 
+mod clip; // mirin: per-recording content mask.
 mod grid;
 mod masks;
 mod parked;
