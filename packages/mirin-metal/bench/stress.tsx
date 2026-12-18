@@ -7,7 +7,7 @@
  *
  *   bun bench/stress.tsx [host-binary] [--rows=100] [--cols=25] [--visible] [--json] [--trace=<path>]
  *     [--only=scroll,grow] [--step=40] [--scroll-steps=24] [--shadow] [--memo]
- *     [--low] [--start=scroll] [--selects=20] [--types=20] [--grows=12] [--sc-grows=12] [--sc-selects=12] (how many of each: more for a profile)
+ *     [--low] [--start=scroll] [--selects=20] [--types=20] [--hovers=20] [--grows=12] [--sc-grows=12] [--sc-selects=12] (how many of each: more for a profile)
  *
  * Scenarios, each timed from the driver's action to the host's next painted
  * frame (`MIRIN_METAL_TRACE` log). `parse` is the host reading the line
@@ -58,6 +58,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { render, spawnNativeHost, startHeadlessDisplay } from "../src/index.ts";
 import { Dashboard } from "./lib/dashboard.tsx";
+import { hostRssMiB, hostTicks } from "./lib/host-usage.ts";
 
 const target = new URL("../../../crates/mirin-metal/target/", import.meta.url).pathname;
 const args = Bun.argv.slice(2);
@@ -249,13 +250,11 @@ const cardId = (index: number): string => {
 const visible = Math.min(rows * cols, cols * 12);
 
 // Host CPU (user + system, every thread) in clock ticks of 10 ms.
-const ticks = () => {
-  const fields = readFileSync(`/proc/${hostPid}/stat`, "utf8").split(") ")[1]?.split(" ") ?? [];
-  return Number(fields[11]) + Number(fields[12]);
-};
+const ticks = () => hostTicks(hostPid);
 // The same for the accessibility adapter's thread alone (named `accesskit`
 // by mirin's fork of the adapter; 0 for a host whose thread has no name).
 const adapterTicks = (): number => {
+  if (process.platform !== "linux") return 0;
   const tasks = `/proc/${hostPid}/task`;
   let total = 0;
   try {
@@ -316,8 +315,9 @@ await scenario("type", types, async () => {
 });
 
 const hover: Sample[] = [];
-await scenario("hover", 20, async () => {
-  for (let index = 0; index < 20; index += 1) {
+const hovers = option("hovers", 20);
+await scenario("hover", hovers, async () => {
+  for (let index = 0; index < hovers; index += 1) {
     const id = cardId((index * 53) % visible);
     const on = index % 2 === 0;
     // A real pointer move (sim `move`): onto the card, then off the grid.
@@ -336,8 +336,7 @@ await scenario("grow", grows, async () => {
 });
 
 // Idle: host CPU over 3 s with nothing changing, and resident memory.
-const rss = () =>
-  Number(readFileSync(`/proc/${hostPid}/status`, "utf8").match(/VmRSS:\s+(\d+)/)?.[1] ?? 0) / 1024;
+const rss = () => hostRssMiB(hostPid);
 await Bun.sleep(500);
 const idleFrom = ticks();
 const idleFramesFrom = Date.now();
@@ -519,6 +518,7 @@ const result = {
     cpu: cpu["select/sc"] ?? 0,
     adapterCpu: adapterCpu["select/sc"] ?? 0,
   },
+  adapterCpuAvailable: process.platform === "linux",
   adapterAtStartMs: adapterAtStart,
   adapterAtSwitchMs: adapterAtSwitch,
   accessAtSwitchMs: accessAtSwitch.ms,
@@ -556,6 +556,7 @@ if (args.includes("--json")) {
   console.log(
     "scenario  n   driver  parse   apply   frame  frame95  total      KB  access     cpu  a11y built/published  adapter cpu",
   );
+  if (process.platform !== "linux") console.log("Adapter CPU is unavailable and shown as zero.");
   const labels = {
     select: "select",
     type: "type",

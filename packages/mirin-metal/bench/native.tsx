@@ -21,8 +21,9 @@
  */
 
 import "./lib/production.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { type NativeEvent, render, spawnNativeHost, startHeadlessDisplay } from "../src/index.ts";
+import { hostTicks } from "./lib/host-usage.ts";
 import { Scenes } from "./scenes/index.tsx";
 
 const target = new URL("../../../crates/mirin-metal/target/", import.meta.url).pathname;
@@ -79,10 +80,7 @@ const hostPid = Number(
     .trim(),
 );
 /** The host's CPU so far (user + system, every thread), in ms. */
-const cpuMs = (): number => {
-  const fields = readFileSync(`/proc/${hostPid}/stat`, "utf8").split(") ")[1]?.split(" ") ?? [];
-  return (Number(fields[11]) + Number(fields[12])) * 10;
-};
+const cpuMs = (): number => hostTicks(hostPid) * 10;
 /** The accessibility updates traced since `at`: time, nodes made, nodes handed over, each. */
 const accessSince = (at: number) =>
   trace

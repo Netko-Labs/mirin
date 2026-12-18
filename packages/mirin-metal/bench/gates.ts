@@ -4,7 +4,9 @@
  * compositor of its own.
  *
  *   bun bench/gates.ts <host> [--reference=<host>] [--jobs=4] [--only=<text>]
- *     [--logs=<dir>]
+ *     [--logs=<dir>] [--visible]
+ * - With --visible, run the portable checks on the current display at its
+ *   own scale. No nested compositor, layer surfaces or forced Wayland scales.
  *
  * - With `--reference` (the engine before the change): `grid`, `scenes`,
  *   `scroll` and `scroll-fractional` lay out on `<host>` what they do on it.
@@ -45,8 +47,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-/** One run of a script of `bench/`: `layout-check.tsx` unless it names another. */
-type Check = { name: string; args: string[]; script?: string };
+import { type Check, gateSet } from "./lib/gate-set.ts";
+
 /** What the process inside the compositor is told, through its environment. */
 type Inside = { script: string; args: string[]; log: string; status: string };
 /** The script of most checks; it alone takes `--visible`. */
@@ -68,23 +70,26 @@ const args = Bun.argv.slice(2);
 const option = (name: string): string | undefined =>
   args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const [hostArg] = args.filter((arg) => !arg.startsWith("--"));
-const jobs = Number(option("jobs") ?? 4);
+const visible = args.includes("--visible");
+const jobs = Number(option("jobs") ?? (visible ? 1 : 4));
 if (!hostArg || !Number.isInteger(jobs) || jobs < 1) {
   console.error(
-    "usage: bun bench/gates.ts <host> [--reference=<host>] [--jobs=4] [--only=<text>] [--logs=<dir>]",
+    "usage: bun bench/gates.ts <host> [--reference=<host>] [--jobs=4] [--only=<text>] [--logs=<dir>] [--visible]",
   );
   process.exit(2);
 }
-const comp = Bun.which("dashi-comp");
-const runtimeDir = process.env.XDG_RUNTIME_DIR;
-if (!comp || !runtimeDir) {
+const comp = visible ? null : Bun.which("dashi-comp");
+const runtimeDir = process.env.XDG_RUNTIME_DIR ?? "";
+if (!visible && (!comp || !runtimeDir)) {
   console.error("gates: needs dashi-comp on the PATH and XDG_RUNTIME_DIR");
   process.exit(2);
 }
+if (visible)
+  console.log("Visible checks use the native display scale and omit Wayland layer surfaces.");
 const host = resolve(hostArg);
 const referenceArg = option("reference");
 const only = option("only");
-const checks = gateSet(host, referenceArg ? resolve(referenceArg) : undefined).filter(
+const checks = gateSet(host, referenceArg ? resolve(referenceArg) : undefined, visible).filter(
   (check) => only === undefined || check.name.includes(only),
 );
 if (checks.length === 0) {
@@ -116,59 +121,11 @@ console.log(
 );
 process.exit(failed === 0 ? 0 : 1);
 
-/** The set: layouts against the reference, retained against not by scale, the window's two, then the scroll and focus checks. */
-function gateSet(host: string, reference: string | undefined): Check[] {
-  const layouts = ["grid", "scenes", "scroll", "scroll-fractional"];
-  const against: Check[] = reference
-    ? layouts.map((app) => ({ name: `layout ${app} vs reference`, args: [app, host, reference] }))
-    : [];
-  const retained: Check[] = ["1", "1.25", "1.5"].flatMap((scale) =>
-    [...layouts, "across"].map((app) => ({
-      name: `scene ${app} @${scale} retained vs not`,
-      args: [
-        app,
-        host,
-        host,
-        "--scene",
-        "--env-b=MIRIN_METAL_RETAIN=0",
-        `--env-a=MIRIN_METAL_SCALE=${scale}`,
-        `--env-b=MIRIN_METAL_SCALE=${scale}`,
-      ],
-    })),
-  );
-  const reopen: Check = {
-    name: "window opens again after a hide",
-    args: [host],
-    script: "reopen.ts",
-  };
-  const hideRace: Check = {
-    name: "surface hidden as it opens, opened as it hides",
-    args: [host, "--rounds=40", "--gpu-errors"],
-    script: "hide-race.ts",
-  };
-  const scroll: Check = {
-    name: "scroll offset read and written, rows changing",
-    args: [host],
-    script: "scroll-check.tsx",
-  };
-  const focus: Check = {
-    name: "keyboard, focus events and pressed looks",
-    args: [host],
-    script: "focus-check.tsx",
-  };
-  const surfaceText: Check = {
-    name: "text by subpixels on an opaque surface only",
-    args: [host],
-    script: "surface-text.ts",
-  };
-  return [...against, ...retained, reopen, hideRace, scroll, focus, surfaceText];
-}
-
 /** Run the checks, `jobs` at a time; the results in the checks' order. */
 async function runAll(
   checks: Check[],
   jobs: number,
-  comp: string,
+  comp: string | null,
   runtimeDir: string,
   logs: string,
 ): Promise<Result[]> {
@@ -186,11 +143,11 @@ async function runAll(
   return results;
 }
 
-/** One check in a nested compositor of its own. */
+/** One isolated check in a nested compositor or on the current desktop. */
 async function runCheck(
   check: Check,
   index: number,
-  comp: string,
+  comp: string | null,
   runtimeDir: string,
   logs: string,
 ): Promise<Result> {
@@ -205,28 +162,32 @@ async function runCheck(
   // The compositor runs a shell command. This one names nothing: what to
   // run comes through the environment, so no path or argument is quoted.
   const child = Bun.spawn(
-    [
-      comp,
-      "--backend",
-      "winit",
-      "--no-xwayland",
-      "-c",
-      'exec "$MIRIN_GATE_BUN" "$MIRIN_GATE_SCRIPT" --inside',
-    ],
+    comp
+      ? [
+          comp,
+          "--backend",
+          "winit",
+          "--no-xwayland",
+          "-c",
+          'exec "$MIRIN_GATE_BUN" "$MIRIN_GATE_SCRIPT" --inside',
+        ]
+      : [process.execPath, import.meta.path, "--inside"],
     {
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
       env: {
         ...process.env,
-        DASHI_COMP_SOCKET: join(runtimeDir, `mirin-gate-${process.pid}-${index}.sock`),
+        ...(comp
+          ? { DASHI_COMP_SOCKET: join(runtimeDir, `mirin-gate-${process.pid}-${index}.sock`) }
+          : {}),
         MIRIN_GATE_BUN: process.execPath,
         MIRIN_GATE_SCRIPT: import.meta.path,
         [INSIDE]: JSON.stringify(inside),
       },
     },
   );
-  // Only this compositor, by its pid, if the check hangs.
+  // The worker or its compositor has a fixed deadline.
   const timer = setTimeout(() => child.kill("SIGKILL"), CHECK_MS);
   await child.exited;
   clearTimeout(timer);
