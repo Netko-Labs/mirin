@@ -431,6 +431,18 @@ pub(crate) fn render_input(
             cx.notify();
         }),
     );
+    if props.on_context_menu {
+        let menu_id = props.id.clone();
+        // The innermost `onContextMenu` under the pointer opens its menu (press.rs).
+        element = element.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |view, event: &MouseDownEvent, _window, _cx| {
+                if view.claims.claim_menu(&menu_id) {
+                    view.field_menu(&menu_id, event);
+                }
+            }),
+        );
+    }
     let key_id = props.id.clone();
     let multiline = props.multiline;
     let submit_on_enter = props.submit_on_enter;

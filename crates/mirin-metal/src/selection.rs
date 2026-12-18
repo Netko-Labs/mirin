@@ -264,6 +264,23 @@ impl RootView {
         self.report_selection(id);
     }
 
+    /// A right press in field `id`: the driver hears where, and the offset
+    /// nearest the pointer (a left click there would put the caret there).
+    /// The caret and the selection stay.
+    pub(crate) fn field_menu(&mut self, id: &str, event: &MouseDownEvent) {
+        let Some(state) = self.inputs.get(id) else {
+            return;
+        };
+        let near = state
+            .selection
+            .char_at(&state.field, event.position)
+            .unwrap_or(state.field.cursor);
+        let offset = Units::new(&state.field.buffer).offset_of(near);
+        let at = (f32::from(event.position.x), f32::from(event.position.y));
+        self.events
+            .field_menu(id, at, offset, event.modifiers.into());
+    }
+
     /// The pointer moved, the button held or not: field `id`'s press, if it
     /// has one, follows it. Says whether its selection moved.
     fn drag_field(

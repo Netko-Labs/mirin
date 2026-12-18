@@ -448,9 +448,18 @@ fn event_line(event: &NativeUiEvent) -> serde_json::Value {
             "width": bounds.width, "height": bounds.height,
         });
     }
-    if let EventKind::ContextMenu { x, y, modifiers } = &event.kind {
+    if let EventKind::ContextMenu {
+        x,
+        y,
+        modifiers,
+        offset,
+    } = &event.kind
+    {
         line["x"] = serde_json::json!(x);
         line["y"] = serde_json::json!(y);
+        if let Some(offset) = offset {
+            line["offset"] = serde_json::json!(offset);
+        }
         write_modifiers(&mut line, modifiers);
     }
     if let EventKind::Press(modifiers) = &event.kind {
@@ -915,6 +924,9 @@ fn main() {
     // as its keys do (`focus/driver.rs`); one from before refuses the line,
     // so a driver sends it only to a host that says so.
     protocol["fieldEdits"] = true.into();
+    // It takes a field's `onContextMenu`: a right press in the field says the
+    // offset nearest the pointer (`selection.rs`); one from before refuses it.
+    protocol["fieldMenus"] = true.into();
     write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the
     // driver's `{"open": {...}}` line comes (a host kept warm), and hide and

@@ -146,6 +146,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
             ...(record.windowControlsOrigin === true ? { windowControlsOrigin: true } : {}),
             ...(record.pressOnRelease === true ? { pressOnRelease: true } : {}),
             ...(record.passRightPress === true ? { passRightPress: true } : {}),
+            ...(record.fieldMenus === true ? { fieldMenus: true } : {}),
           }
         : null;
     case "settled":
@@ -212,6 +213,7 @@ function nativeEventFromRecord(record: Record<string, unknown>): NativeEvent | n
         nodeId,
         x: record.x,
         y: record.y,
+        ...(typeof record.offset === "number" ? { offset: record.offset } : {}),
         ...(modifiers ? { modifiers } : {}),
       };
     }
