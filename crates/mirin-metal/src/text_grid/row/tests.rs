@@ -113,3 +113,25 @@ fn an_underline_takes_its_own_colour_and_a_span_may_have_both_lines() {
     assert_eq!(row.rules[1].kind, Rule::Through);
     assert_ne!(row.rules[0].color, row.rules[1].color);
 }
+
+#[test]
+fn two_scalar_flags_and_variation_sequences_stay_in_one_wide_cell() {
+    let row = Row::new(
+        &[span(0, 2, "🇨🇴"), span(2, 2, "❤️"), span(4, 2, "éß")],
+        0xffffffff,
+    );
+    assert_eq!(
+        placed(&row),
+        [
+            ("🇨🇴", 0, 2, true),
+            ("❤️", 2, 2, true),
+            ("é", 4, 1, false),
+            ("ß", 5, 1, false)
+        ]
+    );
+    for last in [None, Some(0), Some(1), Some(2), Some(3)] {
+        for byte in (0..=row.text.len()).rev() {
+            assert_eq!(row.glyph_cluster(byte, last), row.cluster_at(byte));
+        }
+    }
+}

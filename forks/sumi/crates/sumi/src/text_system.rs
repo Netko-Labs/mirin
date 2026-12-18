@@ -38,6 +38,14 @@ use std::{
     },
 };
 
+/// mirin: a two-cell flag or emoji with a variation selector is still
+/// one grapheme, even when it contains exactly two Unicode scalars.
+pub fn is_single_grapheme(text: &str) -> bool {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut parts = text.graphemes(true);
+    parts.next().is_some() && parts.next().is_none()
+}
+
 /// An opaque identifier for a specific font.
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug)]
 #[repr(C)]
@@ -885,6 +893,18 @@ impl WindowTextSystem {
 
     pub(crate) fn finish_frame(&self) {
         self.line_layout_cache.finish_frame()
+    }
+
+    /// mirin: shape one cell-grid row with its already resolved faces.
+    /// The grid positions and colours glyphs after shaping.
+    #[doc(hidden)]
+    pub fn layout_grid_line(
+        &self,
+        text: &str,
+        font_size: Pixels,
+        runs: &[FontRun],
+    ) -> Arc<LineLayout> {
+        self.line_layout_cache.grid_line(text, font_size, runs)
     }
 
     /// Layout the given line of text, at the given font_size.

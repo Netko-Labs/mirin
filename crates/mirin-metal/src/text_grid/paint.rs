@@ -10,7 +10,7 @@
 mod lines;
 
 use sumi::{
-    font, point, px, Bounds, FontStyle, FontWeight, Hsla, LineLayout, Pixels, Point, TextRun,
+    font, point, px, Bounds, FontId, FontRun, FontStyle, FontWeight, LineLayout, Pixels, Point,
     Window,
 };
 
@@ -26,7 +26,7 @@ pub(super) struct Cell {
 }
 
 pub(super) fn paint(rows: &[Row], cell: Cell, origin: Point<Pixels>, window: &mut Window) {
-    let pen = Pen::new(cell, origin, window);
+    let mut pen = Pen::new(cell, origin, window);
     window.paint_layer(|window| {
         for (line, row) in rows.iter().enumerate() {
             for fill in &row.fills {
@@ -53,6 +53,7 @@ struct Pen {
     cell: Cell,
     origin: Point<Pixels>,
     scale: f32,
+    faces: [Option<FontId>; 4],
     /// A light line, in device pixels.
     light: i32,
     /// From a row's top to its text's baseline, and to the two lines a rule draws.
@@ -75,6 +76,7 @@ impl Pen {
             cell,
             origin,
             scale,
+            faces: [Some(mono), None, None, None],
             light: ((cell.size * scale / 15.0).round() as i32).max(1),
             baseline,
             under: baseline + descent * 0.5,
@@ -102,16 +104,16 @@ impl Pen {
         self.bounds(
             self.column(x),
             self.row(line),
-            self.column(x + width),
+            self.column(x.saturating_add(width)),
             self.row(line + 1),
         )
     }
 
-    fn glyphs(&self, line: usize, row: &Row, window: &mut Window) {
+    fn glyphs(&mut self, line: usize, row: &Row, window: &mut Window) {
         if row.clusters.is_empty() {
             return;
         }
-        let layout = shaped(row, self.cell.size, window);
+        let layout = shaped(row, self.cell.size, &mut self.faces, window);
         let top = f32::from(self.origin.y) + line as f32 * self.cell.height;
         let baseline = window.pixel_snap(px(top + self.baseline));
         // The cluster the last glyph was in, and how far the line's own
@@ -119,7 +121,7 @@ impl Pen {
         let mut last: Option<(usize, Pixels)> = None;
         for run in &layout.runs {
             for glyph in &run.glyphs {
-                let Some(index) = row.cluster_at(glyph.index) else {
+                let Some(index) = row.glyph_cluster(glyph.index, last.map(|(i, _)| i)) else {
                     continue;
                 };
                 let cluster = &row.clusters[index];
@@ -155,30 +157,35 @@ fn advance(layout: &LineLayout, start: usize, end: usize) -> Pixels {
     (layout.x_for_index(end) - layout.x_for_index(start)).abs()
 }
 
-fn shaped(row: &Row, text_size: f32, window: &Window) -> std::sync::Arc<LineLayout> {
-    let family = mono_family();
-    let runs: Vec<TextRun> = row
-        .fonts
-        .iter()
-        .map(|run| {
-            let mut font = font(family.clone());
+fn shaped(
+    row: &Row,
+    text_size: f32,
+    faces: &mut [Option<FontId>; 4],
+    window: &Window,
+) -> std::sync::Arc<LineLayout> {
+    let text = window.text_system();
+    let mut runs: Vec<FontRun> = Vec::with_capacity(row.fonts.len());
+    for run in &row.fonts {
+        let slot = usize::from(run.bold) + 2 * usize::from(run.italic);
+        let font_id = *faces[slot].get_or_insert_with(|| {
+            let mut face = font(mono_family());
             if run.bold {
-                font.weight = FontWeight::BOLD;
+                face.weight = FontWeight::BOLD;
             }
             if run.italic {
-                font.style = FontStyle::Italic;
+                face.style = FontStyle::Italic;
             }
-            TextRun {
+            text.resolve_font(&face)
+        });
+        // Adjacent styles may resolve to the same face on this machine.
+        if let Some(last) = runs.last_mut().filter(|last| last.font_id == font_id) {
+            last.len += run.len;
+        } else {
+            runs.push(FontRun {
                 len: run.len,
-                font,
-                color: Hsla::default(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            }
-        })
-        .collect();
-    window
-        .text_system()
-        .layout_line(row.text.as_str(), px(text_size), &runs, None)
+                font_id,
+            });
+        }
+    }
+    text.layout_grid_line(&row.text, px(text_size), &runs)
 }

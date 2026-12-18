@@ -71,7 +71,13 @@ pub(super) struct Row {
 
 impl Row {
     pub(super) fn new(spans: &[GridSpan], color: u32) -> Self {
-        let mut row = Row::default();
+        // Reserve from received text, never from an untrusted column count.
+        let bytes = spans.iter().map(|span| span.text.len()).sum();
+        let mut row = Row {
+            text: String::with_capacity(bytes),
+            clusters: Vec::with_capacity(bytes.min(512)),
+            ..Row::default()
+        };
         for span in spans {
             row.add(span, color);
         }
@@ -94,8 +100,10 @@ impl Row {
         if let Some(background) = parsed(&span.background) {
             let fill = rgba(background).into();
             match self.fills.last_mut() {
-                Some(last) if last.color == fill && last.x + last.width == span.x => {
-                    last.width += span.width;
+                Some(last)
+                    if last.color == fill && last.x.checked_add(last.width) == Some(span.x) =>
+                {
+                    last.width = last.width.saturating_add(span.width);
                 }
                 _ => self.fills.push(Stretch {
                     x: span.x,
@@ -117,27 +125,29 @@ impl Row {
 
     fn add_text(&mut self, span: &GridSpan, color: Hsla) {
         let start = self.text.len();
-        if span.text.chars().count() == span.width as usize {
-            for (character, x) in span.text.chars().zip(span.x..) {
+        let one_wide =
+            span.width == 2 && !span.text.is_ascii() && sumi::is_single_grapheme(&span.text);
+        if !one_wide && span.text.chars().count() == span.width as usize {
+            for (character, x) in span.text.chars().zip(span.x..=u32::MAX) {
                 if is_shape(character) {
                     self.add_shape(character, x, color);
                 } else if !character.is_whitespace() && !character.is_control() {
-                    self.add_cluster(&[character], x, 1, false, color);
+                    self.add_cluster([character], x, 1, false, color);
                     continue;
                 }
                 // It keeps the characters around it apart when they are shaped.
                 self.text.push(' ');
             }
         } else if !span.text.trim().is_empty() {
-            let characters: Vec<char> = span.text.chars().filter(|c| !c.is_control()).collect();
-            self.add_cluster(&characters, span.x, span.width, true, color);
+            let characters = span.text.chars().filter(|c| !c.is_control());
+            self.add_cluster(characters, span.x, span.width, true, color);
         }
         self.add_font(self.text.len() - start, span);
     }
 
     fn add_cluster(
         &mut self,
-        characters: &[char],
+        characters: impl IntoIterator<Item = char>,
         x: u32,
         width: u32,
         is_centred: bool,
@@ -160,7 +170,7 @@ impl Row {
             Some(last)
                 if last.character == character
                     && last.color == color
-                    && last.x + last.count == x =>
+                    && last.x.checked_add(last.count) == Some(x) =>
             {
                 last.count += 1;
             }
@@ -182,6 +192,24 @@ impl Row {
             Some(last) if last.bold == bold && last.italic == italic => last.len += len,
             _ => self.fonts.push(FontRun { len, bold, italic }),
         }
+    }
+
+    /// Most glyphs continue at the next cluster, some share the previous
+    /// cluster. A fallback face, a space or a reordered run can skip either.
+    pub(super) fn glyph_cluster(&self, byte: usize, last: Option<usize>) -> Option<usize> {
+        let next = last.map_or(0, |index| index + 1);
+        let covers = |index: usize| {
+            self.clusters
+                .get(index)
+                .is_some_and(|cluster| cluster.start <= byte && byte < cluster.end)
+        };
+        if covers(next) {
+            return Some(next);
+        }
+        if last.is_some_and(covers) {
+            return last;
+        }
+        self.cluster_at(byte)
     }
 
     /// The cluster the byte at `index` is in.

@@ -66,6 +66,8 @@ use sumi_util::{ResultExt, measure};
 use uuid::Uuid;
 
 pub(crate) mod a11y;
+// mirin: share atlas and raster bounds lookups within a draw.
+mod glyph_tiles;
 mod prompts;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -1317,6 +1319,8 @@ pub struct Window {
     is_minimizable: bool,
     last_window_bounds: WindowBounds,
     sprite_atlas: Arc<dyn PlatformAtlas>,
+    // mirin: this draw only.
+    glyph_tiles: glyph_tiles::GlyphTiles,
     text_system: Rc<WindowTextSystem>,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
     rem_size: Pixels,
@@ -2645,6 +2649,7 @@ impl Window {
             is_minimizable,
             last_window_bounds: window_bounds,
             sprite_atlas,
+            glyph_tiles: glyph_tiles::GlyphTiles::default(), // mirin: per draw.
             text_system,
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
@@ -4271,6 +4276,7 @@ impl Window {
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);
 
+        self.glyph_tiles.begin_draw(); // mirin: no tile crosses a frame boundary.
         if self.platform_window.prepare_frame() {
             self.refresh();
         }
@@ -6102,17 +6108,10 @@ impl Window {
             dilation,
         };
 
-        let raster_bounds = self.text_system().raster_bounds(&params)?;
-        if !raster_bounds.is_zero() {
-            let tile = self
-                .sprite_atlas
-                .get_or_insert_with(params.clone().into(), &mut || {
-                    let (size, bytes) = self.text_system().rasterize_glyph(&params)?;
-                    Ok(Some((size, Cow::Owned(bytes))))
-                })?
-                .expect("Callback above only errors or returns Some");
+        // mirin: glyphs and emoji use the same per-draw raster lookup.
+        if let Some((offset, tile)) = self.glyph_tile(params)? {
             let bounds = Bounds {
-                origin: integer_origin + raster_bounds.origin.map(Into::into),
+                origin: integer_origin + offset.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
@@ -6145,6 +6144,26 @@ impl Window {
             }
         }
         Ok(())
+    }
+
+    // mirin: the same glyph in one draw needs the text and atlas locks once.
+    fn glyph_tile(
+        &mut self,
+        params: RenderGlyphParams,
+    ) -> Result<Option<(Point<DevicePixels>, AtlasTile)>> {
+        let text = &self.text_system;
+        let atlas = &self.sprite_atlas;
+        self.glyph_tiles.get_or_build(params, |params| {
+            let bounds = text.raster_bounds(params)?;
+            if bounds.is_zero() {
+                return Ok(None);
+            }
+            let tile = atlas.get_or_insert_with(params.clone().into(), &mut || {
+                let (size, bytes) = text.rasterize_glyph(params)?;
+                Ok(Some((size, Cow::Owned(bytes))))
+            })?;
+            Ok(tile.map(|tile| (bounds.origin, tile)))
+        })
     }
 
     fn should_use_subpixel_rendering(&self, font_id: FontId, font_size: Pixels) -> bool {
@@ -6202,18 +6221,10 @@ impl Window {
             dilation: 0,
         };
 
-        let raster_bounds = self.text_system().raster_bounds(&params)?;
-        if !raster_bounds.is_zero() {
-            let tile = self
-                .sprite_atlas
-                .get_or_insert_with(params.clone().into(), &mut || {
-                    let (size, bytes) = self.text_system().rasterize_glyph(&params)?;
-                    Ok(Some((size, Cow::Owned(bytes))))
-                })?
-                .expect("Callback above only errors or returns Some");
-
+        // mirin: glyphs and emoji use the same per-draw raster lookup.
+        if let Some((offset, tile)) = self.glyph_tile(params)? {
             let bounds = Bounds {
-                origin: integer_origin + raster_bounds.origin.map(Into::into),
+                origin: integer_origin + offset.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
