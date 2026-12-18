@@ -36,7 +36,7 @@
     "srvx": "^0.12.5",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "vite": "^8.2.1",
+    "vite": "^8.2.5",
     "@biomejs/biome": "^2.5.8"
   },
   "description": "Landing page and documentation for Mirin Metal."

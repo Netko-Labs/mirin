@@ -24,6 +24,7 @@ import { announces, HOST_WORD_MS } from "./lib/handshake.ts";
 import { hostConfig } from "./lib/host-config.ts";
 import type { Container, HostInstance } from "./lib/instances.ts";
 import { TreeSync } from "./lib/tree-sync.ts";
+import { withoutUserTiming } from "./lib/user-timing.ts";
 import { ScaleStore, withScale } from "./scale.ts";
 import type { Modifiers, NativeEvent, NativeRoot, NativeTransport } from "./types.ts";
 import { WindowControls, withWindowControls } from "./window-controls.ts";
@@ -31,7 +32,7 @@ import { WindowControls, withWindowControls } from "./window-controls.ts";
 /** What a host older than `MIRIN_METAL_FOCUS` reports: no keys held. */
 const NO_MODIFIERS: Modifiers = { shift: false, control: false, alt: false, super: false };
 
-const reconciler = ReactReconciler(hostConfig);
+const reconciler = withoutUserTiming(() => ReactReconciler(hostConfig));
 // Type-only cast: @types/react-reconciler 0.32 doesn't declare this 0.33 export.
 const syncReconciler = reconciler as unknown as { flushSyncFromReconciler<R>(fn: () => R): R };
 
@@ -253,6 +254,8 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
           focusEvents: event.focusEvents === true,
           accessRoles: event.accessRoles === true,
           readOnly: event.readOnly === true,
+          pressOnRelease: event.pressOnRelease === true,
+          passRightPress: event.passRightPress === true,
         });
         break;
       case "resync":

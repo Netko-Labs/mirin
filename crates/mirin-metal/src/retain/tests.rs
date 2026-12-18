@@ -150,6 +150,10 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
               {{"type":"view","props":{{"id":"form"}},"children":[
                 {{"type":"input","props":{{"id":"name","value":"{value}"}}}},
                 {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}}]}},
+              {{"type":"view","props":{{"id":"page"}},"children":[
+                {{"type":"view","props":{{"id":"box"}},"children":[
+                  {{"type":"view","props":{{"id":"size"}}}},
+                  {{"type":"embed","props":{{"id":"web","socket":"/tmp/page.sock"}}}}]}}]}},
               {{"type":"view","props":{{"id":"list","scroll":true}},"children":[
                 {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}},
                 {{"type":"text","children":["c"]}}]}},
@@ -163,9 +167,9 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
     cx.update(|cx| {
         let mut boundaries = Boundaries::default();
         boundaries.sync(None, &Document::new(tree("x")), false, cx);
-        // A field and a scroll view keep state of their own; `small` is too
-        // small to be worth it. The root holds the field.
-        let kept: Vec<&str> = ["root", "form", "list", "small", "card"]
+        // A field, an embed and a scroll view have their own state.
+        // `small` is below the threshold. The root holds all three.
+        let kept: Vec<&str> = ["root", "form", "page", "list", "small", "card"]
             .into_iter()
             .filter(|id| boundaries.get(id).is_some())
             .collect();
@@ -176,6 +180,34 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
         boundaries.sync(Some(&tree("x")), &Document::new(tree("y")), false, cx);
         assert_ne!(boundaries.get("card").map(|card| card.version), version);
     });
+}
+
+/// A terminal's screen, a view and a text grid a row: typing builds one row.
+#[sumi::test]
+fn a_view_with_only_a_text_grid_is_kept(cx: &mut TestAppContext) {
+    let screen = |typed: &str| {
+        let rows: Vec<String> = ["$ ls", "src", typed]
+            .into_iter()
+            .enumerate()
+            .map(|(row, text)| {
+                let width = text.len();
+                format!(
+                    r#"{{"type":"view","props":{{"id":"row{row}","height":20}},"children":[
+                      {{"type":"textgrid","props":{{"columns":8,"cellWidth":8,"cellHeight":20,
+                        "lines":[[{{"x":0,"width":{width},"text":"{text}"}}]]}}}}]}}"#
+                )
+            })
+            .collect();
+        parse_tree(&format!(
+            r#"{{"type":"view","props":{{"id":"root"}},"children":[{}]}}"#,
+            rows.join(",")
+        ))
+        .expect("test tree must parse")
+    };
+    let (view, window) = open(cx, screen("$ c"));
+    set_tree(&view, window, screen("$ ca"));
+    // The row typed in, and the root around it.
+    assert_eq!(take_counts().built, 2);
 }
 
 #[sumi::test]

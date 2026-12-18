@@ -8,7 +8,7 @@ use std::sync::{mpsc, Mutex, OnceLock};
 use sumi::{
     div, prelude::*, px, relative, rgba, AlignItems, AnyElement, App, ClickEvent, Context, Div,
     ElementId, FontWeight, HitboxBehavior, HoverListenerMode, KeyDownEvent, MouseButton,
-    MouseDownEvent, ScrollDelta, SharedString, Stateful, StyledText, Window,
+    MouseDownEvent, MouseUpEvent, ScrollDelta, SharedString, Stateful, StyledText, Window,
 };
 
 use crate::edges::{apply_box_edges, shadow_preset};
@@ -81,6 +81,7 @@ pub(crate) fn render_node(
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
+        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props),
         NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }
@@ -525,6 +526,7 @@ fn render_view_content(
     }
     if props.on_context_menu {
         let menu_id = id.to_string();
+        let passes = props.pass_right_press;
         // The innermost `onContextMenu` view under the pointer opens its
         // menu; the ones around it don't (press.rs).
         element = element.on_mouse_down(
@@ -537,6 +539,17 @@ fn render_view_content(
                         f32::from(event.position.y),
                         event.modifiers.into(),
                     );
+                    if passes {
+                        // Sent on to what is under it once it has gone.
+                        view.passing = Some(crate::press::PassedPress {
+                            node: menu_id.clone(),
+                            position: event.position,
+                            modifiers: event.modifiers,
+                            click_count: event.click_count,
+                            released: None,
+                            at: std::time::Instant::now(),
+                        });
+                    }
                 }
             }),
         );
@@ -551,6 +564,24 @@ fn render_view_content(
                 view.claims.claim_press(&press_id);
             }),
         );
+        if props.press_on_release {
+            // A button let go over it presses it though the press began
+            // elsewhere (a menu's row reached with the button held, press.rs).
+            for button in [MouseButton::Left, MouseButton::Right] {
+                let release_id = id.to_string();
+                element = element.on_mouse_up(
+                    button,
+                    cx.listener(move |view, event: &MouseUpEvent, _window, _cx| {
+                        if view
+                            .claims
+                            .release_presses(&release_id, event.button, event.position)
+                        {
+                            view.events.press(&release_id, event.modifiers.into());
+                        }
+                    }),
+                );
+            }
+        }
         // Only the view that took the press fires, with the modifiers held
         // (⇧-click, ❖-click). GPUI's own keyboard click (on key up) is
         // ignored: Space and Enter on a focused view press it on key down
@@ -700,7 +731,8 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => None,
+        | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. } => None,
         NodeSpec::Embed { props } => Some(props.id.clone()),
         NodeSpec::Input { props } => Some(props.id.clone()),
     }
@@ -809,9 +841,17 @@ pub(crate) fn sans_family() -> SharedString {
     FAMILY
         .get_or_init(|| {
             let named = std::env::var("MIRIN_METAL_FONT").ok();
-            crate::fonts::pick_sans(named.as_deref(), fontconfig_families)
-                .map(SharedString::from)
-                .unwrap_or_else(|| ".SystemUIFont".into())
+            // A family the app bundles (`app_fonts.rs`, registered before
+            // the first frame asks) is found as an installed one is.
+            crate::fonts::pick_sans(named.as_deref(), |pattern| {
+                crate::app_fonts::with_app_families(
+                    pattern,
+                    crate::app_fonts::families(),
+                    fontconfig_families,
+                )
+            })
+            .map(SharedString::from)
+            .unwrap_or_else(|| ".SystemUIFont".into())
         })
         .clone()
 }
@@ -893,6 +933,7 @@ fn text_weights(node: &NodeSpec, found: &mut Vec<FontWeight>) {
         NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. }
         | NodeSpec::Embed { .. } => {}
     }
 }
@@ -919,29 +960,21 @@ pub(crate) fn fontconfig_families(pattern: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The system monospace family, resolved once through fontconfig so `mono`
-/// text matches what terminals on this desktop use. Falls back to a generic
-/// name GPUI can usually resolve.
+/// The family `mono` text and text grids are set in, resolved once
+/// (`fonts::pick_mono`).
 pub(crate) fn mono_family() -> SharedString {
     static FAMILY: OnceLock<SharedString> = OnceLock::new();
     FAMILY
         .get_or_init(|| {
-            let detected = std::process::Command::new("fc-match")
-                .args(["-f", "%{family}", "monospace"])
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-                .and_then(|output| String::from_utf8(output.stdout).ok())
-                .map(|family| {
-                    family
-                        .split(',')
-                        .next()
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string()
-                })
-                .filter(|family| !family.is_empty());
-            detected.unwrap_or_else(|| "monospace".to_string()).into()
+            let named = std::env::var("MIRIN_METAL_MONO_FONT").ok();
+            crate::fonts::pick_mono(named.as_deref(), crate::fonts::PLATFORM_MONO, |pattern| {
+                crate::app_fonts::with_app_families(
+                    pattern,
+                    crate::app_fonts::families(),
+                    fontconfig_families,
+                )
+            })
+            .into()
         })
         .clone()
 }

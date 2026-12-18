@@ -40,8 +40,8 @@ The returned `NativeRoot` provides `unmount()`, `lastTree()` and
 `nodeId(testID)`. The transport owns the window and process. Call
 `host.close()` to end it.
 
-- `View`, `Text`, `TextInput`, `ScrollView`, `Image`, `Svg` and `Dots`
-  represent native elements. Place strings in `Text`. Use `createPortal`
+- `View`, `Text`, `TextInput`, `ScrollView`, `Image`, `Svg`, `Dots` and
+  `TextGrid` represent native elements. Place strings in `Text`. Use `createPortal`
   for an overlay that must escape a clipped parent.
 - `useHostProtocol()` reports capabilities announced by the host. Use the
   window hooks to observe scale, activation, appearance, chrome and glass.

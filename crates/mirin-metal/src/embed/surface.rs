@@ -13,14 +13,16 @@ use sumi::{
     ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
+#[cfg(target_os = "linux")]
+use super::clipboard::{self, Request};
 use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
 use super::link::Link;
+#[cfg(target_os = "linux")]
+use super::protocol::{clipboard_flags, selection_state, ModifierList, MODIFIERS_PER_MESSAGE};
 use super::protocol::{
     modifiers, FrameInfo, KeyAction, KeyValue, Pointer, PointerAction, ToProducer,
 };
-#[cfg(target_os = "linux")]
-use super::protocol::{ModifierList, MODIFIERS_PER_MESSAGE};
 use super::EmbedProps;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
@@ -50,6 +52,12 @@ pub(crate) enum FrameImage {
 pub(crate) struct Embeds {
     embeds: HashMap<String, Rc<Embed>>,
     next_serial: u32,
+    #[cfg(target_os = "linux")]
+    /// The embed whose offer each selection is, while it is (`clipboard.rs`).
+    raw_owner: HashMap<sumi::SelectionKind, String>,
+    #[cfg(target_os = "linux")]
+    /// Whether the desktop's selections are watched for the embeds.
+    watching: bool,
 }
 
 struct Embed {
@@ -74,6 +82,8 @@ struct Embed {
     said: RefCell<Option<String>>,
     /// The modifier keys the producer was told are down.
     held: Cell<u32>,
+    /// Whether the producer was last told it has the keyboard.
+    told_focused: Cell<bool>,
     /// The composition the producer was told to show, while an input
     /// method composes in it (`compose.rs`).
     composition: RefCell<Composition>,
@@ -83,28 +93,12 @@ struct Embed {
 
 impl Embeds {
     /// A patch is applied before paint retires old connections. Only the
-    /// same page inside the current focus trap may keep the keyboard.
-    pub(crate) fn holds_focus(
-        &self,
-        window: &Window,
-        tree: &crate::patch::Document,
-        trap: Option<&str>,
-    ) -> bool {
+    /// same page on the same socket may keep the keyboard.
+    pub(crate) fn holds_focus(&self, window: &Window, tree: &crate::patch::Document) -> bool {
         let Some((id, embed)) = self.embeds.iter().find(|(_, e)| e.focus.is_focused(window)) else {
             return false;
         };
-        if !matches!(tree.find(id), Some(NodeSpec::Embed { props }) if props.socket == embed.link.path)
-        {
-            return false;
-        }
-        let Some(trap) = trap else {
-            return true;
-        };
-        let mut ids = Vec::new();
-        if let Some(node) = tree.find(trap) {
-            collect_ids(node, &mut ids);
-        }
-        ids.contains(&id.as_str())
+        matches!(tree.find(id), Some(NodeSpec::Embed { props }) if props.socket == embed.link.path)
     }
 
     fn get_or_open(&mut self, props: &EmbedProps, cx: &mut Context<RootView>) -> Rc<Embed> {
@@ -113,11 +107,18 @@ impl Embeds {
                 return Rc::clone(embed);
             }
         }
+        #[cfg(target_os = "linux")]
+        self.watch_selections(cx);
         let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
         cx.spawn(async move |this, cx| {
             while wake_rx.next().await.is_some() {
                 // The window may be gone: nothing left to paint.
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let served = this.update(cx, |_view, cx| {
+                    #[cfg(target_os = "linux")]
+                    _view.embeds.serve_clipboard(cx);
+                    cx.notify();
+                });
+                if served.is_err() {
                     break;
                 }
             }
@@ -144,6 +145,7 @@ impl Embeds {
             refused: Cell::new(false),
             said: RefCell::new(None),
             held: Cell::new(0),
+            told_focused: Cell::new(false),
             composition: RefCell::new(Composition::default()),
             caret_told: Cell::new(None),
         });
@@ -151,9 +153,136 @@ impl Embeds {
         embed
     }
 
-    /// Closes the connections of embeds no longer in `tree`. By the tree,
-    /// not by what a frame rendered: a retained subtree (`retain.rs`) isn't
-    /// rendered again, and its embeds are still there.
+    #[cfg(target_os = "linux")]
+    /// Tells every embed when a selection changes hands, once per window.
+    fn watch_selections(&mut self, cx: &mut Context<RootView>) {
+        if std::mem::replace(&mut self.watching, true) {
+            return;
+        }
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<(sumi::SelectionKind, bool)>();
+        cx.on_raw_selection_changed(move |selection, ours| {
+            let _ = tx.unbounded_send((selection, ours));
+        });
+        cx.spawn(async move |this, cx| {
+            while let Some((selection, ours)) = rx.next().await {
+                let told =
+                    this.update(cx, |view, _| view.embeds.selection_changed(selection, ours));
+                if told.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    #[cfg(target_os = "linux")]
+    /// `selection` changed: its owner embed is told its offer is out, every
+    /// other that another program's is.
+    fn selection_changed(&mut self, selection: sumi::SelectionKind, ours: bool) {
+        if !ours {
+            self.raw_owner.remove(&selection);
+        }
+        let owner = self.raw_owner.get(&selection);
+        for (id, embed) in &self.embeds {
+            let state = if owner == Some(id) {
+                selection_state::OURS
+            } else {
+                selection_state::ANOTHERS
+            };
+            embed.link.send(&ToProducer::Selection {
+                selection: clipboard::selection_value(selection),
+                state,
+            });
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    /// Serves what the embeds asked of the clipboard (`clipboard.rs`).
+    fn serve_clipboard(&mut self, cx: &mut App) {
+        for (id, embed) in &self.embeds {
+            for request in embed.link.take_clipboard() {
+                let offered = match &request {
+                    Request::Offer { selection, .. } => Some(*selection),
+                    _ => None,
+                };
+                let published = clipboard::serve(request, cx);
+                match (offered, published) {
+                    (Some(selection), Some(true)) => {
+                        self.raw_owner.insert(selection, id.clone());
+                    }
+                    (Some(selection), Some(false)) => embed.link.send(&ToProducer::Selection {
+                        selection: clipboard::selection_value(selection),
+                        state: selection_state::REFUSED,
+                    }),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Gives embed `id` the keyboard, as a press on it does: the others
+    /// are told they lost it (with their held modifiers let go) and it is
+    /// told it has it (the driver's `focus` line, `focus/driver.rs`). False
+    /// when no embed is named `id`.
+    pub(crate) fn focus(&self, id: &str, window: &mut Window, cx: &mut App) -> bool {
+        let Some(embed) = self.embeds.get(id) else {
+            return false;
+        };
+        for (other, lost) in &self.embeds {
+            if other != id {
+                lost.lose_keyboard();
+            }
+        }
+        window.focus(&embed.focus, cx);
+        embed.tell_focused(true);
+        true
+    }
+
+    /// Tells every embed it lost the keyboard, with its held modifiers let
+    /// go: the driver gives it to a field or a view (`focus/driver.rs`).
+    pub(crate) fn lose_keyboard(&self) {
+        for embed in self.embeds.values() {
+            embed.lose_keyboard();
+        }
+    }
+
+    /// Takes the keyboard from embed `id` when it has it, telling its
+    /// producer so (the driver's `blur` line); the caller gives it to the
+    /// window. False when `id` is no embed with the keyboard.
+    pub(crate) fn blur(&self, id: &str, window: &Window) -> bool {
+        match self.embeds.get(id) {
+            Some(embed) if embed.focus.is_focused(window) => {
+                embed.lose_keyboard();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The embeds whose producers were last told they have the keyboard.
+    #[cfg(test)]
+    pub(crate) fn told_focused(&self) -> Vec<&str> {
+        let mut told: Vec<&str> = self
+            .embeds
+            .iter()
+            .filter(|(_, embed)| embed.told_focused.get())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        told.sort_unstable();
+        told
+    }
+
+    /// The embed with the keyboard, if one has it.
+    #[cfg(test)]
+    pub(crate) fn focused(&self, window: &Window) -> Option<&str> {
+        self.embeds
+            .iter()
+            .find(|(_, embed)| embed.focus.is_focused(window))
+            .map(|(id, _)| id.as_str())
+    }
+
+    /// Closes connections only when their embeds leave the tree. A frame
+    /// may omit an embed that is temporarily out of view.
     pub(crate) fn keep(&mut self, tree: &NodeSpec) {
         if self.embeds.is_empty() {
             return;
@@ -226,6 +355,19 @@ impl Embed {
             modifiers: mods,
             clicks,
         }));
+    }
+
+    /// Tells the producer it no longer has the keyboard.
+    fn lose_keyboard(&self) {
+        // The page would otherwise think a key it no longer hears is held.
+        self.modifiers(0);
+        self.tell_focused(false);
+    }
+
+    /// Tells the producer whether it has the keyboard.
+    fn tell_focused(&self, focused: bool) {
+        self.told_focused.set(focused);
+        self.link.send(&ToProducer::Focus { focused });
     }
 
     fn say_once(&self, message: String) {
@@ -321,6 +463,25 @@ impl Embed {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    /// Tells the producer which of the desktop's selections it may use
+    /// (`clipboard.rs`); a host on a platform without them says nothing.
+    fn announce_clipboard(&self, cx: &App) {
+        let selections = cx.raw_selections();
+        let flags = if selections.clipboard {
+            clipboard_flags::CLIPBOARD
+        } else {
+            0
+        } | if selections.primary {
+            clipboard_flags::PRIMARY
+        } else {
+            0
+        };
+        if flags != 0 {
+            self.link.send(&ToProducer::Clipboard { flags });
+        }
+    }
+
     /// Paints the newest frame over `bounds` and tells the producer what
     /// changed: its size, and buffers it may draw into again.
     fn paint(&self, bounds: Bounds<Pixels>, radius: f32, window: &mut Window, cx: &App) {
@@ -340,8 +501,9 @@ impl Embed {
             #[cfg(target_os = "linux")]
             if self.told.get().is_none() {
                 // A new connection: the layouts first, so the producer's
-                // first buffers can use them.
+                // first buffers can use them, and the selections it may use.
                 self.announce_modifiers(window);
+                self.announce_clipboard(cx);
             }
             self.link.send(&ToProducer::Configure {
                 width: size.0,
@@ -542,14 +704,10 @@ pub(super) fn render(
     element
         .cursor(cursor_style(embed.link.cursor()))
         .track_focus(&embed.focus)
-        .on_mouse_down_out(move |_, _, _| {
-            // The page would otherwise think a key it no longer hears is held.
-            blur.modifiers(0);
-            blur.link.send(&ToProducer::Focus { focused: false });
-        })
+        .on_mouse_down_out(move |_, _, _| blur.lose_keyboard())
         .on_any_mouse_down(move |event, window, cx| {
             window.focus(&focus.focus, cx);
-            focus.link.send(&ToProducer::Focus { focused: true });
+            focus.tell_focused(true);
             if let Some(button) = button_number(event.button) {
                 down.pointer(
                     PointerAction::Down,

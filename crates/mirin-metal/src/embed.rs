@@ -22,6 +22,8 @@ use sumi::{div, prelude::*, px, AnyElement, Context};
 
 use crate::window::RootView;
 
+#[cfg(target_os = "linux")]
+mod clipboard;
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 mod compose;
 #[cfg(target_os = "macos")]
@@ -76,11 +78,20 @@ pub(crate) struct Embeds {}
 impl Embeds {
     pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
 
+    pub(crate) fn focus(&self, _id: &str, _window: &mut sumi::Window, _cx: &mut sumi::App) -> bool {
+        false
+    }
+
+    pub(crate) fn blur(&self, _id: &str, _window: &sumi::Window) -> bool {
+        false
+    }
+
+    pub(crate) fn lose_keyboard(&self) {}
+
     pub(crate) fn holds_focus(
         &self,
         _window: &sumi::Window,
         _tree: &crate::patch::Document,
-        _trap: Option<&str>,
     ) -> bool {
         false
     }

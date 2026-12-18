@@ -13,7 +13,7 @@
 pub(crate) const VERSION: u32 = 1;
 
 /// The most bytes a message takes, ancillary data aside.
-pub(crate) const MAX_MESSAGE: usize = 64;
+pub(crate) const MAX_MESSAGE: usize = 160;
 
 /// What a producer sends.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,7 +34,32 @@ pub(crate) enum FromProducer {
     /// left. While it does, the host gives the embed the window's input
     /// method: compositions come as `compose`, finished text as `commit`.
     TextInput(TextInput),
+    /// `6`: the producer copied: it offers `selection` (`SELECTION_*`) whole,
+    /// in the descriptor that comes with it (a file of entries, each a
+    /// `u32` length and a MIME type, then a `u32` length and its bytes;
+    /// `clipboard::parse_offer`). `hint` bit 1: don't keep it (a password; a
+    /// clipboard history skips it).
+    ClipboardOffer { selection: u32, hint: u32 },
+    /// `7`: the producer pastes: write `selection`'s `mime` (as the producer
+    /// names it; `text/plain` takes the owner's own spelling of text) into the
+    /// pipe whose writing end comes with it, and close it; closed at once
+    /// with nothing written when there is none.
+    ClipboardRead { selection: u32, mime: MimeValue },
+    /// `8`: write `selection`'s MIME types, one per line, into the pipe whose
+    /// writing end comes with it, and close it.
+    ClipboardTypes { selection: u32 },
 }
+
+/// `selection`, in the clipboard messages: what copy and paste use.
+pub(crate) const SELECTION_CLIPBOARD: u32 = 0;
+/// `selection`: the primary selection (selected text, the middle button).
+pub(crate) const SELECTION_PRIMARY: u32 = 1;
+
+/// The bytes a `clipboardRead` message gives its MIME type.
+pub(crate) const MIME_BYTES: usize = 128;
+
+/// A MIME type within `MIME_BYTES`, padded with zeros.
+pub(crate) type MimeValue = Padded<MIME_BYTES>;
 
 /// A `textInput` message's fields.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,6 +167,29 @@ pub(crate) enum ToProducer {
     /// `25`: text an input method typed, in place of the composition if one
     /// is shown. Longer text comes as several, in order (`text_chunks`).
     Commit { text: TextValue },
+    /// `26`: the host keeps the desktop's selections for the producer:
+    /// `flags` bit 1 the clipboard, bit 2 the primary selection. Sent when
+    /// the host connects, before `configure`; a host that doesn't send it
+    /// (an older one) takes no clipboard messages.
+    Clipboard { flags: u32 },
+    /// `27`: `selection` changed hands: `state` `0` another program's (or the
+    /// host's own) now, `1` the producer's offer is published, `2` the
+    /// producer's offer couldn't be published (no input to take it with):
+    /// the producer keeps it to itself.
+    Selection { selection: u32, state: u32 },
+}
+
+/// `clipboard` flags.
+pub(crate) mod clipboard_flags {
+    pub(crate) const CLIPBOARD: u32 = 1;
+    pub(crate) const PRIMARY: u32 = 2;
+}
+
+/// `selection`'s `state`.
+pub(crate) mod selection_state {
+    pub(crate) const ANOTHERS: u32 = 0;
+    pub(crate) const OURS: u32 = 1;
+    pub(crate) const REFUSED: u32 = 2;
 }
 
 /// Up to `MODIFIERS_PER_MESSAGE` modifiers.
@@ -185,6 +233,12 @@ pub(crate) const KEY_BYTES: usize = 24;
 pub(crate) struct Padded<const N: usize>([u8; N]);
 
 impl<const N: usize> Padded<N> {
+    /// The text before the padding (an invalid one is empty).
+    pub(crate) fn as_str(&self) -> &str {
+        let end = self.0.iter().position(|&b| b == 0).unwrap_or(N);
+        std::str::from_utf8(&self.0[..end]).unwrap_or("")
+    }
+
     pub(crate) fn new(value: &str) -> Self {
         let end = cut(value, N);
         let mut bytes = [0; N];
@@ -268,6 +322,12 @@ impl Reader<'_> {
         Some(u64::from_le_bytes(*head))
     }
 
+    fn bytes<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (head, rest) = self.bytes.split_first_chunk::<N>()?;
+        self.bytes = rest;
+        Some(*head)
+    }
+
     fn done(&self) -> bool {
         self.bytes.is_empty()
     }
@@ -303,6 +363,17 @@ pub(crate) fn parse(packet: &[u8]) -> Option<FromProducer> {
             width: f32::from_bits(reader.u32()?),
             height: f32::from_bits(reader.u32()?),
         }),
+        6 => FromProducer::ClipboardOffer {
+            selection: reader.u32()?,
+            hint: reader.u32()?,
+        },
+        7 => FromProducer::ClipboardRead {
+            selection: reader.u32()?,
+            mime: Padded(reader.bytes::<MIME_BYTES>()?),
+        },
+        8 => FromProducer::ClipboardTypes {
+            selection: reader.u32()?,
+        },
         _ => return None,
     };
     reader.done().then_some(message)
@@ -392,6 +463,15 @@ pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
             u32(&mut out, 25);
             out.extend_from_slice(&text.0);
         }
+        ToProducer::Clipboard { flags } => {
+            u32(&mut out, 26);
+            u32(&mut out, flags);
+        }
+        ToProducer::Selection { selection, state } => {
+            u32(&mut out, 27);
+            u32(&mut out, selection);
+            u32(&mut out, state);
+        }
     }
     out
 }
@@ -430,6 +510,55 @@ mod tests {
             sequence: 42,
         };
         assert_eq!(parse(&frame_packet(&info)), Some(FromProducer::Frame(info)));
+    }
+
+    #[test]
+    fn parses_the_clipboard_messages_and_encodes_the_answers() {
+        let mut offer = 6u32.to_le_bytes().to_vec();
+        offer.extend_from_slice(&SELECTION_PRIMARY.to_le_bytes());
+        offer.extend_from_slice(&1u32.to_le_bytes());
+        assert_eq!(
+            parse(&offer),
+            Some(FromProducer::ClipboardOffer {
+                selection: SELECTION_PRIMARY,
+                hint: 1
+            })
+        );
+        let mut read = 7u32.to_le_bytes().to_vec();
+        read.extend_from_slice(&SELECTION_CLIPBOARD.to_le_bytes());
+        read.extend_from_slice(&MimeValue::new("text/html").0);
+        let Some(FromProducer::ClipboardRead { selection, mime }) = parse(&read) else {
+            panic!("not a read");
+        };
+        assert_eq!(
+            (selection, mime.as_str()),
+            (SELECTION_CLIPBOARD, "text/html")
+        );
+        // The type's padding is part of the message: cut short, it isn't one.
+        assert_eq!(parse(&read[..read.len() - 1]), None);
+        let mut types = 8u32.to_le_bytes().to_vec();
+        types.extend_from_slice(&SELECTION_CLIPBOARD.to_le_bytes());
+        assert_eq!(
+            parse(&types),
+            Some(FromProducer::ClipboardTypes {
+                selection: SELECTION_CLIPBOARD
+            })
+        );
+        let words = |packet: Vec<u8>| -> Vec<u32> {
+            packet
+                .chunks(4)
+                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                .collect()
+        };
+        assert_eq!(words(encode(&ToProducer::Clipboard { flags: 3 })), [26, 3]);
+        assert_eq!(
+            words(encode(&ToProducer::Selection {
+                selection: SELECTION_PRIMARY,
+                state: selection_state::REFUSED
+            })),
+            [27, 1, 2]
+        );
+        assert!(read.len() <= MAX_MESSAGE);
     }
 
     #[test]

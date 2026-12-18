@@ -17,7 +17,7 @@ use mirin_metal::{
     FOCUS_EVENTS_MARKER, FONT_WEIGHTS_MARKER, GLASS_MARKER, GROUP_ENDS_MARKER, IMAGE_ERROR_MARKER,
     MOTION_MARKER, OPAQUE_SURFACE_MARKER, OPEN_MIN_SIZE_MARKER, PATCH_MARKER, PATCH_PROTOCOL,
     PULSE_MARKER, REBASE_MARKER, RESIDENT_MARKER, SCROLL_MARKER, SETTLE_MARKER, STATE_LOOKS_MARKER,
-    TABULAR_FIGURES_MARKER,
+    TABULAR_FIGURES_MARKER, TEXT_GRID_MARKER,
 };
 
 /// Privileged APIs a driver can ask for (`MIRIN_METAL_CAPABILITIES`, comma
@@ -785,6 +785,9 @@ fn main() {
         "{DOTS_MARKER}: a row or field of dots in one paint"
     ));
     mirin_metal::trace::log(format_args!(
+        "{TEXT_GRID_MARKER}: text in fixed cells in one paint"
+    ));
+    mirin_metal::trace::log(format_args!(
         "{EMBED_MARKER}: what another process draws, shown inside the window"
     ));
     mirin_metal::trace::log(format_args!(
@@ -863,6 +866,9 @@ fn main() {
         // the producer) and shows the producer's `cursor`; one from before
         // refuses a tree with `passKeys`.
         "embedKeys": true,
+        // The driver's `focus` and `blur` lines reach an embed too
+        // (`EmbedHandle`, `focus/driver.rs`).
+        "embedFocus": true,
         // This host loops a view's opacity (`pulse`) a few steps a second and
         // takes the `reduceMotion` line (`pulse.rs`).
         "pulse": true,
@@ -918,6 +924,15 @@ fn main() {
         // `chrome` event says `movable` where the platform does it.
         "windowControlsOrigin": true,
     });
+    // This host takes a view's `pressOnRelease` (a button let go over it
+    // presses it though the press began elsewhere) and `passRightPress` (an
+    // outside's right press goes on to what is under it once the outside has
+    // gone, `press.rs`); one from before refuses them. Set here: the literal
+    // above is at `json!`'s recursion limit.
+    protocol["pressOnRelease"] = true.into();
+    protocol["passRightPress"] = true.into();
+    // This host draws `textgrid` nodes in one paint (`text_grid.rs`).
+    protocol["textGrid"] = true.into();
     // Correlated desktop requests. A platform may lack individual operations.
     protocol["desktop"] = 1.into();
     protocol["applicationMenu"] = cfg!(any(

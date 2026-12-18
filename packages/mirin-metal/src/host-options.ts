@@ -140,10 +140,22 @@ export interface NativeHostOptions {
    */
   fonts?: string[];
   /**
+   * The family words are set in (`MIRIN_METAL_FONT`): one of `fonts`, or an
+   * installed family; else fontconfig's `sans-serif`. Without it the
+   * environment's `MIRIN_METAL_FONT` decides (Dashi's session names Inter).
+   */
+  font?: string;
+  /**
    * The family `fontFamily: "display"` is set in (`MIRIN_METAL_DISPLAY_FONT`):
    * one of `fonts`, or an installed family; else the words' own display cut.
    */
   displayFont?: string;
+  /**
+   * The family `fontFamily: "monospace"` and `<TextGrid>` are set in
+   * (`MIRIN_METAL_MONO_FONT`): one of `fonts`, or an installed family; else
+   * fontconfig's `monospace`, Menlo on macOS and Consolas on Windows.
+   */
+  monoFont?: string;
   /** Extra environment for the host process. */
   env?: Record<string, string>;
   /**

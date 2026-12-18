@@ -410,6 +410,19 @@ export interface ViewHandle {
   blur(): void;
 }
 
+/**
+ * What an `<Embed>`'s `ref` holds. `focus()` gives the embed the keyboard as
+ * a press on it does: its producer is told it has it (and any other embed
+ * that it lost it), and keys go to it. An embed behind the shown
+ * `focusTrap` is left alone. `blur()` gives the keyboard back to the window
+ * when the embed has it. Needs a host whose `protocol` event says
+ * `embedFocus`; an older one leaves the keyboard where it is.
+ */
+export interface EmbedHandle {
+  focus(): void;
+  blur(): void;
+}
+
 /** What `ViewHandle.focus()` and `TextInputHandle.focus()` take. */
 export interface FocusOptions {
   /** Whether the focus ring shows (`:focus-visible`); whatever moved focus last when left out. */
@@ -701,6 +714,27 @@ export interface ViewProps extends AccessibilityProps {
   /** Right-click, in window pixels, with the modifiers held. Only the innermost `onContextMenu` view fires. */
   onContextMenu?: (event: { x: number; y: number; modifiers: Modifiers }) => void;
   /**
+   * With `onPress`: letting a button go over this view (the left or the
+   * right) presses it though the press began elsewhere, once the pointer is
+   * 6 px or more from where it went down: a menu's row chosen by holding the
+   * button that opened the menu and letting go over it. A click that opens a
+   * menu under the pointer never presses the row it lands on. The innermost
+   * such view under the pointer is pressed; a left press that began on it is
+   * its own click, as without. Needs a host whose `protocol` event says
+   * `pressOnRelease`; an older one is not told of it.
+   */
+  pressOnRelease?: boolean;
+  /**
+   * With `onContextMenu`, on an overlay's outside (with `occlude`): after its
+   * `onContextMenu`, the right press goes on to whatever is under it, an
+   * `Embed` included, once this view has left the tree; close the overlay in
+   * the handler. One right press then closes a menu and opens the next one
+   * where it was made. A view still there 750 ms later keeps the press. Needs
+   * a host whose `protocol` event says `passRightPress`; an older one is not
+   * told of it.
+   */
+  passRightPress?: boolean;
+  /**
    * Take the keyboard (when the view appears and when pressed) and receive
    * every key raw, with its modifiers. For views that handle keys
    * themselves, like a terminal; text fields don't need it.
@@ -806,6 +840,56 @@ export interface DotsProps {
   headColor?: Color;
   headRing?: boolean;
   cells?: string;
+  opacity?: number;
+}
+
+/**
+ * Text in fixed cells drawn by the host in one paint, with no element per
+ * span: a terminal's screen, a hex dump. It is `columns` × `cellWidth` wide
+ * and `lines.length` × `cellHeight` tall, in the host's monospace family
+ * (`spawnNativeHost({ monoFont })`). Box-drawing and block characters
+ * (U+2500 to U+259F) fill their cells, so lines join from row to row.
+ *
+ * A grid that changes is sent whole: for one whose rows change apart, such
+ * as a terminal, use a `<TextGrid>` a row with its `lines` kept while the
+ * row is the same. Needs a host whose `protocol` event says `textGrid` (an
+ * older one refuses the tree).
+ */
+export interface TextGridProps {
+  columns: number;
+  /** One cell's size; a fraction is fine, cells still meet without seams. */
+  cellWidth: number;
+  cellHeight: number;
+  /** The text's size (16 without it). */
+  fontSize?: number;
+  /** The colour of a span with none of its own (white without it). */
+  color?: Color;
+  /** The rows from the top, each its spans from the left. */
+  lines: readonly (readonly TextGridSpan[])[];
+  opacity?: number;
+}
+
+/** Cells of one look beside each other in a `<TextGrid>`'s row. */
+export interface TextGridSpan {
+  /** Its first column, from 0. */
+  x: number;
+  /** How many columns it covers. */
+  width: number;
+  /**
+   * One character a column, or one cluster centred in the span's columns (a
+   * wide character, an emoji, a letter with its marks): any text with
+   * another number of characters than `width` is taken as one cluster.
+   */
+  text: string;
+  color?: Color;
+  backgroundColor?: Color;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: "single" | "double" | "curly" | "dotted" | "dashed";
+  /** The underline's colour; the text's without it. */
+  underlineColor?: Color;
+  lineThrough?: boolean;
+  /** The text's and its lines', not the background's. */
   opacity?: number;
 }
 
@@ -1072,6 +1156,8 @@ export interface ImageProps {
  * leave the box empty. Requires a host whose protocol event says `embed`.
  */
 export interface EmbedProps {
+  /** Receives an `EmbedHandle` (`focus`, `blur`). */
+  ref?: Ref<EmbedHandle>;
   /** The producer's socket: an absolute path. */
   socket: string;
   /**
@@ -1171,7 +1257,7 @@ export type NativeEvent =
    * that takes the `settext` and `inserttext` simulations. `fontWeights`
    * from one that draws all nine weights (thin to black), `displayFont` from
    * one that takes `fontFamily: "display"`, `dots` from one that draws
-   * `<Dots>`, and `pulse` from one that takes a view's `pulse` and
+   * `<Dots>`, `textGrid` from one that draws `<TextGrid>`, and `pulse` from one that takes a view's `pulse` and
    * `setReduceMotion`: an older host refuses a tree with any of them.
    * Under Reduce Motion a caret also blinks twice, hard, then stays.
    */
@@ -1209,6 +1295,7 @@ export type NativeEvent =
       fontWeights?: boolean;
       displayFont?: boolean;
       dots?: boolean;
+      textGrid?: boolean;
       pulse?: boolean;
       /**
        * It blinks a field's caret (a fade on a 1,250 ms cycle, steady while
@@ -1222,6 +1309,10 @@ export type NativeEvent =
       materialTint?: boolean;
       /** It takes a view's `keepsFocus`, and a press outside a focused field blurs it (an older one refuses a tree with it). */
       keepsFocus?: boolean;
+      /** It takes a view's `pressOnRelease` (an older one is not told of it). */
+      pressOnRelease?: boolean;
+      /** It takes a view's `passRightPress` (an older one is not told of it). */
+      passRightPress?: boolean;
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
       selectedText?: boolean;
@@ -1251,6 +1342,8 @@ export type NativeEvent =
       embed?: boolean;
       /** An `<Embed>` takes `passKeys` and shows the producer's cursor (an older one refuses a tree with `passKeys`). */
       embedKeys?: boolean;
+      /** An `<Embed>`'s ref takes `focus()` and `blur()` (`EmbedHandle`; an older one leaves the keyboard where it is). */
+      embedFocus?: boolean;
       /** It takes the `windowControls` line (`useHideWindowControls`; an older one refuses it). */
       windowControls?: boolean;
       /** It takes the `windowControlsOrigin` line (`useWindowControlsOrigin`; an older one refuses it). */

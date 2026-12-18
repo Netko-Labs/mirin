@@ -302,9 +302,43 @@ patches change it in place, in order (section "Patches").
   renderer decides in `src/press.rs`: GPUI runs listeners in reverse paint
   order, so the first view to claim a press is the innermost, topmost one,
   and the claims reset in each press's capture phase.
+- Menus that behave as a desktop's (since 2026-12-17), two opt-in props:
+  - `pressOnRelease` on an `onPress` view: a button let go over it (the left
+    or the right) presses it though the press began elsewhere, once the
+    pointer is `RELEASE_TRAVEL` (6 px) or more from where the button went
+    down. Hold the right button on a page, move onto a row of the menu it
+    opened, let go: the row is chosen; a plain click that opens a menu under
+    the pointer never chooses the row it lands on, nor does a release where
+    the press began. The innermost such view under the pointer takes the
+    release; a left press that began on the view is its own click, as
+    without the prop, so it is pressed once.
+  - `passRightPress` on an `onContextMenu` view (an overlay's outside, with
+    `occlude`): after its `contextmenu`, the right press goes on to
+    whatever is under it, an embed included, once the view has left the
+    tree. The app closes the overlay in its handler (answering what it must
+    first: a browser's page menu is answered before the press reaches the
+    page); the host keeps the press, and the release if it comes meanwhile,
+    until a tree without the view comes, draws that tree at once (not when
+    the compositor next asks for a frame, which a window out of sight may
+    not do for a while), and sends them again where they were made
+    (`PassedPress::replay`), so they find what is under them now. One right press closes
+    a menu and opens the next one where it was made, over a page or the
+    app's own views. A newer press drops a waiting one, and so does the
+    view staying `PASS_WAIT` (750 ms).
+  A host that takes them says `"pressOnRelease":true` and
+  `"passRightPress":true` in its `protocol` line; an older one refuses a
+  tree with either, so a driver sends each only to a host that said so
+  (`src/press.rs`, `press/gpui_tests.rs`; `packages/mirin-metal`
+  `test/menu-presses.test.ts`).
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
-  100 to 900), `mono` (system monospace via `fc-match`), `display` (the
+  100 to 900), `mono` (the family
+  `MIRIN_METAL_MONO_FONT` names, `spawnNativeHost({ monoFont })`, when the
+  app registered it or fontconfig has it, else fontconfig's `monospace`; on
+  macOS and Windows the named family at its word, else Menlo or Consolas:
+  `fonts::pick_mono`. Until 2026-12-17 macOS was asked for a family called
+  "monospace", which it lacks, and drew bold and italic code plain),
+  `display` (the
   display cut of the words' own family, its name and " Display" when
   fontconfig has that family: Inter's is Inter Display; else the words'
   family. `MIRIN_METAL_DISPLAY_FONT` overrides it when the app registered
@@ -323,7 +357,8 @@ patches change it in place, in order (section "Patches").
   `fontVariant: ["tabular-nums"]`, as React Native names it), `truncate`,
   `opacity`, `hoverColor` (above, "Looks for a
   state") and `nativeId` (section 4, "Accessibility"). Words are set in the family
-  `MIRIN_METAL_FONT` names when fontconfig has it (Dashi's session names
+  `MIRIN_METAL_FONT` names (`spawnNativeHost({ font })`) when the app
+  registered it (`fonts`) or fontconfig has it (Dashi's session names
   Inter), else fontconfig's `sans-serif`; a family fontconfig lacks is
   passed over, said on stderr, since the text system would draw it in a
   fallback face without weights (`src/fonts.rs`). The text system finds the face nearest the
@@ -353,6 +388,31 @@ patches change it in place, in order (section "Patches").
   `MIRIN_METAL_DOTS`); one from before refuses a tree with it.
   `@mirinjs/metal`: `<Dots count pitch radius lit color unlitColor head
   headColor headRing cells opacity />`.
+- `textgrid`: text in fixed cells drawn in one paint, no element per span
+  (`src/text_grid.rs`): a terminal's screen, a hex dump. `columns`,
+  `cellWidth` and `cellHeight` (px; a fraction is kept, and cells still meet
+  on whole device pixels), `size` (16), `color` (white), `opacity`, and
+  `lines`: the rows from the top, each a list of spans. A span has `x` (its
+  first column), `width` (in columns), `text`, `color`, `background`,
+  `bold`, `italic`, `underline` (`single`, `double`, `curly`, `dotted` or
+  `dashed`), `underlineColor`, `lineThrough` and `opacity` (not its
+  background's). The node is `columns` by `lines` cells whatever the spans
+  say. A span with one character a column has each in its own column,
+  whatever the font's advance; any other text is one cluster centred in the
+  span's columns (a wide character, an emoji, a letter with its marks).
+  Box-drawing and block characters (U+2500 to U+259F) are shapes that fill
+  their cells, not glyphs: lines join from row to row at any cell height. Text is
+  in the `mono` family. A screen reader hears a grid as one text, a line a
+  row. A patch sets a whole node, and a view holding a grid is a retained
+  subtree, so a screen whose rows change apart is a view and a grid a row:
+  one row typed in is one small patch and one row built. A 172 × 43 screen
+  of four-character spans, all of it new 60 times a second, took 4.2 ms a
+  frame and 32% of a core against 10 ms and 70% as a view and a text a span;
+  one row of it, 1.3 ms (M-series Mac, 2×, 2026-12-17). A host that draws it
+  says `"textGrid":true` in its `protocol` line (names
+  `MIRIN_METAL_TEXT_GRID`); one from before refuses a tree with it.
+  `@mirinjs/metal`: `<TextGrid columns cellWidth cellHeight fontSize color
+  lines opacity />`, its spans with `backgroundColor`.
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
   `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces (Linux)" and
@@ -1262,12 +1322,14 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   a group) with the Focus action, and it is the tree's focus while it has
   the keyboard, so Orca follows Tab.
 - `@mirinjs/metal`: `focusable`, `focusGroup`, `selectsOnFocus`,
-  `focusTrap`, `keepsFocus`, `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
+  `focusTrap`, `keepsFocus`, `pressOnRelease`, `passRightPress`,
+  `onWindowKeyDown(event: WindowKeyInfo)` on `<View>`,
   `style.focusRingColor`; `onPress` gets `{ bounds, modifiers }` and
   `onContextMenu` `{ x, y, modifiers }`, where `modifiers` is
   `{ shift, control, alt, super }` (all false from an older host).
   `focus({ visible? })` and `blur()` on a view's `ref` (`ViewHandle`) and a
-  `<TextInput>`'s (`TextInputHandle`), sent only to a host that said
+  `<TextInput>`'s (`TextInputHandle`), and `focus()` and `blur()` on an
+  `<Embed>`'s (`EmbedHandle`, a host that says `embedFocus`), sent only to a host that said
   `focusCommands` (elsewhere they do nothing), after the tree that has the
   node; `onFocusChange({ focused, visible })` on both, said to the host only
   when it said `focusEvents`.
@@ -2194,6 +2256,10 @@ import { Embed } from "@mirinjs/metal";
 <Embed socket="/run/user/1000/page.sock" style={{ flex: 1, borderRadius: 10 }} />
 ```
 
+Frames arrive independently of React updates. The host redraws the path to
+each embed when the producer sends a frame, even if the tree is unchanged.
+Other branches can still reuse their retained drawing.
+
 **How it's drawn.** `crates/mirin-metal/src/embed/` connects (and connects
 again whenever the producer goes), and `Window::paint_dmabuf` in sumi
 imports each buffer once through wgpu-hal's Vulkan
@@ -2227,10 +2293,15 @@ fields after it in order, no padding.
 | `23` modifiers | host → producer | `u32 fourcc, u32 count` (at most 6), `u64 modifiers[count]`: buffers of `fourcc` can be shown with these DRM format modifiers, one plane each. Sent when the host connects, before `configure`, in as many messages as it takes; each adds to the list |
 | `24` compose | host → producer | `u32 cursor`, `u8[48] text`: an input method's composition (a dead key, a compose sequence, an IME's pre-edit) to show at the caret, not yet typed; `cursor` is where in it the caret is, in UTF-16 units. UTF-8 cut to whole characters and padded with zeros. Empty `text` ends the composition without typing it |
 | `25` commit | host → producer | `u8[48] text`: text the input method typed, in place of the composition if one is shown. Longer text comes as several, in order, each whole characters |
+| `6` clipboardOffer | producer → host | `u32 selection` (0 clipboard, 1 primary), `u32 hint` (1: a secret, kept out of clipboard histories); a memfd as one `SCM_RIGHTS` fd holding the copy whole: entries from the file's start, each `u32` length and MIME type, then `u32` length and its bytes (at most 64 types, 64 MiB). The host answers `selection` |
+| `7` clipboardRead | producer → host | `u32 selection`, `u8[128] mime` (padded with zeros); a pipe's writing end as the fd. The host has the selection's owner write that type into it, `text/plain` read as text's best spelling, and closes it at once when there is none |
+| `8` clipboardTypes | producer → host | `u32 selection`; a pipe's writing end as the fd, into which the host writes the selection's MIME types, one per line |
+| `26` clipboard | host → producer | `u32 flags` (1 clipboard, 2 primary): the selections the host keeps for the producer. Sent as it connects, when it keeps any |
+| `27` selection | host → producer | `u32 selection`, `u32 state`: `0` another program's (or the host app's own copy), `1` the producer's offer was published, `2` it was refused (no window focused or no press yet: the producer keeps its copy to itself) |
 
 A press on an embed gives it the keyboard and sends `focus`. An update to
 the surrounding UI, such as a new tab title, preserves that focus while
-the same id and socket remain reachable. A press outside, a new focus trap
+the same id and socket remain reachable. A driver focus command, a press outside, a new focus trap
 or a change of producer returns the keyboard to the shell. Keys go to
 the focused producer except for `passKeys`. The key value is the character the
 key types, or the key's W3C name; with control held a key types nothing and
@@ -2255,6 +2326,23 @@ key that finishes a compose sequence commits its text instead of going as
 a `key`. The input method's candidates sit under the producer's caret.
 With no text field focused the producer says `textInput` disabled, and
 the input method is off, so keys reach the page as keys.
+
+The driver moves the keyboard to an embed as a press does: `{"focus":
+{"id"}}` with the embed's id (a host whose `protocol` line says
+`"embedFocus": true`; `focus()` on an `<Embed>`'s `ref`, an `EmbedHandle`)
+tells every other embed it lost the keyboard and this one it has it, and
+`{"blur":{"id"}}` takes it back to the window when the embed has it. A
+`focus` line that gives a field or a `focusable` view the keyboard tells
+every embed it lost it too, with its held modifiers let go. An
+embed behind the shown `focusTrap` is left alone. A browser moves the keys
+between pages side by side this way:
+
+```tsx
+const right = useRef<EmbedHandle>(null);
+// ❖⌥→
+right.current?.focus();
+<Embed ref={right} socket={pane} style={{ flex: 1 }} />
+```
 
 `passKeys` (a host whose `protocol` line says `"embedKeys": true`) names
 shortcuts the window hears instead of the producer: a keystroke with
@@ -2284,6 +2372,22 @@ power-saver (`inactive_frame_interval`, `low_power_frame_interval`).
 `MIRIN_METAL_TRACE=1` traces each frame's arrival, paint, and release
 (`embed: frame N (buffer B) arrived` / `painted`, `embed: buffer B
 released`), to line up with the producer's own timings.
+
+**Clipboard.** On Wayland the host keeps the desktop's clipboard and
+primary selection for its producers (`src/embed/clipboard.rs`): an offer is
+published as its own MIME types through the window's seat, with the serial
+of the person's last press or key in the window
+(`App::write_raw_selection` in sumi, `wl_data_device` and
+`zwp_primary_selection_device_v1`), so a page's copy reaches other programs
+when it follows the person's own gesture; a paste is read from the owner
+straight into the producer's pipe (`App::receive_raw_selection`), never
+through the host's memory. Every embed hears `selection` when a selection
+changes hands: `1` goes to the embed whose offer it is, `0` to the others.
+A producer honours the answer of the connection it offered through, since
+each of its windows hears the same change. The copy lives as long as the
+host: when the host quits, it goes, as any Wayland client's selection does.
+X11 hosts send no `clipboard`, and a producer then keeps its copies to
+itself, as one did before.
 
 **Layouts.** The host announces the modifiers its renderer imports and
 samples for each format it draws (`Window::dmabuf_modifiers` in sumi, from

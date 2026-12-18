@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, type RefObject } from "react";
-import { Text, TextInput, View } from "../src/components.ts";
+import { Embed, Text, TextInput, View } from "../src/components.ts";
 import { parseNativeEvent } from "../src/host.ts";
 import { viewHeadJson } from "../src/lib/view-props.ts";
 import { render } from "../src/render.ts";
 import type {
   AccessibilityActionInfo,
+  EmbedHandle,
   FocusChangeInfo,
   NativeEvent,
   NativeTransport,
@@ -106,6 +107,26 @@ describe("focus from the driver", () => {
       JSON.stringify({ focus: { id: id("field") } }),
       JSON.stringify({ blur: { id: id("field") } }),
       JSON.stringify({ blur: { id: id("button") } }),
+    ]);
+    root.unmount();
+  });
+
+  test("an embed's ref gives it the keyboard and takes it back", async () => {
+    const transport = fakeTransport();
+    const page: RefObject<EmbedHandle | null> = { current: null };
+    const root = render(
+      createElement(View, null, createElement(Embed, { ref: page, socket: "/run/page.sock" })),
+      transport,
+    );
+    await nextCommit();
+    transport.emit({ ...NEW, embedFocus: true });
+    const tree = JSON.parse(transport.sent.findLast((line) => line.startsWith('{"type"')) ?? "");
+    const id: string = tree.children[0].props.id;
+    page.current?.focus();
+    page.current?.blur();
+    expect(linesAfterTree(transport.sent)).toEqual([
+      JSON.stringify({ focus: { id } }),
+      JSON.stringify({ blur: { id } }),
     ]);
     root.unmount();
   });

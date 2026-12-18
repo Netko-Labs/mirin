@@ -37,6 +37,10 @@ use crate::window::RootView;
 /// costs some bookkeeping per frame it is drawn.
 const MIN_NODES: usize = 4;
 
+/// What a text grid counts as: one node that draws what many did, so a view
+/// with nothing but one is worth keeping (a terminal's row, `text_grid.rs`).
+const GRID_NODES: usize = MIN_NODES - 1;
+
 /// What notifications name a retained subtree by (GPUI's hover styles and
 /// image loads notify the view they are drawn in): an entity per subtree.
 pub(crate) struct Notified;
@@ -170,11 +174,16 @@ impl Boundaries {
         let NodeSpec::View { props, children } = node else {
             return Walk {
                 traits: Traits {
-                    pure: !matches!(node, NodeSpec::Input { .. }),
+                    // An embed receives frames independently of tree updates.
+                    pure: !matches!(node, NodeSpec::Input { .. } | NodeSpec::Embed { .. }),
                     movable: true,
                     skippable: true,
                 },
-                nodes: 1,
+                nodes: if matches!(node, NodeSpec::TextGrid { .. }) {
+                    GRID_NODES
+                } else {
+                    1
+                },
                 same: old == Some(node),
             };
         };

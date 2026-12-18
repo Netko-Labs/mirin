@@ -1176,13 +1176,6 @@ impl WaylandConnection {
         inherited_socket: Option<UnixStream>,
         activation_token: Option<String>,
     ) -> anyhow::Result<Self> {
-        // mirin: the GPU context is made while the client connects
-        // (`sumi_wgpu`'s `wgpu_prepare.rs`); the task asks the compositor
-        // for its GPU itself, on a connection of its own.
-        sumi_wgpu::WgpuContext::prepare_vulkan(
-            &common.borrow().background_executor,
-            detect_compositor_gpu,
-        );
         let stream = match inherited_socket {
             Some(stream) => stream,
             None => {
@@ -1195,6 +1188,16 @@ impl WaylandConnection {
                 })?
             }
         };
+        // mirin: the GPU context is made while the client connects
+        // (`sumi_wgpu`'s `wgpu_prepare.rs`); the task asks the compositor
+        // for its GPU itself, on a connection of its own. It starts once the
+        // socket is open, never for a compositor that isn't there: a failed
+        // attach leaves no thread loading the Vulkan drivers (and LLVM, for
+        // Mesa's) while the app goes on headless or exits.
+        sumi_wgpu::WgpuContext::prepare_vulkan(
+            &common.borrow().background_executor,
+            detect_compositor_gpu,
+        );
         let conn =
             Connection::from_socket(stream).context("failed to connect to Wayland compositor")?;
         let (globals, mut event_queue) = registry_queue_init::<WaylandClientStatePtr>(&conn)
@@ -1688,6 +1691,88 @@ impl WaylandConnection {
             data_source.offer(state.clipboard.self_mime());
             data_device.set_selection(Some(&data_source), serial.as_raw());
         }
+    }
+
+    // mirin: raw selections (`Platform::write_raw_selection`): offered with the seat's latest
+    // press serial, as `write_to_clipboard` is, each MIME type as given.
+    pub(crate) fn raw_selections(&self) -> sumi::RawSelections {
+        let state = self.0.borrow();
+        sumi::RawSelections {
+            clipboard: state.data_device.is_some(),
+            primary: state.primary_selection.is_some(),
+        }
+    }
+
+    pub(crate) fn write_raw_selection(
+        &self,
+        kind: sumi::SelectionKind,
+        entries: Vec<(String, std::sync::Arc<[u8]>)>,
+    ) -> bool {
+        let mut state = self.0.borrow_mut();
+        if state.mouse_focused_window.is_none() && state.keyboard_focused_window.is_none() {
+            return false;
+        }
+        let Some(serial) = state.serial_tracker.selection_serial() else {
+            log::warn!("no keyboard or pointer press serial yet to offer a selection with");
+            return false;
+        };
+        let mime_types: Vec<String> = entries.iter().map(|(mime, _)| mime.clone()).collect();
+        match kind {
+            sumi::SelectionKind::Clipboard => {
+                let (Some(manager), Some(device)) = (
+                    state.globals.data_device_manager.clone(),
+                    state.data_device.clone(),
+                ) else {
+                    return false;
+                };
+                state.clipboard.set_raw(entries);
+                let source =
+                    manager.create_data_source(&state.globals.qh, DataSourceKind::Clipboard);
+                for mime_type in mime_types {
+                    source.offer(mime_type);
+                }
+                source.offer(state.clipboard.self_mime());
+                device.set_selection(Some(&source), serial.as_raw());
+            }
+            sumi::SelectionKind::Primary => {
+                let (Some(manager), Some(device)) = (
+                    state.globals.primary_selection_manager.clone(),
+                    state.primary_selection.clone(),
+                ) else {
+                    return false;
+                };
+                state.clipboard.set_raw_primary(entries);
+                let source = manager.create_source(&state.globals.qh, ());
+                for mime_type in mime_types {
+                    source.offer(mime_type);
+                }
+                source.offer(state.clipboard.self_mime());
+                device.set_selection(Some(&source), serial.as_raw());
+            }
+        }
+        true
+    }
+
+    pub(crate) fn raw_selection_types(&self, kind: sumi::SelectionKind) -> Vec<String> {
+        let state = self.0.borrow();
+        let own = state.clipboard.self_mime();
+        let mut types = state
+            .clipboard
+            .offer_types(kind == sumi::SelectionKind::Primary);
+        types.retain(|mime| *mime != own);
+        types
+    }
+
+    pub(crate) fn receive_raw_selection(
+        &self,
+        kind: sumi::SelectionKind,
+        mime_type: &str,
+        fd: std::os::fd::OwnedFd,
+    ) {
+        self.0
+            .borrow()
+            .clipboard
+            .receive(kind == sumi::SelectionKind::Primary, mime_type, fd);
     }
 
     pub(crate) fn read_from_primary(&self) -> Option<sumi::ClipboardItem> {
@@ -3122,6 +3207,25 @@ impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ObjectId>
     }
 }
 
+// mirin: tells the app a selection changed (`Platform::on_raw_selection_changed`), with no
+// borrow of the client held, so the callback may call back in.
+fn tell_raw_selection_changed(
+    client: &Rc<RefCell<WaylandClientState>>,
+    kind: sumi::SelectionKind,
+    ours: bool,
+) {
+    let common = client.borrow().common.clone();
+    let callback = common.borrow_mut().callbacks.raw_selection_changed.take();
+    if let Some(mut callback) = callback {
+        callback(kind, ours);
+        let mut common = common.borrow_mut();
+        // The callback may have replaced itself.
+        if common.callbacks.raw_selection_changed.is_none() {
+            common.callbacks.raw_selection_changed = Some(callback);
+        }
+    }
+}
+
 impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
     fn event(
         this: &mut Self,
@@ -3154,6 +3258,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                 } else {
                     state.clipboard.set_offer(None);
                 }
+                // mirin: tell the app (`Platform::on_raw_selection_changed`).
+                let ours = state.clipboard.offer_is_ours(false);
+                drop(state);
+                tell_raw_selection_changed(&client, sumi::SelectionKind::Clipboard, ours);
             }
 
             // Drag and drop
@@ -3443,6 +3551,10 @@ impl Dispatch<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, ()>
                 } else {
                     state.clipboard.set_primary_offer(None);
                 }
+                // mirin: tell the app (`Platform::on_raw_selection_changed`).
+                let ours = state.clipboard.offer_is_ours(true);
+                drop(state);
+                tell_raw_selection_changed(&client, sumi::SelectionKind::Primary, ours);
             }
             _ => {}
         }

@@ -18,6 +18,7 @@ use sumi::{
 };
 
 use crate::events::PointerPhase;
+use crate::press::{PassNext, PassedPress};
 use crate::tree::NodeSpec;
 use crate::window::RootView;
 
@@ -58,6 +59,26 @@ impl RootView {
                 window.mouse_position(),
                 event.modifiers,
             );
+        }
+    }
+
+    /// A new tree came: the right press a `passRightPress` view took is
+    /// to go on when the view has left it (`pass_on`), and is dropped when
+    /// it stayed too long (press.rs).
+    pub(crate) fn take_passed(&mut self) -> Option<PassedPress> {
+        let passing = self.passing.as_ref()?;
+        let present = self.tree.find(&passing.node).is_some();
+        match passing.next(present, std::time::Instant::now()) {
+            PassNext::Wait => None,
+            PassNext::Drop => {
+                crate::trace::log(format_args!(
+                    "press: a right press for {} dropped (its view stayed)",
+                    passing.node
+                ));
+                self.passing = None;
+                None
+            }
+            PassNext::Send => self.passing.take(),
         }
     }
 
@@ -110,6 +131,10 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                 window.prevent_default();
                 let _ = presses.update(cx, |view, cx| {
                     view.pointer_pressed(window, cx);
+                    view.claims.pressed_at(event.button, event.position);
+                    // A new press: one still waiting to be passed on is
+                    // the person's no longer (press.rs).
+                    view.passing = None;
                     match event.button {
                         MouseButton::Left => {
                             view.drag_released();
@@ -136,6 +161,20 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                         window,
                         cx,
                     );
+                });
+            });
+            let lets_go = view.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let _ = lets_go.update(cx, |view, _| {
+                    view.claims.begin_release();
+                    if event.button == MouseButton::Right {
+                        if let Some(passing) = view.passing.as_mut() {
+                            passing.released = Some((event.position, event.modifiers));
+                        }
+                    }
                 });
             });
             let releases = view;
@@ -170,4 +209,22 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
         .child(content)
         .child(listeners)
         .into_any_element()
+}
+
+/// Send on a right press its view let go of (`RootView::take_passed`): the
+/// tree without the view is drawn now, not when the compositor next asks
+/// for a frame (which a window out of sight may not do for a while), so the
+/// press finds what is under it there, an embed included, at once. The
+/// compositor is shown that frame when it next asks.
+pub(crate) fn pass_on(passed: PassedPress, window: &mut Window, cx: &mut sumi::App) {
+    crate::trace::log(format_args!(
+        "press: a right press passed on from {}",
+        passed.node
+    ));
+    if window.is_dirty() {
+        window.draw(cx).clear(cx);
+    }
+    for input in passed.replay(window.mouse_position()) {
+        let _ = window.dispatch_event(input, cx);
+    }
 }

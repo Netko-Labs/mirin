@@ -109,6 +109,14 @@ async function paint(window: Editor): Promise<void> {
   await settle(window.host);
 }
 
+/** A frame can settle before React commits what its event asked for. */
+async function shows(window: Editor, text: string): Promise<void> {
+  const deadline = performance.now() + 4000;
+  while (!window.root.lastTree()?.includes(text) && performance.now() < deadline)
+    await Bun.sleep(1);
+  expect(window.root.lastTree()).toContain(text);
+}
+
 async function ready(window: Editor): Promise<void> {
   await new Promise<void>((resolve) =>
     window.host.onEvent((event) => {
@@ -141,25 +149,22 @@ test.skipIf(!binaryPath)(
       first.host.simulate({ kind: "focus", id });
       first.host.simulate({ kind: "settext", id, text: "edited here" });
       await paint(first);
-      expect(first.root.lastTree()).toContain("edited here");
+      await shows(first, "edited here");
       await key("z");
-      expect(first.root.lastTree()).toContain("first original");
+      await shows(first, "first original");
       await key("shift-z");
-      expect(first.root.lastTree()).toContain("edited here");
+      await shows(first, "edited here");
       first.host.simulate({ kind: "contextmenu", id: node(first, "editor-area") });
       await paint(first);
+      await shows(first, "Undo");
       first.host.simulate({ kind: "click", id: node(first, "Undo") });
       await paint(first);
-      expect(first.root.lastTree()).toContain("first original");
+      await shows(first, "first original");
       await key("shift-z");
-      expect(first.root.lastTree()).toContain("edited here");
+      await shows(first, "edited here");
 
       await key("s");
-      // Settled frames can arrive while the driver is still syncing the file.
-      const deadline = performance.now() + 4000;
-      while (!first.root.lastTree()?.includes('"Saved"') && performance.now() < deadline)
-        await Bun.sleep(15);
-      expect(first.root.lastTree()).toContain('"Saved"');
+      await shows(first, '"Saved"');
       expect(first.root.lastTree()).not.toContain("Unsaved");
       expect(await Bun.file(firstPath).text()).toBe("edited here");
       expect(await Bun.file(secondPath).text()).toBe("second original");

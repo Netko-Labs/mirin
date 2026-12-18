@@ -10,6 +10,7 @@ mod access;
 pub use crate::dots::DotsProps;
 pub use crate::embed::EmbedProps;
 pub use crate::grid::GridTrack;
+pub use crate::text_grid::TextGridProps;
 pub use access::{AccessProps, AccessValue, Orientation, Tristate};
 
 /// One node in the UI tree. The JSON shape is React-element-like:
@@ -44,6 +45,9 @@ pub enum NodeSpec {
     /// A row or field of dots in two colours, drawn in one paint and no
     /// element per dot (`dots.rs`): progress, a history, a picture in dots.
     Dots { props: DotsProps },
+    /// Text in fixed cells, drawn in one paint and no element per span
+    /// (`text_grid.rs`): a terminal's screen.
+    TextGrid { props: TextGridProps },
     /// What another process draws, shown without a copy (`embed.rs`).
     Embed { props: EmbedProps },
 }
@@ -67,6 +71,7 @@ impl NodeSpec {
             NodeSpec::Svg { props } => props.id.as_deref(),
             NodeSpec::Image { props } => props.id.as_deref(),
             NodeSpec::Dots { props } => props.id.as_deref(),
+            NodeSpec::TextGrid { props } => props.id.as_deref(),
             NodeSpec::Embed { props } => Some(props.id.as_str()),
         }
     }
@@ -230,6 +235,19 @@ pub struct ViewProps {
     pub on_pointer: bool,
     /// Emit `contextmenu` on right-click with window coordinates (needs `id`).
     pub on_context_menu: bool,
+    /// With `onPress`: letting a button (left or right) go over this view
+    /// presses it though the press began elsewhere, once the pointer is
+    /// [`crate::press::RELEASE_TRAVEL`] or more from where it went down: a
+    /// menu's row chosen by holding the button that opened the menu and
+    /// letting go over the row. The innermost such view under the pointer
+    /// takes it; a left press that began on it is its own click, as without.
+    pub press_on_release: bool,
+    /// With `onContextMenu` (an overlay's outside, usually `occlude`): after
+    /// its `contextmenu`, the right press goes on to whatever is under it,
+    /// embeds included, once this view has left the tree (the app closed
+    /// the overlay in its handler); still there after
+    /// [`crate::press::PASS_WAIT`], the press is dropped (`press.rs`).
+    pub pass_right_press: bool,
     /// Take the keyboard (focused when the node appears and when pressed)
     /// and emit `keydown` for every key, with its modifiers and the text it
     /// types (needs `id`). For views that handle raw keys themselves: a
@@ -750,6 +768,7 @@ pub(crate) fn collect_inputs<'a>(node: &'a NodeSpec, out: &mut Vec<&'a InputProp
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. }
         | NodeSpec::Embed { .. } => {}
         NodeSpec::Input { props } => out.push(props),
     }

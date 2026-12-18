@@ -18,6 +18,7 @@ import type {
   EmbedProps,
   ImageProps,
   SvgProps,
+  TextGridProps,
   TextInputDefaultProps,
   TextInputProps,
   TextProps,
@@ -30,6 +31,7 @@ export const INPUT_TYPE = "mirin-input";
 export const SVG_TYPE = "mirin-svg";
 export const IMAGE_TYPE = "mirin-image";
 export const DOTS_TYPE = "mirin-dots";
+export const TEXT_GRID_TYPE = "mirin-text-grid";
 export const EMBED_TYPE = "mirin-embed";
 
 /**
@@ -95,6 +97,11 @@ export function Image(props: ImageProps): ReactElement {
 /** A row or field of dots, drawn by the host in one paint (see `DotsProps`). */
 export function Dots(props: DotsProps): ReactElement {
   return host(DOTS_TYPE, props);
+}
+
+/** Text in fixed cells, drawn by the host in one paint (see `TextGridProps`). */
+export function TextGrid(props: TextGridProps): ReactElement {
+  return host(TEXT_GRID_TYPE, props);
 }
 
 /** What another process draws, such as a web page (see `EmbedProps`). */

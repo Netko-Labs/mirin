@@ -190,8 +190,7 @@ impl RootView {
     // An embed takes focus on a press and can pass shortcuts to the root.
     // Keep it separate from text_focused, which consumes those shortcuts.
     fn embed_focused(&self, window: &Window) -> bool {
-        self.embeds
-            .holds_focus(window, &self.tree, self.focus.order.trap())
+        self.focus.order.trap().is_none() && self.embeds.holds_focus(window, &self.tree)
     }
 
     /// A field or a key-taking view has the keyboard: its keys are its own.
@@ -228,7 +227,10 @@ impl RootView {
     }
 
     /// After a new tree's autofocus: what had the keyboard went away, or is
-    /// behind the trap now, so the window takes it.
+    /// behind the trap now, so the window takes it. An embed still in the
+    /// tree keeps it, however the tree changed around it (a page renaming
+    /// itself redraws its tab as it is typed into); one gone is no longer
+    /// in `embeds`, and none keeps it while a trap shows.
     pub(crate) fn settle_focus(&mut self, window: &mut Window, cx: &mut App) {
         let lost = match self.focus.focused_view(window) {
             Some(id) => !self.focus.order.reachable(id),
