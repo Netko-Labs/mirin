@@ -17,6 +17,60 @@ test and pick into it.
 | Native components | **Later, macOS only**, on NativeGPUI's model (section 5), after the core is ours. On Dashi and Windows the drawn components are the native ones (styled by the app using the unstyled behaviors in `@mirinjs/metal-ui`). |
 | Shape of the engine | **Minimal and retained.** It keeps only what Metal calls, and the frame is built around what changed (section 3). |
 
+## Terminal rendering (2026-12-18)
+
+Sumi handles text layout and atlas reuse. Its grid and caret helpers serve the
+Rust host internally. The host still resolves each
+terminal cell, colour, shape, underline and background from the current
+document. The [Latty study](latty.html#measure) separates them by replaying
+the same 172 × 43 grid commands through the earlier and updated release
+hosts. On an M3 Pro, median CPU frame construction went from 5.81 to 2.00 ms
+for two alternating screens and from 5.76 to 3.12 ms for new text in every
+row. These are host measurements. They include the changes in
+`crates/mirin-metal` and exclude GPU presentation.
+
+- [Fixed-cell layout](../../forks/sumi/crates/sumi/src/text_system/line_layout/grid.rs)
+  uses the normal frame retention ranges and font-generation check. A
+  window remembers at most 128 additional shaped lines. Entries include
+  the text, size and exact font runs. Text over 512 bytes, over 96 runs or
+  containing tabs takes the regular path. Positions and paint styles are
+  computed for each use. This cache helps a line that disappears for a
+  frame, for example when scrolling back.
+- [Glyph tiles](../../forks/sumi/crates/sumi/src/window/glyph_tiles.rs)
+  remember at most 512 lookup results per draw, keyed by the full
+  `RenderGlyphParams`. A hit reuses only the raster offset and atlas tile.
+  Clearing at the start of every draw prevents carrying those handles
+  across frames or device recreation.
+- [Apple sized fonts](../../forks/sumi/crates/sumi-apple/src/text_system/sizes.rs)
+  reuse up to 128 Core Text faces and metrics by face ID, size and the
+  alternate size used between adjacent equal runs. Registering fonts
+  clears them. The attributed string is filled once where safe, with
+  boundaries counted in UTF-16. This removes repeated font creation
+  even when every character in a line changes.
+
+To compare a local build on macOS, from `packages/mirin-metal` run
+`bun bench/gates.ts "$HOST" --reference="$REFERENCE" --visible`. It checks
+layouts, glyph-inclusive scenes, retained output, focus, scrolling and
+reopen behaviour at the desktop's scale. Keep the default Wayland run for
+forced scales, layer-surface races and subpixel output.
+
+## Presenting a fading caret (2026-12-18)
+
+An active input is outside retained drawings. Its [caret](../../crates/mirin-metal/src/caret/blink.rs)
+schedules a timer for each phase change. During a fade the host supplies
+the opacity curve and its clock origin to [Sumi's scene](../../forks/sumi/crates/sumi/src/scene/caret.rs).
+The scene records one paint operation and the corresponding quad, resolves
+a layer's index when it closes and follows the quad through the stable sort.
+Each presentation applies the current opacity to the original ink. A
+finished fade drops its continuous presentation request and restores the
+cadence of any other animations. A new scene discards the old indices.
+
+On the [dashboard](store.html#caret), rebuilding only on phase changes
+reduced the median number of renders in three seconds from 124.5 to 9
+and process CPU from 450 to 245 ms. The GPU still presents the full
+scene. A key, focus change, selection, composition or Reduce Motion
+change still draws the current input immediately.
+
 ## 1. Where we are
 
 Metal draws with sumi, `forks/sumi`: the GPUI crates of the zed repository

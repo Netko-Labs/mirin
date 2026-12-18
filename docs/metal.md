@@ -262,18 +262,18 @@ patches change it in place, in order (section "Patches").
   window becoming active restarts it so. After about 10 s with nothing new
   it stops, shown, at the end of the cycle it is in (10.5 s), and asks for
   nothing more: no frame, no timer, until the next key or change (battery,
-  and WCAG 2.2.2). The fades are drawn on the display's frames
-  (`request_animation_frame`, 40% of each cycle); the shown and hidden
-  stretches are one frame each, a timer away. A frame renders the root
-  view and reuses every retained subtree (`retain.rs`); sumi presents the
-  whole surface, so the caret's rect is not a damage region of its own
-  yet. No caret is drawn while the window is not the active one, while the
-  field has no keyboard, or over a selection; it comes back at its place,
-  from the cycle's start. While an input method composes the caret is
-  steady until the text is committed. Under Reduce Motion (the
-  `reduceMotion` line above) it blinks twice as a hard on and off at the
-  same rhythm (off at each fade's middle), with no display frames, then
-  stays. The host's blink is on unless the driver says otherwise: a
+  and WCAG 2.2.2). Sumi presents the fade at display cadence (40% of
+  each cycle). During a fade it updates the alpha of a single quad in
+  the existing scene. The view wakes on a timer for the next phase.
+  The shown and hidden holds each need one draw. The whole surface is
+  still presented. The [dashboard measurements](metal/store.html#caret)
+  count view renders and process CPU, independent of display frames.
+  The caret disappears in an inactive window, in a field without focus
+  or when text is selected. It returns at the start of the cycle. While an
+  input method composes the caret is steady until the text is committed.
+  Under Reduce Motion (the `reduceMotion` line above) it blinks twice as
+  a hard on and off at the same rhythm (off at each fade's middle),
+  with no display frames, then stays. The host's blink is on unless the driver says otherwise: a
   `{"caretBlink":false}` stdin line (`true` to turn it on again;
   `setCaretBlink()` on the transport), or `MIRIN_METAL_CARET_BLINK=0` as
   the host starts (`caretBlink: false` in `spawnNativeHost`'s options); it
@@ -399,9 +399,10 @@ patches change it in place, in order (section "Patches").
   `bold`, `italic`, `underline` (`single`, `double`, `curly`, `dotted` or
   `dashed`), `underlineColor`, `lineThrough` and `opacity` (not its
   background's). The node is `columns` by `lines` cells whatever the spans
-  say. A span with one character a column has each in its own column,
-  whatever the font's advance; any other text is one cluster centred in the
-  span's columns (a wide character, an emoji, a letter with its marks).
+  say. A span with one scalar per column puts each in its own column,
+  independent of the font's advance. One grapheme occupying two cells
+  stays together even when made of two scalars, such as a flag. Other
+  spans with unequal scalar and cell counts are centred as one cluster.
   Box-drawing and block characters (U+2500 to U+259F) are shapes that fill
   their cells, not glyphs: lines join from row to row at any cell height. Text is
   in the `mono` family. A screen reader hears a grid as one text, a line a
@@ -414,7 +415,9 @@ patches change it in place, in order (section "Patches").
   says `"textGrid":true` in its `protocol` line (names
   `MIRIN_METAL_TEXT_GRID`); one from before refuses a tree with it.
   `@mirinjs/metal`: `<TextGrid columns cellWidth cellHeight fontSize color
-  lines opacity />`, its spans with `backgroundColor`.
+  lines opacity />`, its spans with `backgroundColor`. See the
+  [Latty replay](metal/latty.html#measure) and
+  [Sumi cache limits](metal/engine.md#terminal-rendering-2026-12-18).
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
   `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces (Linux)" and
@@ -2488,6 +2491,41 @@ The remaining milestones describe proposed work in the
 
 ## 5b. Performance
 
+The [Mirin Store guide](metal/store.html#evidence) compares parent
+state, memoization, selectors and keyed subscriptions on identical trees.
+Run `bun bench/store.tsx` from `packages/mirin-metal` for driver timings and
+wire equality. The [native scene check](metal/store.html#decision) covers
+settled output and recovery after a rejected patch. [Latty](metal/latty.html)
+adds a PTY workload with real styled output, a moving cursor, one changed
+row, repeating screens and unique redraws.
+
+For prop-only commits the driver skips move planning. The host keeps a
+checked child offset in the ID index, falls back to an ID scan after a
+shift and drops the index on rollback. A successful batch of at most
+eight sets can reuse the checked paths to find the affected rows of
+every enclosing virtual list. The host validates every path before it
+changes row copies. It keeps the original height invalidation interval.
+A held frame may still require cloning a shared vector. A structural edit,
+a changed scroll view, a possible wrapper change or an invalid path uses
+full synchronization.
+
+The [retained drawing update](../crates/mirin-metal/src/retain/patch.rs)
+can use these same paths. Each cached walk records both a view's own
+retention traits and its subtree's combined traits. For an uninterrupted
+generation of small sets, the host first checks every target's type,
+position and local rules for retention, movement and skipping. Only
+then does it advance the affected versions once per retained ancestor.
+A changed rule, a structural edit or a rollback uses the usual walk.
+
+Both `bench/native.tsx` and `bench/stress.tsx` can sample a visible
+macOS host. They use `ps` for process CPU and resident memory. The
+per-thread adapter CPU counter needs Linux. The stress JSON indicates
+this with `adapterCpuAvailable`. The dashboard's three-second idle
+sample starts while a field may still be blinking. To measure a steady
+field, set `MIRIN_METAL_CARET_BLINK=0` on both hosts. The
+[dashboard comparison](metal/store.html#dashboard) includes the
+larger-tree measurements and the separate resize follow-up.
+
 `bun bench/native.tsx` in `packages/mirin-metal` opens `scenes`
 (`bench/scenes/`, a dozen dense screens built from `@mirinjs/metal` alone)
 in an off-screen virtual compositor (`startHeadlessDisplay()`, which runs
@@ -4247,13 +4285,22 @@ echo '{"type":"view","props":{"fill":true,"center":true,"background":"#3b82f6"},
 ### Validate an engine change
 
 `bench/gates.ts` in `packages/mirin-metal` runs the checks a change to
-the engine (the GPUI fork, retained subtrees, layout, text) has to pass, in
-one command:
+sumi, retained subtrees, layout or text has to pass. Run the full suite
+on a Wayland session with Dashi available.
 
 ```sh
 cd packages/mirin-metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
+
+On a desktop such as macOS, add `--visible` for the portable subset. It
+compares five layouts, scene digests and glyph variants against a recent
+reference host, compares retention on and off at the display’s own scale,
+and checks reopening, scrolling and focus. One check runs at a time by
+default. Only the full suite exercises forced Wayland scales and layer
+surfaces.
+
+The full suite covers
 
 - layouts, `<host>` against the reference: `layout-check.tsx` on `grid`,
   `scenes`, `scroll` and `scroll-fractional`;
