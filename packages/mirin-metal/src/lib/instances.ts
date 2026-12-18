@@ -3,6 +3,7 @@
 import type {
   DotsProps,
   EmbedProps,
+  FieldEditCommand,
   FocusOptions,
   ImageProps,
   SvgProps,
@@ -130,6 +131,10 @@ function blurLine(id: string): string {
   return JSON.stringify({ blur: { id } });
 }
 
+function editLine(id: string, command: FieldEditCommand): string {
+  return JSON.stringify({ edit: { id, command } });
+}
+
 /** Ask the host, through the root `node` is mounted in. */
 function ask(
   node: { key: string; parent: HostParent | null },
@@ -220,6 +225,10 @@ export class InputNode implements InputInstance, TextInputHandle {
 
   blur(): void {
     ask(this, blurLine(this.key), "focus");
+  }
+
+  edit(command: FieldEditCommand): void {
+    ask(this, editLine(this.key, command), "edit");
   }
 }
 

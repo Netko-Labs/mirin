@@ -38,6 +38,8 @@ export interface HostSays {
   imageError?: boolean;
   /** It takes `focus` and `blur` lines (`ViewHandle.focus()`). */
   focusCommands?: boolean;
+  /** It takes a field's `edit` lines (`TextInputHandle.edit`). */
+  fieldEdits?: boolean;
   /** It sends focus events (`onFocusChange`). */
   focusEvents?: boolean;
   /** It takes a screen reader's steps of a value (`onAccessibilityAction`). */
@@ -49,7 +51,7 @@ export interface HostSays {
 }
 
 /** What a line asked of the host needs it to take: scrolls, or the keyboard moved. */
-export type CommandKind = "scroll" | "focus";
+export type CommandKind = "scroll" | "focus" | "edit";
 
 export class TreeSync {
   /** What the host holds, by id: each node sent and not removed since. */
@@ -65,6 +67,8 @@ export class TreeSync {
   private held: Array<{ line: string; kind: CommandKind }> = [];
   /** The host takes focus and blur lines (its `protocol` line says `focusCommands`). */
   private focuses = false;
+  /** The host takes a field's edit lines (its `protocol` line says `fieldEdits`). */
+  private edits = false;
   /** The host sends focus events (its `protocol` line says `focusEvents`). */
   private focusEvents = false;
   /** The host takes a screen reader's steps (its `protocol` line says `accessRoles`). */
@@ -116,6 +120,7 @@ export class TreeSync {
     const pressOnRelease = says.pressOnRelease === true;
     const passRightPress = says.passRightPress === true;
     this.focuses = says.focusCommands === true;
+    this.edits = says.fieldEdits === true;
     if (
       this.scrolls !== scrolls ||
       this.imageErrors !== imageErrors ||
@@ -167,6 +172,7 @@ export class TreeSync {
 
   /** Whether the host takes a line of `kind`. */
   private takes(kind: CommandKind): boolean {
+    if (kind === "edit") return this.edits;
     return kind === "scroll" ? this.scrolls : this.focuses;
   }
 

@@ -1,16 +1,49 @@
 //! Focus moved by the driver (docs/metal.md, "Focus"): `{"focus":{"id",
 //! "visible"}}` gives a field or a `focusable` view the keyboard, and
 //! `{"blur":{"id"}}` gives it back to the window from the one that has it
-//! (`ViewHandle.focus()` and `blur()` in `@mirinjs/metal`). Applied after
-//! the trees sent before them, as the scroll lines are.
+//! (`ViewHandle.focus()` and `blur()` in `@mirinjs/metal`), and
+//! `{"edit":{"id","command"}}` cuts, copies, pastes or selects all in a
+//! field as its keys do (`TextInputHandle.edit()`: a field's editing menu).
+//! Applied after the trees sent before them, as the scroll lines are.
 
-use sumi::{App, Window};
+use sumi::{App, Keystroke, Modifiers, Window};
 
 use crate::window::RootView;
 
 /// Named by a host binary that takes the `focus` and `blur` lines; its
 /// `protocol` line says `"focusCommands": true` too.
 pub const FOCUS_COMMANDS_MARKER: &str = "MIRIN_METAL_FOCUS_COMMANDS";
+
+/// What a field's editing menu asks of it (`{"edit":{"id","command"}}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FieldEdit {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
+impl FieldEdit {
+    /// The key that does it in a field: the same code runs, so a secure
+    /// field still never copies or cuts, and the driver hears what changed.
+    fn keystroke(self) -> Keystroke {
+        let key = match self {
+            FieldEdit::Cut => "x",
+            FieldEdit::Copy => "c",
+            FieldEdit::Paste => "v",
+            FieldEdit::SelectAll => "a",
+        };
+        Keystroke {
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+            key: key.into(),
+            key_char: None,
+        }
+    }
+}
 
 /// What the driver asks of the keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +54,8 @@ pub enum FocusCommand {
     Focus { id: String, visible: Option<bool> },
     /// Give the keyboard back to the window, when `id` has it.
     Blur { id: String },
+    /// Give field `id` the keyboard and do `command` there, as its key would.
+    Edit { id: String, command: FieldEdit },
 }
 
 impl RootView {
@@ -49,6 +84,18 @@ impl RootView {
                 if self.focused_stop(window).as_deref() == Some(id.as_str()) {
                     window.focus(&self.focus.root, cx);
                 }
+            }
+            FocusCommand::Edit { id, command } => {
+                let Some(state) = self.inputs.get(&id) else {
+                    eprintln!("[mirin-metal] edit: no field {id:?}");
+                    return;
+                };
+                window.focus(&state.focus.clone(), cx);
+                // Once this view is no longer being updated: the key reaches it again.
+                let keystroke = command.keystroke();
+                window.defer(cx, move |window, cx| {
+                    window.dispatch_keystroke(keystroke, cx);
+                });
             }
         }
     }

@@ -1184,6 +1184,15 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   `MIRIN_METAL_FOCUS_COMMANDS`); one from before refuses the lines on
   stderr. The screen reader's focus is the `focus` simulation, which moves
   the keyboard without touching the ring.
+- A field's editing menu (since 2026-12-17): `{"edit":{"id","command"}}`,
+  `command` one of `cut`, `copy`, `paste` and `selectAll`
+  (`TextInputHandle.edit()`), gives field `id` the keyboard and plays the
+  key that does it there (⌃X, ⌃C, ⌃V, ⌃A) once the update that asked is
+  over, so the field's own code runs: a secure field never copies or cuts,
+  and the driver hears the change and the selection. Not kept for a window
+  that is not shown. A host that takes it says `"fieldEdits":true`; the
+  driver asks only such a host (`focus/edit_tests.rs`,
+  `packages/mirin-metal` `test/field-edits.test.ts`).
 - Focus events (`src/focus/report.rs`): a field or a focusable view with
   `onFocusChange` hears `{"type":"focus","nodeId","focused","visible"}`
   when it takes the keyboard (`focused`), when it lets it go (`visible`

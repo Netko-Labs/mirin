@@ -423,7 +423,18 @@ export interface FocusOptions {
 export interface TextInputHandle {
   focus(options?: FocusOptions): void;
   blur(): void;
+  /**
+   * Give the field the keyboard and cut, copy, paste or select all there, as
+   * its keys do (a field's editing menu): a secure field never copies or
+   * cuts, and `onChangeText` and `onSelectionChange` hear what changed.
+   * Needs a host whose `protocol` event says `fieldEdits`; an older one is
+   * not asked.
+   */
+  edit(command: FieldEditCommand): void;
 }
+
+/** What a field's editing menu asks of it (`TextInputHandle.edit`). */
+export type FieldEditCommand = "cut" | "copy" | "paste" | "selectAll";
 
 /**
  * A field or a `focusable` view took the keyboard (`focused`) or let it go,
@@ -1234,6 +1245,8 @@ export type NativeEvent =
       highlightText?: boolean;
       /** It takes `focus()` and `blur()` (`ViewHandle`, `TextInputHandle`). */
       focusCommands?: boolean;
+      /** It takes `TextInputHandle.edit()` (an older one is not asked). */
+      fieldEdits?: boolean;
       /** It tells a field or a view with `onFocusChange` of the keyboard. */
       focusEvents?: boolean;
       /** Home and End move to a `focusGroup`'s first and last member. */

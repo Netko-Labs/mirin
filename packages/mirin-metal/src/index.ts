@@ -41,6 +41,7 @@ export type {
   DragFiles,
   DropInfo,
   EmbedProps,
+  FieldEditCommand,
   FocusChangeInfo,
   FocusOptions,
   FontWeight,
