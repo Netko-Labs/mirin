@@ -44,6 +44,8 @@ pub(crate) fn render_input(
     // The caret shows in the active window's field with the keyboard, and
     // not over a selection (its wash says where you are); it blinks (`caret/blink.rs`).
     let caret_opacity = caret_opacity(view, props, focused, window, cx);
+    // A menu opened over the field: its selection stays drawn (focus/covered.rs).
+    let covered = view.is_covered(&props.id);
     let state = &view.inputs[&props.id];
     let node_id: SharedString = props.id.clone().into();
 
@@ -142,7 +144,7 @@ pub(crate) fn render_input(
     let display = if showing_placeholder {
         Display::plain(props.placeholder.clone().unwrap_or_default())
     } else {
-        field.display(focused, props.secure)
+        field.display_with(focused, focused || covered, props.secure)
     };
     let caret = display.caret;
     let color = if showing_placeholder {

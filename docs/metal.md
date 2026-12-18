@@ -1139,6 +1139,13 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   last trap in document order holds it), and a focused view outside it gives
   the keyboard back to the window. A trap appearing does too, so Enter goes
   to the sheet's own keys, not to a button behind it.
+  A field the appearing trap took the keyboard from is *covered*
+  (`focus/covered.rs`): it keeps drawing its selection (not its caret)
+  while a trap hides it, and has the keyboard back once nothing hides it,
+  if the window itself has it then (a window-key view appearing with the
+  trap's going doesn't stop it; a field the sheet focused does). So a
+  right click on selected words keeps them selected and shown through
+  their menu, and typing goes on in the field after it, as on the Mac.
 - The ring: a focused view shows a ring only after the keyboard moved focus
   (CSS `:focus-visible`), and only while its window is the active one (it
   has the keyboard): another window in front hides it, and it comes back

@@ -14,6 +14,7 @@
 //! focus on mouse down is turned off (`pointer.rs`), and fields and
 //! key-taking views focus themselves when pressed.
 
+mod covered;
 mod driver;
 mod keys;
 mod order;
@@ -57,6 +58,12 @@ pub(crate) struct FocusState {
     last: HashMap<String, String>,
     /// An `onWindowKey` view or a trap appeared: the keyboard goes back to the window.
     wants_root: bool,
+    /// A trap appeared: a field that has the keyboard is covered (`covered.rs`).
+    trap_appeared: bool,
+    /// The field a trap took the keyboard from (a menu opened over it): it
+    /// keeps its selection drawn, and has the keyboard back when it can
+    /// (`covered.rs`).
+    covered: Option<String>,
     /// What the driver was last told: a field has the keyboard (`typing`).
     typing: Reported,
     /// What the listening node with the keyboard was last told (`report.rs`).
@@ -93,6 +100,8 @@ impl FocusState {
             visible: false,
             last: HashMap::new(),
             wants_root: false,
+            trap_appeared: false,
+            covered: None,
             typing: Reported::default(),
             heard: None,
         }
@@ -102,11 +111,11 @@ impl FocusState {
     pub(crate) fn sync(&mut self, tree: &NodeSpec, cx: &mut App) {
         let order = Order::of(tree);
         let appeared = |old: &[String], new: &[String]| new.iter().any(|id| !old.contains(id));
-        if appeared(&self.order.window_keys, &order.window_keys)
-            || appeared(&self.order.traps, &order.traps)
-        {
+        let trap = appeared(&self.order.traps, &order.traps);
+        if appeared(&self.order.window_keys, &order.window_keys) || trap {
             self.wants_root = true;
         }
+        self.trap_appeared |= trap;
         for stop in order.stops.iter().filter(|stop| !stop.field) {
             self.handles
                 .entry(stop.id.clone())
@@ -245,6 +254,9 @@ impl RootView {
     /// appeared, so the keyboard goes back to the window (a field that asks
     /// for it takes it after).
     pub(crate) fn focus_window_if_asked(&mut self, window: &mut Window, cx: &mut App) {
+        if std::mem::take(&mut self.focus.trap_appeared) {
+            self.cover_field(window);
+        }
         if std::mem::take(&mut self.focus.wants_root) {
             window.focus(&self.focus.root, cx);
         }
@@ -260,9 +272,12 @@ impl RootView {
         if lost {
             window.focus(&self.focus.root, cx);
         }
+        self.uncover_field(window, cx);
     }
 }
 
+#[cfg(test)]
+mod covered_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]
