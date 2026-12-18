@@ -40,6 +40,9 @@ pub(crate) enum SimAction {
     /// Down/move/up at window coordinates, with the node's bounds.
     Drag(String, LayoutNode, [(f32, f32); 2]),
     ContextMenu(String, f32, f32),
+    /// The right button pressed and let go at a point, through GPUI's mouse
+    /// dispatch.
+    RightClick(Point<Pixels>),
     Hover(String, bool),
     /// A pointer move to window coordinates.
     Move(Point<Pixels>),
@@ -150,7 +153,17 @@ pub(crate) fn resolve(command: &SimCommand, view: &RootView) -> Option<SimAction
             let points = [at(*from_x, *from_y), at(*to_x, *to_y)];
             Some(SimAction::Drag(id.clone(), bounds, points))
         }
-        SimCommand::ContextMenu { id } => {
+        SimCommand::ContextMenu { id, x, y } => {
+            let id = match (id, x, y) {
+                (Some(id), _, _) => id,
+                (None, Some(x), Some(y)) => {
+                    return Some(SimAction::RightClick(point(px(*x), px(*y))))
+                }
+                _ => {
+                    eprintln!("[mirin-metal] sim contextmenu needs an id or x/y");
+                    return None;
+                }
+            };
             let Some(bounds) = view.layout.node(id) else {
                 eprintln!("[mirin-metal] sim contextmenu: no painted node with id {id:?}");
                 return None;
@@ -292,6 +305,25 @@ pub(crate) fn perform(
             events.pointer(&id, PointerPhase::Up, x1, y1, Some(bounds), none);
         }
         SimAction::ContextMenu(id, x, y) => events.context_menu(&id, x, y, Held::default()),
+        SimAction::RightClick(position) => {
+            let held = Modifiers::default();
+            let button = sumi::MouseButton::Right;
+            let down = sumi::MouseDownEvent {
+                button,
+                position,
+                modifiers: held,
+                click_count: 1,
+                first_mouse: false,
+            };
+            let up = sumi::MouseUpEvent {
+                button,
+                position,
+                modifiers: held,
+                click_count: 1,
+            };
+            let _ = window.dispatch_event(sumi::PlatformInput::MouseDown(down), cx);
+            let _ = window.dispatch_event(sumi::PlatformInput::MouseUp(up), cx);
+        }
         SimAction::Hover(id, hovered) => events.hover(&id, hovered),
         SimAction::Move(position) => {
             let _ = window.dispatch_event(

@@ -1362,6 +1362,11 @@ export type SimCommand =
   | { kind: "layout" }
   | { kind: "drag"; id: string; fromX?: number; fromY?: number; toX?: number; toY?: number }
   | { kind: "contextmenu"; id: string }
+  /**
+   * A right press and release at `x`, `y` in window pixels, as the person's: the innermost `onContextMenu`
+   * view there takes it (a right click another surface of the app covered and passes on).
+   */
+  | { kind: "contextmenu"; x: number; y: number }
   | { kind: "hover"; id: string; hovered: boolean }
   /** Move the pointer to node `id`'s centre (or `x`, `y`) as a real pointer would: hover styles respond. */
   | { kind: "move"; id: string }

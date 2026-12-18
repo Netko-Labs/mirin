@@ -253,6 +253,11 @@ patches change it in place, in order (section "Patches").
     a menu and opens the next one where it was made, over a page or the
     app's own views. A newer press drops a waiting one, and so does the
     view staying `PASS_WAIT` (750 ms).
+    An overlay on a surface of its own (a layer over another of the app's
+    surfaces) can't reach the one under it this way: the app passes the
+    right click on itself, with `simulate({kind: "contextmenu", x, y})` on
+    the host under it, a real right press and release at that point (in
+    its window pixels) that the innermost `onContextMenu` view there takes.
   A host that takes them says `"pressOnRelease":true` and
   `"passRightPress":true` in its `protocol` line; an older one refuses a
   tree with either, so a driver sends each only to a host that said so

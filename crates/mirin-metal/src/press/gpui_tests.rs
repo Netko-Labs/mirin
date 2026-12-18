@@ -192,3 +192,21 @@ fn a_press_the_outside_kept_is_dropped(cx: &mut TestAppContext) {
     ));
     assert!(heard(&events).is_empty());
 }
+
+#[sumi::test]
+fn a_right_click_simulated_at_a_point_goes_to_the_innermost_menu_there(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, menu());
+    // Beside the menu, on the page: as the person's right click there (another surface passed it on).
+    let command: crate::sim::SimCommand =
+        serde_json::from_str(r#"{"kind":"contextmenu","x":60,"y":70}"#)
+            .expect("a right click at a point");
+    cx.update(|window, cx| {
+        let root = window.root::<RootView>().flatten().expect("the root view");
+        let (action, sender) = root.update(cx, |view, _| {
+            (crate::sim::resolve(&command, view), view.events.clone())
+        });
+        let action = action.expect("a right click to make");
+        crate::sim::perform(action, &sender, Some(&root), window, cx);
+    });
+    assert_eq!(heard(&events), [menu_of("page")]);
+}
