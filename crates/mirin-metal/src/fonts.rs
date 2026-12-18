@@ -91,6 +91,12 @@ pub(crate) fn pick_sans(
     families: impl Fn(&str) -> Vec<String>,
 ) -> Option<String> {
     if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
+        // sumi resolves this name through Core Text. A separately installed
+        // fontconfig can otherwise substitute its own generic sans family.
+        #[cfg(target_os = "macos")]
+        if named == ".SystemUIFont" {
+            return Some(named.to_owned());
+        }
         if let Some(family) = installed(named, &families(named)) {
             return Some(family);
         }
@@ -264,6 +270,15 @@ mod tests {
             NodeSpec::Text { props, .. } => assert!(!props.tabular),
             other => panic!("not a text: {other:?}"),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_native_ui_font_bypasses_fontconfig() {
+        assert_eq!(
+            pick_sans(Some(".SystemUIFont"), fedora).as_deref(),
+            Some(".SystemUIFont")
+        );
     }
 
     #[test]

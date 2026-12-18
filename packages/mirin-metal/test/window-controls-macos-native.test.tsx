@@ -12,6 +12,37 @@ import {
 const binary = process.env.MIRIN_METAL_TEST_HOST;
 const destination = { x: 340, y: 19 };
 
+test.skipIf(!binary || process.platform !== "darwin")(
+  "a unified window with right-side buttons can be focused again after minimizing",
+  async () => {
+    if (!binary) throw new Error("Set MIRIN_METAL_TEST_HOST");
+    const host = spawnNativeHost(binary, { titleBar: "unified", width: 500, height: 300 });
+    let placed = false;
+    let visible = true;
+    host.onEvent((event) => {
+      if (event.type === "chrome" && event.controls?.x === destination.x) placed = true;
+      if (event.type === "visibility") visible = event.visible;
+    });
+    async function until(ready: () => boolean): Promise<void> {
+      const end = performance.now() + 3000;
+      while (!ready() && performance.now() < end) await Bun.sleep(20);
+      expect(ready()).toBe(true);
+    }
+    const root = render(<Toolbar />, host);
+    try {
+      await until(() => placed && visible);
+      await host.desktop.minimize();
+      await until(() => !visible);
+      await host.desktop.focus();
+      await until(() => visible);
+    } finally {
+      root.unmount();
+      host.close();
+    }
+  },
+  12_000,
+);
+
 function Toolbar() {
   const [placed, setPlaced] = useState(true);
   useWindowControlsOrigin(placed ? destination : null);
@@ -97,4 +128,39 @@ test.skipIf(!binary || process.platform !== "darwin")(
     }
   },
   12_000,
+);
+
+// The stdin pipe stays open. A normal single-window host must report the
+// native close by exiting, even when the driver has no more updates.
+test.skipIf(process.platform !== "darwin" || !binary || process.env.MIRIN_METAL_TEST_AX !== "1")(
+  "the last AppKit close ends its host without a driver shutdown",
+  async () => {
+    if (!binary) throw new Error("Set MIRIN_METAL_TEST_HOST");
+    const child = Bun.spawn([binary], {
+      env: {
+        ...process.env,
+        MIRIN_METAL_DEFERRED: undefined,
+        MIRIN_METAL_CLOSE: undefined,
+        MIRIN_METAL_TITLEBAR: "unified",
+      },
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    try {
+      child.stdin.write('{"type":"view","props":{"id":"root"}}\n');
+      await child.stdin.flush();
+      const request = Bun.spawn([
+        "swift",
+        `${import.meta.dir}/fixtures/close-macos.swift`,
+        String(child.pid),
+      ]);
+      expect(await request.exited).toBe(0);
+      expect(await Promise.race([child.exited, Bun.sleep(3000)])).toBe(0);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await child.exited;
+    }
+  },
+  15_000,
 );

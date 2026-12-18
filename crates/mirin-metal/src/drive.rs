@@ -81,6 +81,24 @@ fn application() -> sumi::Application {
     sumi::Application::new_inaccessible(platform)
 }
 
+fn window_application() -> sumi::Application {
+    let app = application();
+    // A single-window host has no way to create a second window. AppKit's
+    // usual keep-running policy would leave the driver attached to a dead
+    // window after Close. Deferred hosts have their own lifetime below.
+    #[cfg(target_os = "macos")]
+    let app = app.with_quit_mode(sumi::QuitMode::LastWindowClosed);
+    #[cfg(target_os = "macos")]
+    app.on_reopen(|cx| {
+        // A Dock click with no visible windows should raise this same
+        // window, including its embedded surfaces and keyboard focus.
+        if let Some(handle) = cx.windows().first() {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        }
+    });
+    app
+}
+
 /// Open the native window and hand the calling thread to GPUI's event loop.
 /// Blocks until the app quits; call on the process main thread. A window
 /// opens on the driver's first tree (`FirstTree`), or on `initial_tree` when
@@ -93,7 +111,7 @@ pub fn run(
     updates: mpsc::Receiver<DriverMessage>,
     events: mpsc::Sender<NativeUiEvent>,
 ) {
-    application()
+    window_application()
         .with_assets(MetalAssets)
         .run(move |cx: &mut App| {
             crate::text_mode::apply(cx);

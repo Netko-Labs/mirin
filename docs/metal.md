@@ -361,7 +361,9 @@ patches change it in place, in order (section "Patches").
   registered it (`fonts`) or fontconfig has it (Dashi's session names
   Inter), else fontconfig's `sans-serif`; a family fontconfig lacks is
   passed over, said on stderr, since the text system would draw it in a
-  fallback face without weights (`src/fonts.rs`). The text system finds the face nearest the
+  fallback face without weights (`src/fonts.rs`). On macOS, `font: ".SystemUIFont"`
+  selects the native UI family directly, even when a separate fontconfig
+  installation supplies a different default. The text system finds the face nearest the
   weight and draws a variable face at any weight on its axis (sumi's
   `cosmic_text_system.rs`); until 2026-11-17 the protocol took only `normal`
   to `bold`, so Inter Light or Thin was never asked for and a light number
@@ -4187,6 +4189,12 @@ answering. The default, `now` (or unset), closes at once as before, and a host
 from before it ignores the variable and closes at once too. Windows only: a
 surface or a deferred host closes as it always has. A hung app stays closable
 by the shell's force path (ending the process), not by the host.
+On macOS a Dock reopen raises the single window after minimization. Closing
+that window ends its host and signals the driver. A deferred host continues
+to use its own hide and reopen commands. The native window controls test
+also presses the real close button when `MIRIN_METAL_TEST_AX=1` is set.
+That test needs Swift and a terminal trusted for Accessibility. It targets
+only the host it starts.
 `MIRIN_METAL_CAPABILITIES=shell.toplevels` (`capabilities`) makes the host follow
 every window over wlr-foreign-toplevel-management on a second Wayland connection
 (`src/toplevels.rs`): it writes `{"type":"toplevel","toplevel":{...}}` and
