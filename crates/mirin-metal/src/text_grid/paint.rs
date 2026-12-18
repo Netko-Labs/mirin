@@ -7,11 +7,13 @@
 //! glyph keeps its column's exact place across, as text does, so the letters
 //! stay evenly apart.
 
+mod advances;
 mod lines;
+#[cfg(target_os = "macos")]
+mod menlo;
 
 use sumi::{
-    font, point, px, Bounds, FontId, FontRun, FontStyle, FontWeight, LineLayout, Pixels, Point,
-    Window,
+    font, point, px, Bounds, FontId, FontRun, FontStyle, FontWeight, Pixels, Point, Window,
 };
 
 use super::row::Row;
@@ -54,6 +56,9 @@ struct Pen {
     origin: Point<Pixels>,
     scale: f32,
     faces: [Option<FontId>; 4],
+    runs: Vec<FontRun>,
+    #[cfg(target_os = "macos")]
+    menlo: menlo::Menlo,
     /// A light line, in device pixels.
     light: i32,
     /// From a row's top to its text's baseline, and to the two lines a rule draws.
@@ -77,6 +82,9 @@ impl Pen {
             origin,
             scale,
             faces: [Some(mono), None, None, None],
+            runs: Vec::new(),
+            #[cfg(target_os = "macos")]
+            menlo: menlo::Menlo::default(),
             light: ((cell.size * scale / 15.0).round() as i32).max(1),
             baseline,
             under: baseline + descent * 0.5,
@@ -113,13 +121,29 @@ impl Pen {
         if row.clusters.is_empty() {
             return;
         }
-        let layout = shaped(row, self.cell.size, &mut self.faces, window);
+        resolve(row, &mut self.faces, &mut self.runs, window);
+        let text = window.text_system();
+        let size = px(self.cell.size);
+        #[cfg(target_os = "macos")]
+        let template = self.menlo.template(&row.text, size, &self.runs, text);
+        #[cfg(target_os = "macos")]
+        let substitute = template.is_some();
+        let original = || text.layout_grid_line(&row.text, size, &self.runs);
+        #[cfg(target_os = "macos")]
+        let layout = template.unwrap_or_else(original);
+        #[cfg(not(target_os = "macos"))]
+        let layout = original();
+        let mut advance = advances::widths(&layout);
         let top = f32::from(self.origin.y) + line as f32 * self.cell.height;
         let baseline = window.pixel_snap(px(top + self.baseline));
         // The cluster the last glyph was in, and how far the line's own
         // place for it is from its column's.
         let mut last: Option<(usize, Pixels)> = None;
         for run in &layout.runs {
+            #[cfg(target_os = "macos")]
+            let alphabet = substitute
+                .then(|| self.menlo.alphabet(run.font_id))
+                .flatten();
             for glyph in &run.glyphs {
                 let Some(index) = row.glyph_cluster(glyph.index, last.map(|(i, _)| i)) else {
                     continue;
@@ -131,7 +155,7 @@ impl Pen {
                         let mut column = px(cluster.x as f32 * self.cell.width);
                         if cluster.is_centred {
                             let cells = px(cluster.width as f32 * self.cell.width);
-                            column += (cells - advance(&layout, cluster.start, cluster.end)) / 2.0;
+                            column += (cells - advance(cluster.start, cluster.end)) / 2.0;
                         }
                         column - glyph.position.x
                     }
@@ -145,26 +169,19 @@ impl Pen {
                 let _ = if glyph.is_emoji {
                     window.paint_emoji(at, run.font_id, glyph.id, layout.font_size)
                 } else {
-                    window.paint_glyph(at, run.font_id, glyph.id, layout.font_size, cluster.color)
+                    let id = glyph.id;
+                    #[cfg(target_os = "macos")]
+                    let id = alphabet.map_or(id, |bank| bank.lookup(&row.text, glyph.index, id));
+                    window.paint_glyph(at, run.font_id, id, layout.font_size, cluster.color)
                 };
             }
         }
     }
 }
 
-/// How wide the line shaped the text from `start` to `end`.
-fn advance(layout: &LineLayout, start: usize, end: usize) -> Pixels {
-    (layout.x_for_index(end) - layout.x_for_index(start)).abs()
-}
-
-fn shaped(
-    row: &Row,
-    text_size: f32,
-    faces: &mut [Option<FontId>; 4],
-    window: &Window,
-) -> std::sync::Arc<LineLayout> {
+fn resolve(row: &Row, faces: &mut [Option<FontId>; 4], runs: &mut Vec<FontRun>, window: &Window) {
     let text = window.text_system();
-    let mut runs: Vec<FontRun> = Vec::with_capacity(row.fonts.len());
+    runs.clear();
     for run in &row.fonts {
         let slot = usize::from(run.bold) + 2 * usize::from(run.italic);
         let font_id = *faces[slot].get_or_insert_with(|| {
@@ -187,5 +204,4 @@ fn shaped(
             });
         }
     }
-    text.layout_grid_line(&row.text, px(text_size), &runs)
 }

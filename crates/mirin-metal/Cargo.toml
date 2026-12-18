@@ -114,6 +114,10 @@ accesskit_unix = "0.24"
 [dev-dependencies]
 sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, features = ["test-support"] }
 
+# Compare fixed-cell reuse directly to the same Core Text system as the host.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+sumi-apple = { path = "../../forks/sumi/crates/sumi-apple", features = ["font-kit"] }
+
 # sumi's text system on Linux as it is (cosmic-text and swash; already built
 # as the platform's), for the tests that shape and draw with real fonts
 # (tests/text_weight.rs).

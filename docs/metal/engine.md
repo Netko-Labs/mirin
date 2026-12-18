@@ -22,7 +22,7 @@ test and pick into it.
 Sumi handles text layout and atlas reuse. Its grid and caret helpers serve the
 Rust host internally. The host still resolves each
 terminal cell, colour, shape, underline and background from the current
-document. The [Latty study](latty.html#measure) separates them by replaying
+document. The original [Latty study](latty.html#measure) separates them by replaying
 the same 172 × 43 grid commands through the earlier and updated release
 hosts. On an M3 Pro, median CPU frame construction went from 5.81 to 2.00 ms
 for two alternating screens and from 5.76 to 3.12 ms for new text in every
@@ -47,12 +47,53 @@ row. These are host measurements. They include the changes in
   clears them. The attributed string is filled once where safe, with
   boundaries counted in UTF-16. This removes repeated font creation
   even when every character in a line changes.
+- The host's [Menlo grid path](../../crates/mirin-metal/src/text_grid/paint/menlo.rs)
+  can reuse the positions of ASCII letters and digits in the four system
+  faces. It checks glyphs, advances, fallback runs and byte offsets before
+  substituting current IDs at paint. Only rows of 8–512 UTF-8 bytes with up
+  to 96 font runs, printable ASCII and basic Han ideographs qualify.
+  Punctuation, spaces, ideographs and font boundaries stay in the layout.
+  Bundled Menlo, other families and contextual text use regular shaping.
+  A Core Text test compares all printable ASCII pairs in four faces and
+  two sizes, plus mixed Han runs. For wide cells on any platform, the
+  [advance lookup](../../crates/mirin-metal/src/text_grid/paint/advances.rs)
+  walks forward once, restarting if a reordered glyph asks for an earlier
+  byte.
 
 To compare a local build on macOS, from `packages/mirin-metal` run
 `bun bench/gates.ts "$HOST" --reference="$REFERENCE" --visible`. It checks
 layouts, glyph-inclusive scenes, retained output, focus, scrolling and
 reopen behaviour at the desktop's scale. Keep the default Wayland run for
 forced scales, layer-surface races and subpixel output.
+
+## Presenting a changed window on macOS
+
+A 2 ms CPU draw can still take several refreshes to show up. On macOS 14
+and later Sumi uses an [AppKit window display link](https://developer.apple.com/documentation/appkit/nswindow/displaylink%28target%3Aselector%3A%29)
+on the main run loop. The [renderer](../../forks/sumi/crates/sumi-apple/src/metal_renderer.rs)
+asks the layer for a drawable when it has a scene to present. Earlier
+builds accepted drawables reserved by `CAMetalDisplayLink`. A window with
+no work now takes no drawable. Synchronous resize presentation still uses
+the Core Animation transaction. Older systems retain the shared
+`CVDisplayLink` path.
+
+The [window link](../../forks/sumi/crates/sumi-macos/src/display_link/window.rs)
+pauses after a tick with no presentation or follow-up work. A dirty
+window waking from idle can present on the next main-queue turn. A native
+tick, occlusion or detachment cancels that pending turn. Animation requests
+use the display tick. Both routes pass through the same Sumi callback
+and respect the power, thermal and inactive-window limits.
+
+We compared the original release host at `fa56726f` and Latty engine at
+`44b0d86` with the changes above and the engine at `27cf35e` in the sibling
+Latty checkout. In six launches per build on an M3 Pro running macOS
+27.0.1, a 93 × 23 terminal took a median of 45.6 ms, then 11.6 ms, from
+posting a key to its first matching compositor frame. The PTY received
+the key in 1.9 and 2.2 ms respectively. With full-screen 60 Hz output,
+the observer saw 717, then 720, of 720 markers. This measures both projects
+together. The window observer cannot measure panel scanout. Latty keeps
+the procedure in `docs/terminals.md` and records the executable hashes
+with the samples.
 
 ## Presenting a fading caret (2026-12-18)
 

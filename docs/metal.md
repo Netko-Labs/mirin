@@ -418,6 +418,11 @@ patches change it in place, in order (section "Patches").
   lines opacity />`, its spans with `backgroundColor`. See the
   [Latty replay](metal/latty.html#measure) and
   [Sumi cache limits](metal/engine.md#terminal-rendering-2026-12-18).
+  The host now walks glyph positions once for successive wide characters.
+  On macOS, a system Menlo row can reuse its shaped layout as letters and
+  digits change. The host paints the current glyph IDs, styles and colours.
+  [Window presentation](metal/engine.md#presenting-a-changed-window-on-macos)
+  is measured separately from CPU frame construction.
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
   `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces (Linux)" and
