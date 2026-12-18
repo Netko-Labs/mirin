@@ -525,7 +525,7 @@ fn caret_opacity(
     focused: bool,
     window: &Window,
     cx: &Context<RootView>,
-) -> Option<f32> {
+) -> Option<blink::Ink> {
     let field = &view.inputs.get(&props.id)?.field;
     if !focused || !window.is_window_active() || field.has_selection() {
         return None;

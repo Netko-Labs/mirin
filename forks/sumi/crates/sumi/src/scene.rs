@@ -1,6 +1,8 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+mod caret; // mirin: finite fades on a single non-retained quad.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +68,8 @@ pub struct Scene {
     /// and a drawing copied from an earlier frame copies none.
     pub glass: Vec<crate::GlassPane>,
     animations: Vec<SpriteAnimation>,
+    // mirin: one focused input per window.
+    caret: Option<caret::CaretFade>,
     /// mirin: while a retained subtree is drawn anew, how far what it puts
     /// in the scene reaches (`elements::retained`).
     pub(crate) reach: Option<SceneReach>,
@@ -265,6 +269,7 @@ impl Scene {
         self.surfaces.clear();
         self.glass.clear();
         self.animations.clear();
+        self.caret = None; // mirin: indices belong to one scene.
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
@@ -303,6 +308,9 @@ impl Scene {
     /// its animations need a frame: `None` when nothing in it animates, and
     /// zero when an animation wants every frame.
     pub(crate) fn animation_frame_interval(&self) -> Option<Duration> {
+        if self.caret.is_some() {
+            return Some(Duration::ZERO);
+        }
         self.animations
             .iter()
             .map(|animation| {
@@ -363,6 +371,12 @@ impl Scene {
             // mirin: a quad's strip too, and the operation keeps the order.
             if let Some(primitive) = self.paint_operations[index].primitive_mut() {
                 primitive.set_order(order);
+                // mirin: a layered caret first reaches its batch here.
+                if let Some(fade) = &mut self.caret
+                    && fade.operation == index
+                {
+                    fade.quad = Some(self.quads.len());
+                }
                 self.push_primitive(index);
             }
         }
@@ -791,6 +805,7 @@ impl Scene {
         debug_assert!(self.layer_stack.is_empty(), "unbalanced scene layers");
         let keys = &mut Vec::new();
         sort_in_place(&mut self.shadows, keys, |shadow| (shadow.order, 0));
+        self.locate_caret(); // mirin: follow its draw order through the sort.
         sort_in_place(&mut self.quads, keys, |quad| (quad.order, 0));
         self.paths.sort_by_key(|path| path.order);
         sort_in_place(&mut self.underlines, keys, |underline| (underline.order, 0));

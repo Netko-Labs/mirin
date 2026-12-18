@@ -3488,8 +3488,14 @@ impl Window {
     }
 
     pub(crate) fn advance_scene_animations(&mut self, cx: &App) {
-        let elapsed = cx.background_executor().now() - cx.synced_animation_epoch;
-        self.rendered_frame.scene.advance_animations(elapsed);
+        let now = cx.background_executor().now();
+        let scene = &mut self.rendered_frame.scene;
+        scene.advance_animations(now - cx.synced_animation_epoch);
+        // mirin: stop continuous presentation at the end of this fade.
+        if scene.advance_caret(now) {
+            self.scene_animation_interval
+                .set(scene.animation_frame_interval());
+        }
     }
 
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
@@ -5831,6 +5837,24 @@ impl Window {
             border_style: quad.border_style,
         };
         self.insert_quad(quad);
+    }
+
+    /// mirin: the focused input's solid caret. Input views cannot be retained.
+    /// The callback supplies opacity and whether another present is needed.
+    #[doc(hidden)]
+    pub fn paint_fading_caret(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        color: Hsla,
+        alpha: f32,
+        opacity: impl Fn(Instant) -> (f32, bool) + Send + Sync + 'static,
+    ) {
+        let operation = self.next_frame.scene.len();
+        let quad = self.next_frame.scene.quads.len();
+        self.paint_quad(fill(bounds, color));
+        self.next_frame
+            .scene
+            .start_caret_fade(operation, quad, alpha, opacity);
     }
 
     fn insert_quad(&mut self, quad: Quad) {

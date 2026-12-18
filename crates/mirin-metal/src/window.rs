@@ -541,16 +541,11 @@ impl RootView {
 }
 
 impl RootView {
-    /// The frame is built: the caret's next change, on the display's next
-    /// frame while it fades, a timer away while it holds, or never at rest.
-    fn schedule_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Sumi presents each fade. Wake the view only at the next phase.
+    fn schedule_caret(&mut self, cx: &mut Context<Self>) {
         use crate::caret::blink::Next;
         match self.caret_blink.end() {
-            Next::Frame => {
-                self.caret_timer = None;
-                window.request_animation_frame();
-            }
-            Next::At(delay) => {
+            Next::At(delay) | Next::FadeUntil(delay) => {
                 // A new timer drops (cancels) the one before it.
                 self.caret_timer = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(delay).await;
@@ -587,7 +582,7 @@ impl Render for RootView {
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);
-        self.schedule_caret(window, cx);
+        self.schedule_caret(cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);

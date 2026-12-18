@@ -20,7 +20,7 @@ use crate::window::RootView;
 const FIELD: &str = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
   {"type":"input","props":{"id":"name","value":"hi","autofocus":true,"color":"#202020"}}]}"##;
 
-/// What the caret needs: a frame waits (it fades), a timer waits (it holds).
+/// Whether a rebuild or a timer is pending. Fades run during presentation.
 #[derive(Debug, PartialEq)]
 struct Asks {
     frame: bool,
@@ -97,15 +97,15 @@ fn the_caret_blinks_rests_and_goes_with_the_keyboard(cx: &mut TestAppContext) {
             timer: true
         }
     );
-    // 500 ms steady and 40% of a cycle shown: the fade out starts, on frames.
+    // 500 ms steady and 40% of a cycle shown: the fade runs without asking for another draw.
     advance(cx, 1000);
     let (alpha, asks) = draw(&view, cx);
     assert!(alpha.is_some_and(|alpha| alpha > 0.9), "{alpha:?}");
     assert_eq!(
         asks,
         Asks {
-            frame: true,
-            timer: false
+            frame: false,
+            timer: true
         }
     );
     advance(cx, 125);
