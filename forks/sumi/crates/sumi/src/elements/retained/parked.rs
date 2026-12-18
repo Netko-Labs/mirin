@@ -192,7 +192,7 @@ impl Window {
             .push_back((Rc::downgrade(record), parking.next));
         let parked = Box::new(Parked {
             bounds: drawn.bounds,
-            mask: drawn.mask.clone(),
+            mask: drawn.mask,
             place: drawn.place,
             recorded: drawn.recorded,
             epoch: drawn.epoch,
@@ -283,7 +283,7 @@ impl Window {
             dispatch_tree_index: frame.dispatch_tree.len(),
             accessed_element_states_index: frame.accessed_element_states.len(),
             line_layout_index: prepaint_lines.end,
-            ..prepaint.clone()
+            ..prepaint
         };
 
         // What paint made.
@@ -326,7 +326,7 @@ impl Window {
             cursor_styles_index: frame.cursor_styles.len(),
             accessed_element_states_index: frame.accessed_element_states.len(),
             line_layout_index: paint_lines.end,
-            ..paint.clone()
+            ..paint
         };
 
         // The drawings inside it are where they were in it, unless the

@@ -212,7 +212,7 @@ impl Placing<'_> {
         let Some(by) = self.by else {
             return (strip, id);
         };
-        let mask = self.map.cover(mask_id).clone();
+        let mask = *self.map.cover(mask_id);
         let strip = match strip {
             Some(strip) => {
                 let strip = Strip {

@@ -5008,7 +5008,7 @@ impl Window {
             let grid = crate::elements::Grid::new(self.scale_factor());
             for (hitbox, id) in self.next_frame.hitboxes[start..].iter_mut().zip(masks) {
                 hitbox.bounds = grid.moved_bounds(hitbox.bounds, by);
-                hitbox.content_mask = map.clip(*id).clone();
+                hitbox.content_mask = *map.clip(*id);
             }
         }
         self.next_frame.tooltip_requests.extend(

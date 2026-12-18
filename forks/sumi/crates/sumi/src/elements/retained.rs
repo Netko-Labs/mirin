@@ -616,7 +616,6 @@ impl Element for Retained {
                             .drawn
                             .borrow()
                             .mask
-                            .clone()
                             .expect("a moved drawing knows its mask");
                         state.copy_prepaint(Some((by, by_layout, &old_mask)), window);
                         RetainedPrepaint::Moved { by, old_mask }
@@ -833,7 +832,7 @@ impl RetainedState {
         };
         let mut drawn = self.drawn.borrow_mut();
         drawn.bounds = parked.bounds;
-        drawn.mask = parked.mask.clone();
+        drawn.mask = parked.mask;
         drawn.place = parked.place;
         drawn.recorded = parked.recorded;
         drawn.epoch = parked.epoch;
