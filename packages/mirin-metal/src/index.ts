@@ -42,6 +42,7 @@ export type {
   DropInfo,
   EmbedProps,
   FieldEditCommand,
+  FieldMenuInfo,
   FocusChangeInfo,
   FocusOptions,
   FontWeight,

@@ -1198,6 +1198,16 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   that is not shown. A host that takes it says `"fieldEdits":true`; the
   driver asks only such a host (`focus/edit_tests.rs`,
   `packages/mirin-metal` `test/field-edits.test.ts`).
+- A field's own menu (since 2026-12-18): a field with `onContextMenu`
+  (`"onContextMenu":true` on the input) hears a right press as
+  `{"type":"contextmenu","nodeId","x","y","offset"}`, `offset` the UTF-16
+  offset nearest the pointer (where a click would put the caret; the caret
+  and the selection stay), so a text's menu can say what is under the
+  pointer (a link). The field takes the press before any `onContextMenu`
+  view around it. A host that takes it says `"fieldMenus":true`; the driver
+  tells only such a host, and on an older one the view around the field
+  takes the press (`press/gpui_tests.rs`, `packages/mirin-metal`
+  `test/field-menus.test.ts`).
 - Focus events (`src/focus/report.rs`): a field or a focusable view with
   `onFocusChange` hears `{"type":"focus","nodeId","focused","visible"}`
   when it takes the keyboard (`focused`), when it lets it go (`visible`

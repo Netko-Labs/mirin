@@ -48,6 +48,8 @@ export interface HostSays {
   pressOnRelease?: boolean;
   /** It takes a view's `passRightPress`. */
   passRightPress?: boolean;
+  /** It takes a field's `onContextMenu`. */
+  fieldMenus?: boolean;
 }
 
 /** What a line asked of the host needs it to take: scrolls, or the keyboard moved. */
@@ -76,6 +78,8 @@ export class TreeSync {
   /** The host takes `pressOnRelease` and `passRightPress` (its `protocol` line says each). */
   private pressOnRelease = false;
   private passRightPress = false;
+  /** The host takes a field's `onContextMenu` (its `protocol` line says `fieldMenus`). */
+  private fieldMenus = false;
   /** The host tells of images it cannot draw (its `protocol` line says `imageError`). */
   private imageErrors = false;
   /** The next send is the whole tree (the first, after a resync, a new root). */
@@ -119,6 +123,7 @@ export class TreeSync {
     const accessActions = says.accessRoles === true;
     const pressOnRelease = says.pressOnRelease === true;
     const passRightPress = says.passRightPress === true;
+    const fieldMenus = says.fieldMenus === true;
     this.focuses = says.focusCommands === true;
     this.edits = says.fieldEdits === true;
     if (
@@ -127,7 +132,8 @@ export class TreeSync {
       this.focusEvents !== focusEvents ||
       this.accessActions !== accessActions ||
       this.pressOnRelease !== pressOnRelease ||
-      this.passRightPress !== passRightPress
+      this.passRightPress !== passRightPress ||
+      this.fieldMenus !== fieldMenus
     ) {
       this.scrolls = scrolls;
       this.imageErrors = imageErrors;
@@ -135,6 +141,7 @@ export class TreeSync {
       this.accessActions = accessActions;
       this.pressOnRelease = pressOnRelease;
       this.passRightPress = passRightPress;
+      this.fieldMenus = fieldMenus;
       // Heads written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
       // it goes again when nothing below sends it.
@@ -187,6 +194,7 @@ export class TreeSync {
       accessActions: this.accessActions,
       pressOnRelease: this.pressOnRelease,
       passRightPress: this.passRightPress,
+      fieldMenus: this.fieldMenus,
     };
   }
 

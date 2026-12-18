@@ -962,6 +962,15 @@ export interface TextInputProps extends AccessibilityProps {
   /** A press on a run with `press` (the caret stays where it was): which run, by its index in `runs`. */
   onRunPress?: (event: RunPressInfo) => void;
   /**
+   * A right press in the field, in window pixels, with the offset nearest the
+   * pointer (where a left click would put the caret; the caret and the
+   * selection stay): a text's own menu, which may say what is under the
+   * pointer (a link). The field takes the press before any `onContextMenu`
+   * view around it. Needs a host whose `protocol` event says `fieldMenus`; an
+   * older one is not told of it, and the right press goes to the view around.
+   */
+  onContextMenu?: (event: FieldMenuInfo) => void;
+  /**
    * Ranges washed behind the text, each in its own color, whether or not the field has the
    * keyboard, under the selection (find's matches). Offsets into `value`, as `selection`'s.
    */
@@ -1017,6 +1026,16 @@ export interface TextRun {
   press?: boolean;
   /** Draws the run in the monospace family (code) or, in a monospace field, the body font. */
   fontFamily?: "monospace" | "default";
+}
+
+/** A right press in a field (`TextInputProps.onContextMenu`). */
+export interface FieldMenuInfo {
+  /** Where, in window pixels. */
+  x: number;
+  y: number;
+  /** The offset nearest the pointer, where a click would have put the caret. */
+  offset: number;
+  modifiers: Modifiers;
 }
 
 /** A press on a field's pressable run. */
@@ -1152,7 +1171,15 @@ export type NativeEvent =
   | { type: "runpress"; nodeId: string; run: number; offset: number; modifiers: Modifiers }
   | { type: "hover"; nodeId: string; hovered: boolean; bounds?: Bounds }
   | ({ type: "pointer"; nodeId: string } & PointerInfo)
-  | { type: "contextmenu"; nodeId: string; x: number; y: number; modifiers?: Modifiers }
+  /** `offset`: in a field with `onContextMenu`, the offset nearest the pointer. */
+  | {
+      type: "contextmenu";
+      nodeId: string;
+      x: number;
+      y: number;
+      offset?: number;
+      modifiers?: Modifiers;
+    }
   | ({ type: "keydown"; nodeId: string } & KeyDownInfo)
   | ({ type: "windowkey"; nodeId: string } & WindowKeyInfo)
   /**
@@ -1238,6 +1265,8 @@ export type NativeEvent =
       pressOnRelease?: boolean;
       /** It takes a view's `passRightPress` (an older one is not told of it). */
       passRightPress?: boolean;
+      /** It takes a field's `onContextMenu` (an older one is not told of it). */
+      fieldMenus?: boolean;
       focusGap?: boolean;
       /** It draws a field's selected words in `selectionTextColor` (an older one refuses a tree with it). */
       selectedText?: boolean;

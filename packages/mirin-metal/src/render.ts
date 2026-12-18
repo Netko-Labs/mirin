@@ -179,13 +179,14 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
       case "resize":
         view(event.nodeId)?.onLayout?.(event.bounds);
         break;
-      case "contextmenu":
-        view(event.nodeId)?.onContextMenu?.({
-          x: event.x,
-          y: event.y,
-          modifiers: event.modifiers ?? NO_MODIFIERS,
-        });
+      case "contextmenu": {
+        const at = { x: event.x, y: event.y, modifiers: event.modifiers ?? NO_MODIFIERS };
+        // A field's says where in its text; a view's says only where.
+        if (event.offset !== undefined)
+          input(event.nodeId)?.onContextMenu?.({ ...at, offset: event.offset });
+        else view(event.nodeId)?.onContextMenu?.(at);
         break;
+      }
       case "keydown": {
         const { nodeId: _id, type: _type, ...info } = event;
         view(event.nodeId)?.onKeyDown?.(info);
@@ -250,6 +251,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
           accessRoles: event.accessRoles === true,
           pressOnRelease: event.pressOnRelease === true,
           passRightPress: event.passRightPress === true,
+          fieldMenus: event.fieldMenus === true,
         });
         break;
       case "resync":
