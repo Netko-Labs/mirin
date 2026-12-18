@@ -2526,6 +2526,14 @@ field, set `MIRIN_METAL_CARET_BLINK=0` on both hosts. The
 [dashboard comparison](metal/store.html#dashboard) includes the
 larger-tree measurements and the separate resize follow-up.
 
+For a resize, `frame` and `frameP95` describe the first render at the
+new width. `renders` counts all render traces from the first resize
+command through the last 300 ms settling interval. `totalFrameMs` is
+their combined duration. Repeated presentations of an existing scene
+do not add render traces. `cpu` reports process CPU per requested
+resize including activity between widths. Use `--trace=<path>` to
+inspect individual frames and the number of retained drawings moved.
+
 `bun bench/native.tsx` in `packages/mirin-metal` opens `scenes`
 (`bench/scenes/`, a dozen dense screens built from `@mirinjs/metal` alone)
 in an off-screen virtual compositor (`startHeadlessDisplay()`, which runs

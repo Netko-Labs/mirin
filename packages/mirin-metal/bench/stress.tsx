@@ -31,7 +31,9 @@
  *   step waits for its frame, so the nested compositor's pace doesn't merge them.
  * - grow (scroll), select (scroll): as above, with the rows in the scroll view.
  * - resize: the window's width changes (`setSize`, back and forth by `--resize-by` px,
- *   `--resizes` times), with the rows in the scroll view; each frame at the new size.
+ *   `--resizes` times), with the rows in the scroll view. Time the first frame at
+ *   each new size. Also count every render and its total time, including the
+ *   300 ms after each resize when a focused field's caret may be fading.
  * Then the same cards in columns of twelve, side by side in a view that
  * scrolls across (`overflow: "scroll-x"`):
  * - hscroll: one step (`--step` px) across per frame, right and back left,
@@ -413,6 +415,7 @@ const resizeAccess: number[] = [];
 const resizePublished: number[] = [];
 const rssBeforeResize = runs("resize") ? rss() : 0;
 const rssAfter: number[] = [];
+const resizeTraceStart = trace.length;
 await scenario("resize", resizes, async () => {
   for (let index = 0; index < resizes; index += 1) {
     const width = index % 2 === 0 ? 1280 - resizeBy : 1280;
@@ -436,6 +439,16 @@ await scenario("resize", resizes, async () => {
     rssAfter.push(rss());
   }
 });
+// The first frame and the work between resizes measure different things.
+// A presentation using an existing scene adds no render trace.
+// Start when the host receives the first resize. Reading OS counters before
+// that request can leave a few earlier caret frames queued in the pipe.
+const resizeTrace = trace.slice(resizeTraceStart);
+const firstResize = resizeTrace.findIndex((line) => line.message.startsWith("line parsed"));
+const resizeRenders = resizeTrace
+  .slice(firstResize < 0 ? resizeTrace.length : firstResize)
+  .filter((line) => line.message.startsWith("render "));
+const resizeFrameMs = sum(resizeRenders.map(frameMs));
 // Resident memory after everything above: with what scrolling put aside
 // (the drawings of rows that left the view).
 const memoryAtEnd = rss();
@@ -533,6 +546,8 @@ Object.assign(result, {
     n: resize.length,
     frame: median(resize),
     frameP95: p95(resize),
+    renders: resizeRenders.length,
+    totalFrameMs: Math.round(resizeFrameMs * 100) / 100,
     cpu: cpu.resize ?? 0,
     adapterCpu: adapterCpu.resize ?? 0,
     access: median(resizeAccess),
@@ -595,6 +610,9 @@ if (args.includes("--json")) {
     `resize   ${String(resize.length).padStart(2)} frames of ${resizes} widths ${resizeBy} px apart: frame ${median(resize).toFixed(1)} ms, p95 ${p95(resize).toFixed(1)} ms, cpu ${(cpu.resize ?? 0).toFixed(1)} ms (adapter ${(adapterCpu.resize ?? 0).toFixed(1)}); RSS at the end ${memoryAtEnd.toFixed(0)} MB`,
   );
   if (resize.length > 0) {
+    console.log(
+      `resize   ${resizeRenders.length} renders in ${resizeFrameMs.toFixed(1)} ms including the intervals between widths`,
+    );
     console.log(
       `resize   access ${median(resizeAccess).toFixed(1)} ms, ${median(resizePublished)} handed over a resize; RSS before ${rssBeforeResize.toFixed(0)} MB, after each ${rssAfter.map((mb) => mb.toFixed(0)).join(" ")}`,
     );

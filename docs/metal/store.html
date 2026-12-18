@@ -558,7 +558,11 @@ export NODE_ENV=production
 bun bench/stress.tsx "$host" --visible --json
 bun bench/stress.tsx "$host" --visible --json --only=hover,select/sc,resize &#92;
   --hovers=160 --sc-selects=120 --resizes=30</pre>
-      <p class="caption">The reference was <code>b64a09c2</code>. These runs preceded the separate caret experiment below. A focused field can be blinking during what the dashboard calls idle time.</p>
+      <p class="caption">The reference was <code>b64a09c2</code>. Both comparisons above preceded the separate caret experiment below. A focused field can be blinking during what the dashboard calls idle time.</p>
+      <p>We repeated just the resize test after the caret changes. Six pairs of release builds alternated order. Each run changed the width 100 times, waiting 300 ms after each change. All 1,200 first frames moved the same 40 retained rows. Median time to construct the first frame at a new width went from <strong>2.60 to 2.62 ms</strong>. Run-to-run variation was larger than this difference. The p95 went from 3.26 to 3.32 ms.</p>
+      <p>Across the whole resize interval, the median render count fell from <strong>245.5 to 109</strong>. Time spent building all those frames fell from 367.8 to 253.4 ms. Process CPU per width change went from 14.55 to 14.00 ms. Existing scenes can still be presented during a fade. These counts measure work on the host.</p>
+      <pre class="snippet" tabindex="0">bun bench/stress.tsx "$host" --visible --json --only=resize --resizes=100</pre>
+      <p class="caption">Compare <code>resize.frame</code> and <code>resize.frameP95</code> for the first frame, then <code>resize.renders</code>, <code>resize.totalFrameMs</code> and <code>resize.cpu</code> for the whole interval. We used the median of each reported metric across six runs per build.</p>
     </div>
   </details>
   <details id="caret">
@@ -922,6 +926,7 @@ const liveReadings = {
     [354.38, 685.29, 0.04, 0.07, 8.09, 8.36]
   ]
 };
+const frameMedians = liveReadings.samples.map(row => row[4]);
 const metrics = {
   select: [0, "Press to patch", "µs", "Microseconds"],
   alerts: [2, "Alerts to patch", "µs", "Microseconds"],
@@ -1003,7 +1008,8 @@ function chart() {
     parse: "Both builds use the same Rust parser. The hint changes lookup during application. Small differences here reflect run-to-run variation.",
     liveDriver: "Bun receives each simulated press and sends two updates. The pauses between presses differ from the stand-in test.",
     liveApply: "The host updates its document, retained boundaries and list state. All six strategies send the same operations. This test uses the updated host.",
-    liveFrame: "All medians lie between 8.09 and 8.20 ms. Each new press waits for the previous render trace. The visible window follows display cadence. Actual presentation time is unknown."
+    liveFrame: "All medians lie between " + Math.min(...frameMedians).toFixed(2) + " and " + Math.max(...frameMedians).toFixed(2) +
+      " ms. Each new press waits for the previous render trace. The visible window follows display cadence. Actual presentation time is unknown."
   };
   byId("reading").textContent = insights[metric];
 }
