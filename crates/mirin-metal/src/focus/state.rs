@@ -27,6 +27,9 @@ pub(crate) struct FocusState {
     last: HashMap<String, String>,
     /// An `onWindowKey` view or a trap appeared: the keyboard goes back to the window.
     wants_root: bool,
+    /// A menu or sheet temporarily owns the keyboard. Keep the selection
+    /// visible in the field behind it until the trap stops covering it.
+    covered: Option<String>,
     /// What the driver was last told: a field has the keyboard (`typing`).
     typing: Reported,
     /// What the listening node with the keyboard was last told (`report.rs`).
@@ -34,6 +37,10 @@ pub(crate) struct FocusState {
 }
 
 impl FocusState {
+    pub(crate) fn covered(&self, id: &str) -> bool {
+        self.covered.as_deref() == Some(id)
+    }
+
     /// The focus handle of the `focusable` view `id`.
     pub(crate) fn handle(&self, id: &str) -> Option<&FocusHandle> {
         self.handles.get(id)
@@ -63,6 +70,7 @@ impl FocusState {
             visible: false,
             last: HashMap::new(),
             wants_root: false,
+            covered: None,
             typing: Reported::default(),
             heard: None,
         }
@@ -84,6 +92,13 @@ impl FocusState {
         }
         self.handles
             .retain(|id, _| order.stop(id).is_some_and(|stop| !stop.field));
+        // A field removed and later replaced under the same id is a new
+        // target. Forget it even if the driver sends both trees in one turn.
+        if let Some(id) = &self.covered {
+            if !order.stop(id).is_some_and(|stop| stop.field) {
+                self.covered = None;
+            }
+        }
         self.order = order;
     }
 
@@ -222,6 +237,13 @@ impl RootView {
     /// for it takes it after).
     pub(crate) fn focus_window_if_asked(&mut self, window: &mut Window, cx: &mut App) {
         if std::mem::take(&mut self.focus.wants_root) {
+            if self.focus.order.trap().is_some() {
+                if let Some((id, _)) = self.inputs.iter().find(|(id, state)| {
+                    state.focus.is_focused(window) && !self.focus.order.reachable(id)
+                }) {
+                    self.focus.covered = Some(id.clone());
+                }
+            }
             window.focus(&self.focus.root, cx);
         }
     }
@@ -238,6 +260,15 @@ impl RootView {
         };
         if lost {
             window.focus(&self.focus.root, cx);
+        }
+        // Replacing a menu with a sheet can leave the field behind a
+        // different trap. Only restore after autofocus has had its turn.
+        if let Some(id) = self.focus.covered.take() {
+            if !self.focus.order.reachable(&id) {
+                self.focus.covered = Some(id);
+            } else if self.focus.root.is_focused(window) {
+                self.give_keyboard(&id, self.focus.visible, window, cx);
+            }
         }
     }
 }

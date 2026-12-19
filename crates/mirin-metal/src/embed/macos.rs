@@ -49,6 +49,10 @@ impl Link {
             path: path.clone(),
             state: state.clone(),
         };
+        // Keep the test executor's waker on its own thread (see link.rs).
+        if cfg!(test) {
+            return link;
+        }
         thread::spawn(move || {
             while !state.lock().unwrap().stopped {
                 if let Ok(stream) = UnixStream::connect(&path) {

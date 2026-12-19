@@ -6,6 +6,8 @@ use std::sync::mpsc::{self, Receiver};
 
 use sumi::{point, px, size, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 
+mod covered;
+
 use super::FocusCommand;
 use crate::events::{EventKind, EventSender, NativeUiEvent};
 use crate::patch::Document;
@@ -389,7 +391,6 @@ fn titled(title: &str) -> crate::tree::NodeSpec {
 }
 
 /// A new tree from the driver, applied as its loop applies one (`drive.rs`).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn new_tree(view: &Entity<RootView>, cx: &mut VisualTestContext, tree: crate::tree::NodeSpec) {
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {

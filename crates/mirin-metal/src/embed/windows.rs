@@ -47,6 +47,10 @@ impl Link {
             state: state.clone(),
             events,
         };
+        // Keep the test executor's waker on its own thread (see link.rs).
+        if cfg!(test) {
+            return link;
+        }
         let Some((name, token)) = local_pipe(&link.path) else {
             eprintln!("[mirin-metal] invalid Windows embed pipe");
             return link;

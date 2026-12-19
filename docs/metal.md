@@ -1254,6 +1254,11 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   last trap in document order holds it), and a focused view outside it gives
   the keyboard back to the window. A trap appearing does too, so Enter goes
   to the sheet's own keys, not to a button behind it.
+  A field that loses focus to a trap keeps its selection visible while the
+  menu or sheet is open. Its caret and composition stay hidden. When the
+  field becomes reachable again, it regains focus if the window still owns
+  the keyboard. Another autofocus request takes precedence. Removing the
+  field also cancels restoration.
 - The ring: a focused view shows a ring only after the keyboard moved focus
   (CSS `:focus-visible`), and only while its window is the active one (it
   has the keyboard): another window in front hides it, and it comes back

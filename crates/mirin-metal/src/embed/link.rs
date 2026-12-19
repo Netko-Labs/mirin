@@ -94,6 +94,11 @@ impl Link {
     /// link's buffers apart from other links' in the window's atlas.
     pub(crate) fn open(path: String, serial: u32, wake: Wake) -> Self {
         let state = Arc::new(Mutex::new(State::default()));
+        // Unit tests have no producer. Keep the test executor's waker on
+        // its own thread, including when the connection is dropped.
+        if cfg!(test) {
+            return Self { path, state };
+        }
         let weak = Arc::downgrade(&state);
         let thread_path = path.clone();
         let spawned = std::thread::Builder::new()
