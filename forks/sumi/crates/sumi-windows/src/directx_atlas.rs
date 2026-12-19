@@ -13,11 +13,15 @@ use sumi::{
     AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
 };
 
+// mirin: live embeds use dedicated textures outside the sprite allocator.
+mod frame;
+
 pub(crate) struct DirectXAtlas(Mutex<AtlasState<DirectXAtlasTextures>>);
 
 struct DirectXAtlasTextures {
     device: ID3D11Device,
     device_context: ID3D11DeviceContext,
+    frames: frame::Surfaces,
     monochrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     polychrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     subpixel_textures: AtlasTextureList<DirectXAtlasTexture>,
@@ -37,6 +41,7 @@ impl DirectXAtlas {
         DirectXAtlas(Mutex::new(AtlasState::new(DirectXAtlasTextures {
             device: device.clone(),
             device_context: device_context.clone(),
+            frames: Default::default(),
             monochrome_textures: Default::default(),
             polychrome_textures: Default::default(),
             subpixel_textures: Default::default(),
@@ -52,8 +57,15 @@ impl DirectXAtlas {
         id: AtlasTextureId,
     ) -> Option<[Option<ID3D11ShaderResourceView>; 1]> {
         let lock = self.0.lock();
+        if id.kind == AtlasTextureKind::Polychrome && id.index >= frame::FIRST {
+            return lock.backend.frames.view(id.index);
+        }
         let texture = lock.backend.texture(id)?;
         Some(texture.view.clone())
+    }
+
+    pub(crate) fn retire_frames(&self) {
+        self.0.lock().backend.frames.retire();
     }
 
     pub(crate) fn handle_device_lost(
@@ -65,6 +77,7 @@ impl DirectXAtlas {
         lock.clear(|textures| {
             textures.device = device.clone();
             textures.device_context = device_context.clone();
+            textures.frames = Default::default();
             textures.monochrome_textures = AtlasTextureList::default();
             textures.polychrome_textures = AtlasTextureList::default();
             textures.subpixel_textures = AtlasTextureList::default();
@@ -73,6 +86,17 @@ impl DirectXAtlas {
 }
 
 impl PlatformAtlas for DirectXAtlas {
+    fn import_windows_frame(
+        &self,
+        frame: &sumi::WindowsFrame,
+    ) -> anyhow::Result<Option<AtlasTile>> {
+        let textures = &mut self.0.lock().backend;
+        textures
+            .frames
+            .import(&textures.device, &textures.device_context, frame)
+            .map(Some)
+    }
+
     fn get_or_insert_with<'a>(
         &self,
         key: AtlasKey,

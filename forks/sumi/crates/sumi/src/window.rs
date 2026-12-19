@@ -6472,6 +6472,36 @@ impl Window {
         let Some(tile) = self.sprite_atlas.import_dmabuf(image)? else {
             return Ok(false);
         };
+        self.paint_imported_tile(bounds, corner_radii, tile);
+        Ok(true)
+    }
+
+    /// mirin: display a Windows embed with the same clipping as other sprites.
+    #[cfg(target_os = "windows")]
+    pub fn paint_windows_frame(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        frame: &crate::WindowsFrame,
+    ) -> Result<bool> {
+        self.invalidator.debug_assert_paint();
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO {
+            return Ok(true);
+        }
+        let Some(tile) = self.sprite_atlas.import_windows_frame(frame)? else {
+            return Ok(false);
+        };
+        self.paint_imported_tile(bounds, corner_radii, tile);
+        Ok(true)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
+    fn paint_imported_tile(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        tile: crate::AtlasTile,
+    ) {
         let content_mask = self.snapped_content_mask();
         let corner_radii = corner_radii
             .clamp_radii_for_quad_size(bounds.size)
@@ -6487,7 +6517,6 @@ impl Window {
             tile,
             opacity,
         });
-        Ok(true)
     }
 
     /// mirin: the DRM format modifiers [`Window::paint_dmabuf`] takes for a

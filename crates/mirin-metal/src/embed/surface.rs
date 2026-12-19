@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
 
 use futures::StreamExt as _;
@@ -53,6 +54,7 @@ struct Embed {
     painted: Cell<Option<u64>>,
     releasing: Cell<Option<u64>>,
     // Only one software frame needs an atlas tile across repaints.
+    #[cfg(target_os = "linux")]
     software: RefCell<Option<Arc<sumi::RenderImage>>>,
     /// The renderer couldn't import a buffer (said once).
     refused: Cell<bool>,
@@ -108,6 +110,7 @@ impl Embeds {
             bounds: Cell::new(Bounds::default()),
             painted: Cell::new(None),
             releasing: Cell::new(None),
+            #[cfg(target_os = "linux")]
             software: RefCell::new(None),
             refused: Cell::new(false),
             said: RefCell::new(None),
@@ -496,17 +499,20 @@ impl Embed {
         for id in _gone {
             window.release_dmabuf(id);
         }
-        let next = match frame.as_ref().map(|f| &f.image) {
-            Some(FrameImage::Software(image)) => Some(Arc::clone(image)),
-            _ => None,
-        };
-        let previous = self.software.replace(next.clone());
-        let previous_was_software = previous.is_some();
-        if let Some(previous) = previous {
-            if !next.is_some_and(|current| Arc::ptr_eq(&current, &previous)) {
-                let _ = window.drop_image(previous);
+        #[cfg(target_os = "linux")]
+        let previous_was_software = {
+            let next = match frame.as_ref().map(|f| &f.image) {
+                Some(FrameImage::Software(image)) => Some(Arc::clone(image)),
+                _ => None,
+            };
+            let previous = self.software.replace(next.clone());
+            if let Some(previous) = &previous {
+                if !next.is_some_and(|current| Arc::ptr_eq(&current, previous)) {
+                    let _ = window.drop_image(Arc::clone(previous));
+                }
             }
-        }
+            previous.is_some()
+        };
         let Some(frame) = frame else {
             return;
         };
@@ -519,6 +525,11 @@ impl Embed {
         let paint = |window: &mut Window| match &frame.image {
             #[cfg(target_os = "linux")]
             FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
+            #[cfg(target_os = "windows")]
+            FrameImage::Native(lease) => {
+                lease.paint(|surface| window.paint_windows_frame(draw, corners, surface))
+            }
+            #[cfg(target_os = "linux")]
             FrameImage::Software(image) => window
                 .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
                 .map(|()| true),
@@ -559,7 +570,11 @@ impl Embed {
                 interval_ns,
             });
         }
+        #[cfg(target_os = "windows")]
+        self.painted.set(Some(buffer));
+        #[cfg(target_os = "linux")]
         match self.painted.replace(Some(buffer)) {
+            #[cfg(target_os = "linux")]
             Some(previous) if previous != buffer && previous_was_software => {
                 // The host owns a snapshot. No GPU submission reads the
                 // producer's memory, so there's no extra paint to wait for.
