@@ -408,7 +408,13 @@ patches change it in place, in order (section "Patches").
   in the `mono` family. A screen reader hears a grid as one text, a line a
   row. A patch sets a whole node, and a view holding a grid is a retained
   subtree, so a screen whose rows change apart is a view and a grid a row:
-  one row typed in is one small patch and one row built. A 172 × 43 screen
+  one row typed in is one small patch and one row built. For a batch of
+  numeric-ID grid sets in the renderer's exact format, the Rust reader parses
+  each payload straight into the same strict `TextGridProps` type. This
+  avoids buffering every span through two tagged enums. A mixed batch,
+  different spelling or invalid payload goes through the full patch parser.
+  Nothing changes on the wire or in rollback and resync.
+  A 172 × 43 screen
   of four-character spans, all of it new 60 times a second, took 4.2 ms a
   frame and 32% of a core against 10 ms and 70% as a view and a text a span;
   one row of it, 1.3 ms (M-series Mac, 2×, 2026-12-17). A host that draws it
