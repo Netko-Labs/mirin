@@ -3,10 +3,11 @@
 //! socket. `docs/metal.md`, "Embedded surfaces", is its specification; a
 //! producer in another language implements it from there.
 //!
-//! A `SOCK_SEQPACKET` Unix socket the producer listens on: one message per
+//! On Linux, a `SOCK_SEQPACKET` Unix socket the producer listens on: one message per
 //! packet, little-endian, a `u32` kind first and the fields after it in
 //! order, with no padding. A `frame` carries the buffer's descriptor as an
-//! `SCM_RIGHTS` file descriptor.
+//! `SCM_RIGHTS` file descriptor. On macOS, `macos.rs` reads length-prefixed
+//! messages for Mach port negotiation, inline JPEG fallback and input.
 
 /// The version a `hello` names.
 pub(crate) const VERSION: u32 = 1;
@@ -117,6 +118,8 @@ pub(crate) enum ToProducer {
     Pointer(Pointer),
     /// `19`: a wheel or touchpad scroll at `x`, `y`, by `dx`, `dy` logical
     /// pixels (positive is right and down, as content moves the other way).
+    /// For macOS remote layers, modifiers also carry precision and gesture
+    /// phases above the keyboard bits (see `embed/scroll.rs`).
     Scroll {
         x: f32,
         y: f32,

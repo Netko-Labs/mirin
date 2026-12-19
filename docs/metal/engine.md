@@ -17,6 +17,205 @@ test and pick into it.
 | Native components | **Later, macOS only**, on NativeGPUI's model (section 5), after the core is ours. On Dashi and Windows the drawn components are the native ones (styled by the app using the unstyled behaviors in `@mirinjs/metal-ui`). |
 | Shape of the engine | **Minimal and retained.** It keeps only what Metal calls, and the frame is built around what changed (section 3). |
 
+## Terminal rendering (2026-12-18)
+
+Sumi handles text layout and atlas reuse. Its grid and caret helpers serve the
+Rust host internally. The host still resolves each
+terminal cell, colour, shape, underline and background from the current
+document. The original [Latty study](latty.html#measure) separates them by replaying
+the same 172 × 43 grid commands through the earlier and updated release
+hosts. On an M3 Pro, median CPU frame construction went from 5.81 to 2.00 ms
+for two alternating screens and from 5.76 to 3.12 ms for new text in every
+row. These are host measurements. They include the changes in
+`crates/mirin-metal` and exclude GPU presentation.
+
+[Two repeat measurements](latty.html#measure) compare hosts at `fa56726f`
+and `cefe1086`, both with the grid enabled. With new values on every row,
+median CPU frame time fell from 2.850 to 1.225 ms in the first replay and
+from 3.115 to 2.135 ms in the second. Alternating two previously seen
+screens took 1.87 and 1.93 ms respectively in the first replay. In the
+repeat both hosts took 2.135 ms. Each replay alternates host order across
+four runs of 60 frames per workload. Each host receives identical commands.
+Separate verification passes matched all 240 scenes, including glyphs,
+on both macOS and Linux ARM64. The timings here come from the Mac.
+
+- [Fixed-cell layout](../../forks/sumi/crates/sumi/src/text_system/line_layout/grid.rs)
+  uses the normal frame retention ranges and font-generation check. A
+  window remembers at most 128 additional shaped lines. Entries include
+  the text, size and exact font runs. Text over 512 bytes, over 96 runs or
+  containing tabs takes the regular path. Positions and paint styles are
+  computed for each use. This cache helps a line that disappears for a
+  frame, for example when scrolling back.
+- [Glyph tiles](../../forks/sumi/crates/sumi/src/window/glyph_tiles.rs)
+  remember at most 512 lookup results per draw, keyed by the full
+  `RenderGlyphParams`. A hit reuses only the raster offset and atlas tile.
+  Clearing at the start of every draw prevents carrying those handles
+  across frames or device recreation.
+- [Apple sized fonts](../../forks/sumi/crates/sumi-apple/src/text_system/sizes.rs)
+  reuse up to 128 Core Text faces and metrics by face ID, size and the
+  alternate size used between adjacent equal runs. Registering fonts
+  clears them. The attributed string is filled once where safe, with
+  boundaries counted in UTF-16. This removes repeated font creation
+  even when every character in a line changes.
+- A retained drawing records how the edges of its current clip round
+  to device pixels. [Clip reuse](../../forks/sumi/crates/sumi/src/elements/retained/clip.rs)
+  keeps one result for the same bounds and scale. When nested drawings
+  share that clip each still records its own rounding constraints. Masks,
+  transforms, colours and paint order remain attached to every primitive.
+  A 172 × 43 replay of 896 screen rewrites used less host CPU in all six
+  alternating pairs. The median dropped from 3.00 to 2.77 CPU seconds.
+  This included window startup, patch application and draw work.
+- The host's [Menlo grid path](../../crates/mirin-metal/src/text_grid/paint/menlo.rs)
+  can reuse the positions of ASCII letters and digits in the four system
+  faces. It checks glyphs, advances, fallback runs and byte offsets before
+  substituting current IDs at paint. Only rows of 8–512 UTF-8 bytes with up
+  to 96 font runs, printable ASCII and basic Han ideographs qualify.
+  Punctuation, spaces, ideographs and font boundaries stay in the layout.
+  Bundled Menlo, other families and contextual text use regular shaping.
+  A Core Text test compares all printable ASCII pairs in four faces and
+  two sizes, plus mixed Han runs. For wide cells on any platform, the
+  [advance lookup](../../crates/mirin-metal/src/text_grid/paint/advances.rs)
+  walks forward once, restarting if a reordered glyph asks for an earlier
+  byte.
+
+### Grid work per draw (2026-12-19)
+
+A 120 Hz display gives the whole pipeline 8.33 ms between refreshes.
+The host can save work at three different points.
+
+- The [patch reader](../../crates/mirin-metal/src/patch/ops/grid.rs)
+  accepts the renderer's single-line grid form with unsigned cell
+  indices and unescaped strings. Serde decodes the header and any row
+  outside that form. The entire patch must parse before it can change
+  the document. This leaves the wire format and negotiation unchanged.
+- The host sizes a grid canvas directly and keeps the wrapper when a
+  grid needs opacity. Row canvases created together can share one pen
+  at the same scale, cell dimensions and type size. Horizontal positions
+  require the same immutable line layout, cell geometry and origin.
+  Each row supplies its own baseline, glyph substitutions and colours.
+- Sumi verifies the complete raster key on every tile hit. One draw
+  holds at most 512 entries. Visible monochrome glyphs in a layer can
+  share a [paint operation](../../forks/sumi/crates/sumi/src/scene/grid.rs).
+  A move rechecks each glyph against the new mask and keeps the operation
+  in its original slot so that nested retained ranges stay valid. The
+  offscreen budget includes the run's allocated capacity. Individual
+  glyphs still appear in scene comparisons. Emoji and subpixel text keep
+  their usual raster and placement paths.
+
+The parser check is available with `cargo test --locked --lib --release
+grid_parse_time -- --ignored --nocapture --test-threads=1` from the
+Rust host crate. A frame trace measures construction. To measure visible
+delivery separately, Latty can replay grid updates at fixed deadlines
+and match row markers to compositor timestamps.
+
+### Frame construction with Bun 1.5 (2026-12-19)
+
+We compared `350d7b01` with `10d9d709` on the same M3 Pro. Latty sent
+one 172 × 43 recording to both release hosts in alternating order.
+These are medians of four runs of 60 frames per workload. Each entry
+gives median / p95 CPU frame construction time in ms.
+
+| Grid change | Earlier host | Updated host |
+| --- | ---: | ---: |
+| Cursor | 0.340 / 0.405 | 0.340 / 0.410 |
+| One row | 0.520 / 0.790 | 0.445 / 0.835 |
+| Two alternating screens | 2.170 / 2.365 | 1.620 / 1.940 |
+| New values on every row | 1.945 / 2.380 | 1.840 / 2.305 |
+
+Each platform matched all 240 previous glyph-inclusive scenes, including
+the wide character and coloured shapes in the fixture. The Linux ARM64
+run used software rendering under a nested Wayland compositor. It checks
+correctness. The times above come from macOS.
+
+The reader runs separately. In the release parser test, a 70,728-byte
+batch took 292 / 341 µs with the general decoder and 184 / 211 µs with
+the typed path. From `crates/mirin-metal` run
+`cargo test --locked --release --lib patch::ops -- --include-ignored --nocapture --test-threads=1`.
+The test compares the decoded operations first, alternates order for
+220 iterations and excludes the first 20.
+
+See the [Latty replay procedure](../../../latty/docs/performance.md)
+and [process measurements](../../../latty/docs/benchmarks/resources.md)
+in the adjacent checkout for the complete application.
+
+The [driver](../../packages/mirin-metal/src/lib/text-grid-node.ts) sizes
+each output row once and fills it with validated span properties.
+The common full redraw is a batch of existing `set` operations. The host
+[decodes this batch](../../crates/mirin-metal/src/patch/ops.rs) directly
+into typed text grid properties when every envelope matches. A different
+operation, extra field or malformed value takes the original parser for
+the whole line. The wire format and negotiation are unchanged.
+
+The [grid](../../crates/mirin-metal/src/text_grid/row.rs) groups adjacent
+printable ASCII cells of a span. A byte offset still maps to one column.
+Whitespace, shapes, control characters and changes of style end the run.
+Wide and combining clusters keep their own placement. Each visible
+monochrome glyph in a layer goes straight into its paint operation.
+[Sumi](../../forks/sumi/crates/sumi/src/scene.rs) still records its
+extent under inner masks and gives it the layer's draw order. Hidden
+glyphs take the general path so a retained drawing can reveal them after
+a move. For retained drawings, Sumi checks the fractional bits of the
+display scale directly. Only positive powers of two use exact scaling.
+This removes a logarithm from each rounding check and avoids classifying
+a neighbouring fractional scale as exact.
+
+To compare a local build on macOS, from `packages/mirin-metal` run
+`bun bench/gates.ts "$HOST" --reference="$REFERENCE" --visible`. It checks
+layouts, glyph-inclusive scenes, retained output, focus, scrolling and
+reopen behaviour at the desktop's scale. Keep the default Wayland run for
+forced scales, layer-surface races and subpixel output.
+
+## Presenting a changed window on macOS
+
+A 2 ms CPU draw can still take several refreshes to show up. On macOS 14
+and later Sumi uses an [AppKit window display link](https://developer.apple.com/documentation/appkit/nswindow/displaylink%28target%3Aselector%3A%29)
+on the main run loop. The [renderer](../../forks/sumi/crates/sumi-apple/src/metal_renderer.rs)
+asks the layer for a drawable when it has a scene to present. Earlier
+builds accepted drawables reserved by `CAMetalDisplayLink`. A window with
+no work now takes no drawable. Synchronous resize presentation still uses
+the Core Animation transaction. Older systems retain the shared
+`CVDisplayLink` path.
+
+The [window link](../../forks/sumi/crates/sumi-macos/src/display_link/window.rs)
+pauses after a tick with no presentation or follow-up work. A dirty
+window waking from idle can present on the next main-queue turn. A native
+tick, occlusion or detachment cancels that pending turn. Animation requests
+use the display tick. Both routes pass through the same Sumi callback
+and respect the power, thermal and inactive-window limits.
+
+The desktop test used the same production Bun driver in both builds.
+The earlier build paired Mirin `fa56726f` with Latty `44b0d86`. The updated
+build paired Mirin `cefe1086` with Latty `81fee2f`. We ran six rounds
+of foreground windows on an M3 Pro with macOS 27.0.1. At 93 × 23, median
+time from posting a synthetic key to the matching compositor update fell
+from 46.5 to 11.1 ms. The running program received the key in about
+1.9 ms in both builds. With 60 Hz full-screen output, the observer saw
+718, then 720, of 720 markers. Total application CPU per second of
+scheduled output fell from 472.5 to 325 ms. These results include both
+projects’ changes. They exclude physical keyboard delay and panel scanout.
+
+The sibling Latty checkout has the procedure in `docs/terminals.md`, the
+interactive comparison in `docs/terminals.html` and the executable hashes,
+raw trials and interval experiments in `docs/benchmarks/`. It includes
+Alacritty, Ghostty, Rio and WezTerm on both 93 × 23 and 172 × 43 grids.
+
+## Presenting a fading caret (2026-12-18)
+
+An active input is outside retained drawings. Its [caret](../../crates/mirin-metal/src/caret/blink.rs)
+schedules a timer for each phase change. During a fade the host supplies
+the opacity curve and its clock origin to [Sumi's scene](../../forks/sumi/crates/sumi/src/scene/caret.rs).
+The scene records one paint operation and the corresponding quad, resolves
+a layer's index when it closes and follows the quad through the stable sort.
+Each presentation applies the current opacity to the original ink. A
+finished fade drops its continuous presentation request and restores the
+cadence of any other animations. A new scene discards the old indices.
+
+On the [dashboard](store.html#caret), rebuilding only on phase changes
+reduced the median number of renders in three seconds from 124.5 to 9
+and process CPU from 450 to 245 ms. The GPU still presents the full
+scene. A key, focus change, selection, composition or Reduce Motion
+change still draws the current input immediately.
+
 ## 1. Where we are
 
 Metal draws with sumi, `forks/sumi`: the GPUI crates of the zed repository
@@ -141,6 +340,34 @@ frame and asking caches whether to skip.
 What it should fix: select in a scroll view (the one bench still behind),
 the last tenths of a millisecond on a keystroke, and the two trees
 accessibility keeps today.
+
+### Unified title bars on macOS
+
+Mirin owns dragging in unified windows so AppKit and the custom toolbar
+cannot both handle a double-click. The innermost eligible drag region
+calls sumi's title-bar action. AppKit handles zoom and minimize. On
+macOS 27, Fill only enlarges the window. Sumi remembers its previous
+frame and restores it on a second Fill while the window remains zoomed
+on the same visible screen. Standard title bars remain under AppKit control.
+
+### Shared page textures on macOS
+
+For a remote Core Animation tree the host places a clipped AppKit view
+between the window material and the Metal view. The scene records a
+surface without a pixel buffer. A destination-out blend clears color and
+alpha at its paint order, respecting the content mask, rounded corners
+and opacity. Later Metal commands draw the shell over the opening.
+WindowServer composites updates from the producer independently of
+the shell's refresh rate. This path uses a private macOS layer class
+and needs a compatible local runtime.
+
+The scene holds each IOSurface-backed pixel buffer and its producer lease
+together. The Metal renderer uses the Core Video texture cache to sample
+packed BGRA or RGBA pages and keeps the existing two-plane video path.
+Each command buffer that samples a page holds its own reference to the
+lease until completion. Dropping a scene during a tab switch or a resize
+therefore cannot let the producer write into a texture still in use.
+The host handles import failure through the [embed protocol](../metal.md#embedded-surfaces-macos).
 
 ## 4. Order of work
 

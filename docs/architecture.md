@@ -3,7 +3,9 @@
 This document describes the running alpha. [Metal](metal.md) specifies the
 element tree, commands, events and platform behavior. The
 [runtime design](metal/spec.html) and [desktop shell plan](metal/shell.html)
-also describe work that has yet to ship.
+also describe work that has yet to ship. The [store guide](metal/store.html)
+and [Latty case study](metal/latty.html) follow application updates through
+the running stack.
 
 ## Processes and ownership
 
@@ -38,6 +40,31 @@ the fallback tree passed as its second argument.
 The [engine](metal/engine.md) lives in its own Cargo workspace in
 `forks/sumi`. The host builds it by path and carries the patches needed by
 its dependency graph in [its manifest](../crates/mirin-metal/Cargo.toml).
+
+### Snapshot ownership and updates
+
+An application can own a `@mirinjs/metal/store` instance per window or
+session. A shared instance is an explicit choice. The hooks subscribe
+through React, so an update still follows the normal reconcile, commit
+and host negotiation path. The Rust host remains the authority for
+selection inside a text field, scrolling, input dispatch and painting.
+Application selection uses application IDs, independently of host node IDs.
+
+The renderer skips move planning on a commit that only changes node
+heads. The host checks a cached child position against the expected ID
+before use. An index miss scans siblings and refreshes that position.
+A successful patch of up to eight sets can reuse validated paths to
+refresh copies of changed virtual rows, including containing rows of
+nested lists. Structural operations and changes to list membership keep
+full synchronization. When the view's retention rules are unchanged, the
+same paths invalidate each affected retained ancestor once. A change to
+hover, layout or other retention rules falls back to walking the tree.
+A rollback discards the index and the paths.
+
+Latty keeps VT history in its own Rust engine. Its driver applies typed
+frame messages to a tab store and preserves unchanged row references.
+Only a host that advertises `textGrid` receives native grid nodes. The app
+can still draw rows using views. Neither path adds a Mirin protocol version.
 
 ## A React commit
 

@@ -15,7 +15,7 @@ JSON over standard input and output.
    and `Text` into host nodes with stable IDs.
 2. The driver sends the tree to the host. Later commits can send patches rather
    than replacing the whole tree.
-3. **sumi**, Mirin's fork of Zed's GPUI, lays out the elements and draws them on
+3. **sumi**, Mirin's native engine, lays out the elements and draws them on
    the GPU. The host owns text shaping, focus and pointer hit testing.
 4. A press comes back with a node ID. Bun invokes the corresponding callback,
    and a React state update starts the next commit.
@@ -23,6 +23,61 @@ JSON over standard input and output.
 A button does not require an RPC route. Its handler runs in the same Bun
 process as your application logic. Keep expensive synchronous work out of
 that event loop so input can be handled promptly.
+
+## Sharing state across components
+
+Use React state for values owned by one component. When several views need
+different parts of the same snapshot, import the optional store. Each call
+creates an independent instance. Keep the instance stable for the lifetime
+of its window or session.
+
+```tsx
+import { useState } from "react";
+import { Text, View } from "@mirinjs/metal";
+import { createStore, type Store, useSelected, useStore } from "@mirinjs/metal/store";
+
+type Jobs = { active: string | null; unread: number };
+
+function Job({ jobs, id }: { jobs: Store<Jobs>; id: string }) {
+  const active = useSelected(jobs, "active", id);
+  return (
+    <View
+      accessibilityState={{ selected: active }}
+      onPress={() => jobs.setState({ active: id })}
+    >
+      <Text>{active ? "● " : ""}{id}</Text>
+    </View>
+  );
+}
+
+function WindowJobs() {
+  const [jobs] = useState(() => createStore<Jobs>({ active: null, unread: 2 }));
+  const unread = useStore(jobs, (state) => state.unread);
+  return (
+    <View>
+      <Text>{unread} unread</Text>
+      <Job jobs={jobs} id="Build" />
+      <Job jobs={jobs} id="Tests" />
+    </View>
+  );
+}
+```
+
+`useStore` selects a value. By default it uses `Object.is` to compare
+results. An optional third argument compares previous and next selections.
+`useSelected` subscribes to a string or number ID. Switching from Build to
+Tests wakes just the two ID groups. An unrelated count update leaves both
+groups alone.
+
+Read `jobs.getState()` outside React. Pass a partial record or an updater
+to `jobs.setState`. Updates merge one level deep, so replace nested data
+immutably. To publish several changes together, use a synchronous
+`jobs.batch(() => { ... })` callback with no return value. A throw rolls
+back the batch. Await asynchronous work before entering it.
+
+The store lives in Bun. Only changes to rendered elements travel to the
+Rust host. See the [API guide](https://github.com/Netko-Labs/mirin/blob/main/docs/api-design.md#application-state)
+for subscriptions and error handling.
 
 ## Starting the driver
 

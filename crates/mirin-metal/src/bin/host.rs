@@ -788,7 +788,7 @@ fn main() {
         "{TEXT_GRID_MARKER}: text in fixed cells in one paint"
     ));
     mirin_metal::trace::log(format_args!(
-        "{EMBED_MARKER}: what another process draws, shown without a copy"
+        "{EMBED_MARKER}: what another process draws, shown inside the window"
     ));
     mirin_metal::trace::log(format_args!(
         "{PULSE_MARKER}: a view's opacity in a loop, still under reduceMotion"
@@ -859,8 +859,8 @@ fn main() {
         "displayFont": true,
         // This host draws `dots` nodes in one paint (`dots.rs`).
         "dots": true,
-        // This host shows `embed` nodes: another process's buffers, on
-        // Linux (`embed.rs`).
+        // This host shows `embed` nodes: another process's frames on
+        // Linux and macOS (`embed.rs`).
         "embed": true,
         // An embed takes `passKeys` (shortcuts the window hears instead of
         // the producer) and shows the producer's `cursor`; one from before

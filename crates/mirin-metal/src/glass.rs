@@ -3,7 +3,10 @@
 //! (what is behind the window, blurred, saturated and tinted), rounded at
 //! the view's own `cornerRadius`.
 //!
-//! The view paints its pane in the frame it is drawn in
+//! On macOS the root material selects the AppKit window backdrop. Only
+//! this root can omit its fallback fill. AppKit controls the blur radius.
+//!
+//! On Dashi the view paints its pane in the frame it is drawn in
 //! (`Window::paint_glass`), clipped by whatever clips the view, so the
 //! platform sends it with that very frame: on Wayland the blur region
 //! (`ext-background-effect-v1`) and each pane's radius and material (Dashi's
@@ -63,10 +66,64 @@ impl Material {
     }
 }
 
-/// Whether the view paints its own `background`: not when the compositor
-/// fills it with its material.
-pub(crate) fn paints_background(props: &ViewProps, window: &Window) -> bool {
-    props.material.is_none() || !window.is_glass_available()
+/// AppKit places its native effect behind the entire content view. Only
+/// the root can opt into that backdrop. Nested panes keep their solid fill.
+#[cfg(target_os = "macos")]
+pub(crate) fn update_backdrop(view: &mut crate::window::RootView, window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use sumi::WindowBackgroundAppearance::{Blurred, Opaque};
+
+    let requested = matches!(view.tree.tree().as_ref(),
+        crate::tree::NodeSpec::View { props, .. } if props.material.is_some());
+    if !requested && !view.blurred {
+        return;
+    }
+    if !matches!(
+        HasWindowHandle::window_handle(window).map(|h| h.as_raw()),
+        Ok(RawWindowHandle::AppKit(_))
+    ) {
+        return;
+    }
+    let drawing = requested
+        && !objc2_app_kit::NSWorkspace::sharedWorkspace()
+            .accessibilityDisplayShouldReduceTransparency();
+    if drawing != view.blurred {
+        window.set_background_appearance(if drawing { Blurred } else { Opaque });
+        view.blurred = drawing;
+        view.events.glass(drawing, None, true);
+        crate::trace::log(format_args!("glass: AppKit backdrop {drawing}"));
+    }
+}
+
+/// The fraction of a view's fallback fill to draw over its material.
+pub(crate) fn background_alpha(
+    props: &ViewProps,
+    window: &Window,
+    _view: &crate::window::RootView,
+) -> f32 {
+    let Some(_material) = props.material else {
+        return 1.0;
+    };
+    if window.is_glass_available() {
+        return 0.0;
+    }
+    #[cfg(target_os = "macos")]
+    if _view.blurred
+        && matches!(_view.tree.tree().as_ref(),
+        crate::tree::NodeSpec::View { props: root, .. } if std::ptr::eq(root.as_ref(), props))
+    {
+        if props.material_tint == Some(false) {
+            return 0.0;
+        }
+        return match _material {
+            Material::Veil => 0.2,
+            Material::Thin => 0.35,
+            Material::Regular => 0.55,
+            Material::Thick => 0.75,
+            Material::Paper => 0.9,
+        };
+    }
+    1.0
 }
 
 /// The view's border widths, top, right, bottom, left (`render.rs` draws

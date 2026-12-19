@@ -14,6 +14,7 @@ use sumi::{
 use crate::edges::{apply_box_edges, shadow_preset};
 use crate::input::render_input;
 use crate::media::{render_image, render_svg};
+use crate::press::DragAction;
 use crate::tree::{
     parse_color, Align, Direction, Justify, NodeSpec, TextAlign, TextProps, ViewProps, Weight,
 };
@@ -80,7 +81,7 @@ pub(crate) fn render_node(
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
-        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props),
+        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props, &mut view.grid),
         NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }
@@ -88,7 +89,7 @@ pub(crate) fn render_node(
 /// A `div` carrying every layout and appearance prop of a view (not its
 /// children, identity, or interaction). `background` is left out where the
 /// compositor fills the view with its material (`glass.rs`).
-fn styled_view(props: &ViewProps, paints_background: bool) -> Div {
+fn styled_view(props: &ViewProps, background_alpha: f32) -> Div {
     let mut element = div();
     element = match props.direction {
         Direction::Column => element.flex().flex_col(),
@@ -203,10 +204,12 @@ fn styled_view(props: &ViewProps, paints_background: bool) -> Div {
     if let Some(color) = props
         .background
         .as_deref()
-        .filter(|_| paints_background)
+        .filter(|_| background_alpha > 0.0)
         .and_then(parse_color)
     {
-        element = element.bg(rgba(color));
+        let mut fill = rgba(color);
+        fill.a *= background_alpha;
+        element = element.bg(fill);
     }
     if props.corner_radius > 0.0 {
         element = element.rounded(px(props.corner_radius));
@@ -271,7 +274,7 @@ fn render_view_content(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> AnyElement {
-    let mut element = styled_view(props, crate::glass::paints_background(props, window));
+    let mut element = styled_view(props, crate::glass::background_alpha(props, window, view));
     // Where a moving view is drawn this frame: its eased offsets and opacity
     // take the place of its props' (`motion.rs`).
     let mut opacity = props.opacity;
@@ -458,7 +461,6 @@ fn render_view_content(
         element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, event: &MouseDownEvent, _window, _cx| {
-                view.press_claimed = true;
                 // A nested `onPointer` view already has it (press.rs).
                 if !view.claims.claim_pointer(&pointer_id) {
                     return;
@@ -559,7 +561,6 @@ fn render_view_content(
         element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _event: &MouseDownEvent, _window, _cx| {
-                view.press_claimed = true;
                 view.claims.claim_press(&press_id);
             }),
         );
@@ -595,25 +596,19 @@ fn render_view_content(
         ));
     }
     if props.drag_region {
-        // Like a title bar: a press starts a compositor-driven move (the
-        // pointer grab goes to the compositor, `xdg_toplevel.move`), a
-        // double click zooms. Listeners run deepest first, so a descendant
-        // that took the press has already said so (`press_claimed`).
         element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, event: &MouseDownEvent, window, _cx| {
-                if view.press_claimed {
-                    return;
-                }
-                // Only the innermost of nested regions starts a move or zoom.
-                view.press_claimed = true;
-                if event.click_count >= 2 {
-                    crate::titlebar::zoom(window);
-                } else {
+                match view.claims.claim_drag_region(event.click_count) {
                     #[cfg(target_os = "windows")]
-                    crate::titlebar::windows::start_move(window);
+                    Some(DragAction::Move) => crate::titlebar::windows::start_move(window),
                     #[cfg(not(target_os = "windows"))]
-                    window.start_window_move();
+                    Some(DragAction::Move) => window.start_window_move(),
+                    #[cfg(target_os = "macos")]
+                    Some(DragAction::DoubleClick) => window.titlebar_double_click(),
+                    #[cfg(not(target_os = "macos"))]
+                    Some(DragAction::DoubleClick) => crate::titlebar::zoom(window),
+                    None => {}
                 }
             }),
         );

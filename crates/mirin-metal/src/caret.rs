@@ -123,10 +123,10 @@ pub(crate) fn paint_caret(
     layout: &TextLayout,
     text: &str,
     index: usize,
-    opacity: f32,
+    opacity: blink::Ink,
     window: &mut Window,
 ) {
-    if opacity <= 0.0 {
+    if opacity.alpha <= 0.0 && opacity.fading_since.is_none() {
         return;
     }
     let scale = window.scale_factor();
@@ -136,7 +136,15 @@ pub(crate) fn paint_caret(
     };
     bar.origin.x = px((f32::from(bar.origin.x) * scale).round() / scale);
     let ink = window.text_style().color;
-    window.paint_quad(fill(bar, ink.opacity(opacity.min(1.0))));
+    if let Some(since) = opacity.fading_since {
+        window.paint_fading_caret(bar, ink, opacity.alpha, move |now| {
+            let (alpha, next) =
+                blink::opacity(now.saturating_duration_since(since), blink::Mode::Fade);
+            (alpha, matches!(next, blink::Next::FadeUntil(_)))
+        });
+    } else {
+        window.paint_quad(fill(bar, ink.opacity(opacity.alpha)));
+    }
 }
 
 /// Paint the wash behind the selected bytes `range` of a laid-out text.

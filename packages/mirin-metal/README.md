@@ -50,6 +50,33 @@ The Rust host lays out the tree and draws the window with sumi. It sends
 events back over stdout. The renderer uses each event’s node ID to call
 the matching handler, such as `onPress`.
 
+## Shared application state
+
+Import the store explicitly when several components read the same state.
+Create it once for the owner. An ordinary component can keep using React state.
+
+```tsx
+import { useState } from "react";
+import { Text, View } from "@mirinjs/metal";
+import { createStore, useStore } from "@mirinjs/metal/store";
+
+function Inbox() {
+  const [inbox] = useState(() => createStore({ unread: 3 }));
+  const unread = useStore(inbox, (state) => state.unread);
+  return (
+    <View onPress={() => inbox.setState({ unread: 0 })}>
+      <Text>{unread} unread</Text>
+    </View>
+  );
+}
+```
+
+Use `useSelected(store, "activeId", id)` for a single selected string or
+number in a list. Only the old and new ID buckets receive the selection
+change. `setState` shallowly merges immutable updates. Use a synchronous
+`store.batch(() => { … })` to publish several writes together. See
+`docs/api-design.md` and the interactive guide in `docs/metal/store.html`.
+
 ## Starting an app
 
 `bun app.tsx` runs React's development build (Bun leaves `NODE_ENV` unset),

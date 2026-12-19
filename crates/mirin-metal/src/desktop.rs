@@ -17,6 +17,8 @@ mod linux;
 mod menu;
 mod notify;
 mod placement;
+#[cfg(target_os = "macos")]
+pub(crate) use placement::appkit_window;
 mod prompts;
 mod signals;
 pub(crate) use signals::observe;

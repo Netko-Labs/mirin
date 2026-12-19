@@ -13,10 +13,25 @@ use crate::text_grid::row::{Rule, ShapeRun, Stretch};
 use crate::text_grid::shapes::{centred, shape, CellPixels, Shape};
 use crate::text_grid::Underline;
 
+pub(super) type LastShape = (char, CellPixels, Rc<Shape>);
+
 impl Pen {
+    // Table borders often repeat across the whole row. A fractional
+    // cell can change size even on the same line.
+    fn shape(&mut self, character: char, pixels: CellPixels) -> Rc<Shape> {
+        if let Some((ch, size, shape)) = &self.last_shape {
+            if (character, pixels) == (*ch, *size) {
+                return shape.clone();
+            }
+        }
+        let result = shape(character, pixels);
+        self.last_shape = Some((character, pixels, result.clone()));
+        result
+    }
+
     /// The same shape in cells beside each other. A part of it that crosses
     /// the whole cell is one rectangle across them all: a frame's edge, a bar.
-    pub(super) fn shapes(&self, line: usize, run: &ShapeRun, window: &mut Window) {
+    pub(super) fn shapes(&mut self, line: usize, run: &ShapeRun, window: &mut Window) {
         let (top, bottom) = (self.row(line), self.row(line + 1));
         let end = self.column(run.x + run.count);
         let mut crosses: Option<Rc<Shape>> = None;
@@ -27,7 +42,7 @@ impl Pen {
                 height: bottom - top,
                 light: self.light,
             };
-            let shape = shape(run.character, pixels);
+            let shape = self.shape(run.character, pixels);
             match &*shape {
                 Shape::Rects(rects) => {
                     for rect in rects {

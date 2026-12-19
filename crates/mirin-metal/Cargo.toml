@@ -44,10 +44,16 @@ accesskit_consumer = "0.39"
 
 # The same AppKit bindings as sumi, for native menu and Dock integration.
 [target.'cfg(target_os = "macos")'.dependencies]
+# Decode compressed embed frames straight into the renderer's BGRA layout.
+image = { version = "0.25", default-features = false }
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 # Access the host's own AppKit view for window placement.
 raw-window-handle = "0.6"
 # A private destination for a user-selected screenshot.
 tempfile = "3"
+mach2 = "0.6"
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferIOSurface", "CVReturn", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["IOSurfaceRef", "libc", "objc2-core-foundation"] }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "std"] }
@@ -56,7 +62,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSBundle", "NSString", "NSGeometry", "NSObject", "NSArray", "NSDictionary", "NSValue", "NSData", "NSURL", "std",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "NSBitmapImageRep", "NSImageRep", "objc2-core-graphics",
+    "NSAccessibility", "NSBitmapImageRep", "NSImageRep", "objc2-core-graphics",
     "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "NSPasteboardItem", "NSWorkspace",
     "NSApplication", "NSButton", "NSCell", "NSControl", "NSDockTile", "NSEvent", "NSImage",
     "NSImageView", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder",
@@ -108,6 +114,10 @@ accesskit_unix = "0.24"
 # text system), for tests that lay elements out (src/render/tests.rs).
 [dev-dependencies]
 sumi = { path = "../../forks/sumi/crates/sumi", default-features = false, features = ["test-support"] }
+
+# Compare fixed-cell reuse directly to the same Core Text system as the host.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+sumi-apple = { path = "../../forks/sumi/crates/sumi-apple", features = ["font-kit"] }
 
 # sumi's text system on Linux as it is (cosmic-text and swash; already built
 # as the platform's), for the tests that shape and draw with real fonts
