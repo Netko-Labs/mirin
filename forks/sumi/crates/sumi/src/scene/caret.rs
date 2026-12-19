@@ -29,15 +29,16 @@ impl Scene {
             return; // clipped away or transparent
         };
         let ink = quad.background;
-        quad.background = ink.opacity(alpha);
+        let faded = ink.opacity(alpha);
         let index = if let Some(batch) = self.quads.get_mut(first_quad) {
-            batch.background = quad.background;
+            batch.background = faded;
             Some(first_quad)
         } else if !self.layer_stack.is_empty() {
             None
         } else {
             return;
         };
+        quad.background = faded;
         self.caret = Some(CaretFade {
             operation,
             quad: index,
@@ -218,6 +219,20 @@ mod tests {
         scene.clear();
         assert!(scene.animation_frame_interval().is_none());
         assert!(!scene.advance_caret(now));
+    }
+
+    #[test]
+    fn a_missing_batch_outside_a_layer_keeps_the_original_ink() {
+        let mut scene = Scene::default();
+        let ink = rect(0.).background;
+        scene.insert_primitive(rect(0.));
+        scene.start_caret_fade(0, 1, 0., |_| (0., true));
+        assert!(scene.caret.is_none());
+        assert_eq!(colors(&scene), [ink]);
+        let Some(Primitive::Quad(quad)) = scene.paint_operations[0].primitive() else {
+            panic!("missing caret operation");
+        };
+        assert_eq!(quad.background, ink);
     }
 
     #[test]

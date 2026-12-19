@@ -136,13 +136,11 @@ test.skipIf(process.platform !== "darwin" || !binary || process.env.MIRIN_METAL_
   "the last AppKit close ends its host without a driver shutdown",
   async () => {
     if (!binary) throw new Error("Set MIRIN_METAL_TEST_HOST");
+    const env: typeof process.env = { ...process.env, MIRIN_METAL_TITLEBAR: "unified" };
+    delete env.MIRIN_METAL_DEFERRED;
+    delete env.MIRIN_METAL_CLOSE;
     const child = Bun.spawn([binary], {
-      env: {
-        ...process.env,
-        MIRIN_METAL_DEFERRED: undefined,
-        MIRIN_METAL_CLOSE: undefined,
-        MIRIN_METAL_TITLEBAR: "unified",
-      },
+      env,
       stdin: "pipe",
       stdout: "ignore",
       stderr: "pipe",

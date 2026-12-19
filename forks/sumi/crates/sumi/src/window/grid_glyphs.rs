@@ -7,6 +7,7 @@ use crate::{
     Bounds, FontId, GlyphId, Hsla, MonochromeSprite, Pixels, Point, RenderGlyphParams,
     SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, point, util::round_half_toward_zero,
 };
+use sumi_util::ResultExt;
 
 impl Window {
     #[inline]
@@ -47,11 +48,12 @@ impl Window {
                 self.next_frame
                     .scene
                     .insert_grid_glyphs(std::mem::take(&mut sprites));
-                let _ = self.paint_emoji(at, font_id, glyph_id, font_size);
+                self.paint_emoji(at, font_id, glyph_id, font_size).log_err();
                 continue;
             }
             if single {
-                let _ = self.paint_glyph(at, font_id, glyph_id, font_size, color);
+                self.paint_glyph(at, font_id, glyph_id, font_size, color)
+                    .log_err();
                 continue;
             }
 
@@ -81,7 +83,7 @@ impl Window {
                 subpixel_rendering: false,
                 dilation,
             };
-            if let Ok(Some((offset, tile))) = self.glyph_tile(params) {
+            if let Some((offset, tile)) = self.glyph_tile(params).log_err().flatten() {
                 let bounds = Bounds {
                     origin: point(x.pixel, y) + offset.map(Into::into),
                     size: tile.bounds.size.map(Into::into),

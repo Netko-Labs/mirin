@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn a_refused_import_does_not_report_a_frame_or_end_letterboxing() {
+    let (sender, events) = std::sync::mpsc::sync_channel(4);
+    let cast = Cast {
+        pid: 1,
+        width: 1,
+        height: 1,
+        token: [7; 16],
+        sender,
+    };
+    let mut receiver = Receiver {
+        port: MACH_PORT_NULL,
+        last: Status::Ready,
+    };
+    assert!(receiver.accept(&cast, true, None).is_none());
+    assert!(events.try_recv().is_err());
+    assert!(receiver.accept(&cast, false, None).is_none());
+    assert_eq!(&events.try_recv().unwrap()[4..8], &2u32.to_le_bytes());
+    assert!(receiver.accept(&cast, true, None).is_none());
+    assert!(receiver.accept(&cast, false, None).is_none());
+    assert!(receiver.last == Status::Letterboxed);
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
 fn a_cast_requires_a_pid_bounded_dimensions_and_a_complete_token() {
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     let parse = |data: &[u8]| Cast::parse(data, sender.clone());

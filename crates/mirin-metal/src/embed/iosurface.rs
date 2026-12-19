@@ -205,23 +205,28 @@ impl Receiver {
             unsafe {
                 mach_msg_destroy(std::ptr::from_mut(&mut msg).cast());
             }
-            if valid {
-                // The first image and transitions are enough. In particular,
-                // an occluded window can receive a good image before painting.
-                let status = if full {
-                    Status::Frame
-                } else {
-                    Status::Letterboxed
-                };
-                if self.last != status {
-                    cast.status(status);
-                    self.last = status;
-                }
-                if full {
-                    return frame;
-                }
+            if !valid {
+                continue;
+            }
+            if let Some(frame) = self.accept(cast, full, frame) {
+                return Some(frame);
             }
         }
+    }
+
+    // A refused import loses just this image. Only a successful full
+    // frame can end the wait and report a transition out of letterboxing.
+    fn accept(&mut self, cast: &Cast, full: bool, frame: Option<Frame>) -> Option<Frame> {
+        let status = match (full, frame.is_some()) {
+            (true, false) => return None,
+            (true, true) => Status::Frame,
+            (false, _) => Status::Letterboxed,
+        };
+        if self.last != status {
+            cast.status(status);
+            self.last = status;
+        }
+        frame
     }
 }
 

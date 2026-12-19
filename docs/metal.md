@@ -2247,7 +2247,8 @@ right and a send-once reply right after the GPU finishes writing. Message
 IDs `0x544f4153` and `0x544f4154` designate full and letterboxed frames.
 Only full frames are imported. The receiver checks the PID in the kernel
 audit trailer, port rights, exact dimensions, packed BGRA or RGBA layout,
-stride and allocation. Metal samples the resulting Core Video texture
+stride and allocation. A failed import drops that frame and keeps the cast
+open without reporting a full frame. Metal samples the resulting Core Video texture
 directly. The host drops the reply right when the last scene and GPU
 submission release the frame. Only then may the producer reuse the buffer.
 
