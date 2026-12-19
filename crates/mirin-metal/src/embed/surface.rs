@@ -965,8 +965,24 @@ fn monotonic_ns() -> u64 {
 
 #[cfg(test)]
 mod frame_tests {
-    use super::frame_bounds;
+    use super::{frame_bounds, Link};
     use sumi::{point, px, size, Bounds};
+
+    #[test]
+    fn a_unit_test_link_drops_the_waker_on_the_test_thread() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _link = Link::open(
+            "/nonexistent/mirin-test-embed".into(),
+            1,
+            Box::new(move || {
+                let _ = sender.send(());
+            }),
+        );
+        assert_eq!(
+            receiver.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        );
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
