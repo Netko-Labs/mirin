@@ -29,6 +29,16 @@ for two alternating screens and from 5.76 to 3.12 ms for new text in every
 row. These are host measurements. They include the changes in
 `crates/mirin-metal` and exclude GPU presentation.
 
+[Two repeat measurements](latty.html#measure) compare hosts at `fa56726f`
+and `cefe1086`, both with the grid enabled. With new values on every row,
+median CPU frame time fell from 2.850 to 1.225 ms in the first replay and
+from 3.115 to 2.135 ms in the second. Alternating two previously seen
+screens took 1.87 and 1.93 ms respectively in the first replay. In the
+repeat both hosts took 2.135 ms. Each replay alternates host order across
+four runs of 60 frames per workload. Each host receives identical commands.
+Separate verification passes matched all 240 scenes, including glyphs,
+on both macOS and Linux ARM64. The timings here come from the Mac.
+
 - [Fixed-cell layout](../../forks/sumi/crates/sumi/src/text_system/line_layout/grid.rs)
   uses the normal frame retention ranges and font-generation check. A
   window remembers at most 128 additional shaped lines. Entries include
@@ -92,16 +102,21 @@ tick, occlusion or detachment cancels that pending turn. Animation requests
 use the display tick. Both routes pass through the same Sumi callback
 and respect the power, thermal and inactive-window limits.
 
-We compared the original release host at `fa56726f` and Latty engine at
-`44b0d86` with the changes above and the engine at `27cf35e` in the sibling
-Latty checkout. In six launches per build on an M3 Pro running macOS
-27.0.1, a 93 × 23 terminal took a median of 45.6 ms, then 11.6 ms, from
-posting a key to its first matching compositor frame. The PTY received
-the key in 1.9 and 2.2 ms respectively. With full-screen 60 Hz output,
-the observer saw 717, then 720, of 720 markers. This measures both projects
-together. The window observer cannot measure panel scanout. Latty keeps
-the procedure in `docs/terminals.md` and records the executable hashes
-with the samples.
+The desktop test used the same production Bun driver in both builds.
+The earlier build paired Mirin `fa56726f` with Latty `44b0d86`. The updated
+build paired Mirin `cefe1086` with Latty `81fee2f`. We ran six rounds
+of foreground windows on an M3 Pro with macOS 27.0.1. At 93 × 23, median
+time from posting a synthetic key to the matching compositor update fell
+from 46.5 to 11.1 ms. The running program received the key in about
+1.9 ms in both builds. With 60 Hz full-screen output, the observer saw
+718, then 720, of 720 markers. Total application CPU per second of
+scheduled output fell from 472.5 to 325 ms. These results include both
+projects’ changes. They exclude physical keyboard delay and panel scanout.
+
+The sibling Latty checkout has the procedure in `docs/terminals.md`, the
+interactive comparison in `docs/terminals.html` and the executable hashes,
+raw trials and interval experiments in `docs/benchmarks/`. It includes
+Alacritty, Ghostty, Rio and WezTerm on both 93 × 23 and 172 × 43 grids.
 
 ## Presenting a fading caret (2026-12-18)
 

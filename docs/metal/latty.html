@@ -288,7 +288,7 @@ footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-
 <div class="intro page-only">
   <div>
     <h1>Latty, <em>row by row.</em></h1>
-    <p>How a terminal can flag a waiting agent, find an old error and draw 43 changing rows in 3.12 ms of CPU time on one Mac.</p>
+    <p>How Latty flags a waiting agent, finds an old error and builds a frame of 43 changing rows. Two replays measured the cost of drawing the same text on one Mac.</p>
   </div>
   <div class="stamp">
     <svg width="134" height="46" viewBox="0 0 134 46" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -367,7 +367,9 @@ footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-
     <div class="stage-control">
       <h3 id="metric">CPU frame construction</h3>
       <select id="stage" aria-label="Measurement stage">
-        <option value="native">Rust host + Sumi</option>
+        <option value="repeat">Grid replay · repeat</option>
+        <option value="release">Grid replay · first run</option>
+        <option value="native">First grid rollout</option>
         <option value="driver">React → patch</option>
         <option value="wire">Patch size</option>
         <option value="engine">PTY → frame JSON</option>
@@ -391,13 +393,15 @@ footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-
   <div class="benchmark page-only" id="validation">
     <details open>
       <summary>How the comparison works</summary>
-      <p>Latty launched a deterministic program in a real PTY. Each row has 28 styled runs, a wide character and a closing line glyph. The driver captured two 172 × 43 screens, then replayed a moving caret, last-row edits, alternating screens and a stream of unique values. Every driver run produced the same input digest. The initial tree shrank from 480,700 to 84,056 bytes.</p>
-      <p>“Original” uses Latty’s earlier view-per-span path on the earlier release host. “Grid, earlier host” uses the new row data with that same binary. “Grid, current host” sends the identical stream to the updated binary. The separate verification pass compared all 240 sampled scenes, including glyphs, for both grid runs. The alternating states and distinct stream all matched. The view and grid paths use different drawing primitives.</p>
+      <p>Latty launched a deterministic program in a real PTY. Each row has 28 styled runs, a wide character and a closing line glyph. The driver captured two 172 × 43 screens, then replayed a moving caret, last-row edits, alternating screens and a stream of unique values. Every driver run produced the same input digest. The first grid rollout reduced the initial tree from 480,700 to 84,056 bytes.</p>
+      <p>The two grid replays compare Mirin <code>fa56726f</code> and <code>cefe1086</code>. Latty <code>27cf35e</code> recorded the first input and <code>81fee2f</code> the repeat, using React 19.3.1. Both hosts received the same commands. The engine does no work inside the timed section. Both verification passes matched all 240 scenes down to the glyphs.</p>
+      <p>For unique text, median CPU time fell from 2.850 to 1.225 ms in the first replay and from 3.115 to 2.135 ms in the repeat. For alternating two cached screens the updated host took slightly longer in the first replay and tied in the repeat. A single run can overstate a gain.</p>
+      <p>In the first grid rollout, “Original” uses Latty’s earlier view-per-span path on the earlier release host. “Grid, earlier host” uses the new row data with that same binary. “Grid, rollout host” sends the identical stream to the updated binary. The separate verification pass compared all 240 sampled scenes, including glyphs, for both grid runs. The alternating states and distinct stream all matched. The view and grid paths use different drawing primitives.</p>
       <p>Each driver run discards 12 updates per workload and samples the next 60. The driver clock starts before decoding the frame and stops when the transport receives the outgoing patch. The host measures construction of its first frame after each patch in a 1,410 × 808 window. No scene hashing runs in the timed pass. We report the median of the run percentiles over six driver and four host runs. The timings exclude display presentation. Never add stage percentiles.</p>
-      <p>A separate repeat after Sumi’s input caret change matched all 240 grid scenes again. Median frame construction for the unique stream was 5.80 ms on the earlier host and 2.92 ms on the latest build. The chart keeps the original paired run. The native terminal draws its own cursor, so it does not rely on the text field blink.</p>
+      <p>A separate repeat after Sumi’s input caret change matched all 240 grid scenes again. Median frame construction for the unique stream was 5.80 ms on the earlier host and 2.92 ms on the caret build. The first rollout chart keeps the original paired run. The native terminal draws its own cursor, so it does not rely on the text field blink.</p>
       <p>The background test paced 60 full screens through a real PTY twice, with the tab visible and hidden. Each update sent a title and a progress report. A command reply after the title separated ticks. Both runs delivered all 60 progress reports and produced the same final screen digest. Frame byte counts include the newline and exclude other messages.</p>
       <p>The PTY chart is a separate Rust replay. It includes VT input processing, frame construction and JSON serialization. Each run discards 20 warmups and measures 200 changes. Six release runs per build measured one row, a plain full screen and a styled full screen. Each pair emitted equally sized JSON. The styled case uses the same paint program as the driver. The row and plain cases use separate inputs.</p>
-      <p class="caption">Apple M3 Pro · macOS 27.0.1 · Bun 1.4.0 · React 19.2.8 · rustc 1.99.0 · 18 December 2026. Baselines were Mirin <code>b64a09c2</code> and Latty <code>13044c30</code>. Results describe this machine and these workloads.</p>
+      <p class="caption">Apple M3 Pro · macOS 27.0.1 · Bun 1.4.0 · rustc 1.99.0 · 18 December 2026. The first rollout used React 19.2.8. Its baselines were Mirin <code>b64a09c2</code> and Latty <code>13044c30</code>. Results describe this machine and these workloads.</p>
     </details>
     <details>
       <summary>Repeat the measurements in a Latty checkout</summary>
@@ -473,7 +477,7 @@ bun scripts/bench/smoke.tsx "$HOST"</code></pre>
 <section id="sources" aria-labelledby="references-heading">
   <div class="section-title">
     <div><div class="eyebrow">04 &nbsp;/&nbsp; Field notes</div><h2 id="references-heading">What we borrowed</h2></div>
-    <p>These projects informed the decisions below. The timings compare two Mirin and Latty builds. We did not benchmark another engine or terminal.</p>
+    <p>These projects informed the decisions below. This page measures work inside Latty. A separate desktop study in Latty’s <code>docs/terminals.html</code> compares the foreground response of Latty, Alacritty, Ghostty, Rio and WezTerm.</p>
   </div>
   <dl class="refs">
     <div><dt><a href="https://github.com/anomalyco/rune">Rune UI</a><a href="https://rune.build/blog/rune-is-now-open-source">Rune editor</a></dt>
@@ -761,6 +765,34 @@ const data = {
       "mount": 84056
     }
   },
+  "repeat": {
+    "previous": {
+      "cursor": {"frameMs": 0.345, "p95FrameMs": 0.41},
+      "row": {"frameMs": 0.645, "p95FrameMs": 1.215},
+      "screen": {"frameMs": 2.135, "p95FrameMs": 2.295},
+      "stream": {"frameMs": 3.115, "p95FrameMs": 3.53}
+    },
+    "updated": {
+      "cursor": {"frameMs": 0.34, "p95FrameMs": 0.4},
+      "row": {"frameMs": 0.585, "p95FrameMs": 1.135},
+      "screen": {"frameMs": 2.135, "p95FrameMs": 2.3},
+      "stream": {"frameMs": 2.135, "p95FrameMs": 2.48}
+    }
+  },
+  "release": {
+    "previous": {
+      "cursor": {"frameMs": 0.34, "p95FrameMs": 0.415},
+      "row": {"frameMs": 0.545, "p95FrameMs": 0.79},
+      "screen": {"frameMs": 1.87, "p95FrameMs": 2.08},
+      "stream": {"frameMs": 2.85, "p95FrameMs": 3.36}
+    },
+    "updated": {
+      "cursor": {"frameMs": 0.345, "p95FrameMs": 0.41},
+      "row": {"frameMs": 0.515, "p95FrameMs": 0.76},
+      "screen": {"frameMs": 1.93, "p95FrameMs": 2.39},
+      "stream": {"frameMs": 1.225, "p95FrameMs": 2.05}
+    }
+  },
   "native": {
     "original": {
       "cursor": {"applyMs": 0.015, "frameMs": 0.47, "p95FrameMs": 0.565, "reused": 43},
@@ -786,7 +818,7 @@ const cases = {
   cursor: ["Cursor", "Only the caret moves", "Changing the cursor position touches two small properties. The renderer reuses all 43 rows."],
   row: ["One row", "The other 42 rows stay put", "The last row changes between two sets of styled values. React keeps the other row objects. The terminal still sends a single patch."],
   screen: ["Two screens", "A repeated full redraw", "Two complete screens alternate. No row can be retained across adjacent frames. Previously shaped lines can be reused on a return visit."],
-  stream: ["Live text", "Every row changes every time", "The values in all 1,204 styled runs change on every pass. No previous screen can supply the new shaped lines. Font and glyph lookups can still be reused."]
+  stream: ["Live text", "Every row changes every time", "The values in all 1,204 styled runs change on every pass. The updated host can reuse a verified Menlo layout when letters or digits change. It still paints the new glyphs in their own cells."]
 };
 const engineCases = {
   row: ["One row","A short line changes colour","The engine writes a red or green word on row 43 and emits one row."],
@@ -822,19 +854,21 @@ function drawCases() {
 }
 function draw() {
   const stage = el("stage").value;
-  const native = stage === "native", wire = stage === "wire", engine = stage === "engine";
+  const release = stage === "release" || stage === "repeat";
+  const native = release || stage === "native", wire = stage === "wire", engine = stage === "engine";
   const hidden = stage === "visibility";
   const selected = hidden ? traffic : engine ? replay : workload;
   const p95 = percentile === "95";
   const unit = hidden ? background[traffic][4] : native ? "ms" : wire ? "B" : "µs";
   const key = native ? p95 ? "p95FrameMs" : "frameMs" : wire ? "bytes" : p95 ? "p95Us" : "p50Us";
-  const group = engine ? data.engine : native ? data.native : data.driver;
+  const group = release ? data[stage] : engine ? data.engine : native ? data.native : data.driver;
   const values = hidden ? background[traffic][3] : Object.values(group).map(entry => entry[selected][key]);
   const labels = hidden ? ["Visible","Hidden","Hidden + return"] : engine ? ["Earlier engine","Current engine"]
-    : native ? ["Original views","Grid, earlier host","Grid, current host"]
+    : release ? ["Previous host","Updated host"]
+    : native ? ["Original views","Grid, earlier host","Grid, rollout host"]
     : ["Original views","Current fallback","Current grid"];
   const caption = {
-    visibility:"60 terminal updates", native:"CPU frame construction", driver:"Frame decode to React patch",
+    repeat:"CPU frame construction", release:"CPU frame construction", visibility:"60 terminal updates", native:"CPU frame construction", driver:"Frame decode to React patch",
     wire:"Median patch size", engine:"VT input to frame JSON"
   };
   el("metric").textContent = caption[stage];
@@ -846,7 +880,7 @@ function draw() {
   const cap = Math.ceil(max / power) * power;
   el("ceiling").textContent = count(cap) + " " + unit;
   el("bars").replaceChildren();
-  const fmt = n => (wire || hidden ? count(n) : precision(n)) + " " + (unit === "frames" && n === 1 ? "frame" : unit);
+  const fmt = n => (wire || hidden ? count(n) : release ? n.toFixed(3) : precision(n)) + " " + (unit === "frames" && n === 1 ? "frame" : unit);
   const tones = ["light-dark(#798281,#8c979a)","light-dark(#bf5930,#ff9b78)","var(--sea)"];
   values.forEach((number,i) => {
     const row = make("div",undefined,"bar");
@@ -870,7 +904,8 @@ function draw() {
   const pct = 100*(1-last/values[0]);
   const same = 100*(1-last/values[1]);
   const improvement = Math.abs(pct).toFixed(1) + "% " + (pct >= 0 ? "less" : "more");
-  const stageNote = native ? " CPU time than the original. With identical grid commands the updated host took " +
+  const stageNote = release ? " CPU time to build the same grid frame. This replay matched all 240 scenes, including the individual glyphs. It excludes GPU presentation."
+    : native ? " CPU time than the original. With identical grid commands the updated host took " +
     Math.abs(same).toFixed(1) + "% " + (same >= 0 ? "less" : "more") + " time. No GPU presentation timing."
     : wire ? " data per patch than the original. The grid path sent " + count(data.driver.after[workload].ops) + (data.driver.after[workload].ops === 1 ? " operation." : " operations.")
     : engine ? " time in the VT and serializer. This test includes parsing the input and excludes the PTY pipe."
@@ -881,7 +916,8 @@ function draw() {
   el("work-title").textContent = title;
   el("workload").textContent = desc;
   const before = data.driver.before[workload], after = data.driver.after[workload];
-  el("bytes").textContent = engine ? "Both builds emitted " + count(data.engine.after[replay].bytes) + " bytes per frame on average."
+  el("bytes").textContent = release ? "Both hosts received " + count(after.ops) + (after.ops === 1 ? " operation" : " operations") + " · " + count(after.bytes) + " bytes per patch"
+    : engine ? "Both builds emitted " + count(data.engine.after[replay].bytes) + " bytes per frame on average."
     : count(before.ops) + " → " + count(after.ops) + " operations · " + count(before.bytes) + " → " + count(after.bytes) + " bytes";
   el("matrix").replaceChildren();
   el("matrix").className = selected === "cursor" ? "cursor" : "";
