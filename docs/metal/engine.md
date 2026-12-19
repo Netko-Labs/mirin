@@ -96,6 +96,11 @@ The host can save work at three different points.
 - Sumi verifies the complete raster key on every tile hit. One draw
   holds at most 512 entries. Visible monochrome glyphs in a layer can
   share a [paint operation](../../forks/sumi/crates/sumi/src/scene/grid.rs).
+  Each entry stores bounds, atlas tile, colour and subpixel variant.
+  The clip and order belong to the run. Sumi builds the platform sprite
+  layout when it batches the run. If every glyph intersects the clip, the
+  layer can clip the combined bounds once. An inner mask that cuts into
+  the run still needs per-glyph bounds for retained drawing.
   A move rechecks each glyph against the new mask and keeps the operation
   in its original slot so that nested retained ranges stay valid. The
   offscreen budget includes the run's allocated capacity. Individual
@@ -104,9 +109,45 @@ The host can save work at three different points.
 
 The parser check is available with `cargo test --locked --lib --release
 grid_parse_time -- --ignored --nocapture --test-threads=1` from the
-Rust host crate. A frame trace measures construction. To measure visible
-delivery separately, Latty can replay grid updates at fixed deadlines
-and match row markers to compositor timestamps.
+Rust host crate.
+
+### From a patch to a new scene
+
+The [headless replay](../../crates/mirin-metal/src/patch/ops/grid_replay.rs)
+measures three steps separately. Decode takes a prepared JSON patch. Apply
+updates the document. Draw covers refresh, layout, painting and clearing
+the completed frame. Run it on macOS or Linux from `crates/mirin-metal`.
+
+```sh
+cargo test --locked --lib --release grid_frame_time -- --ignored --nocapture --test-threads=1
+```
+
+Every patch rewrites 43 rows of 172 cells at 2× scale. Each row has
+coloured hex digits, box drawing and double-width characters. A unit test
+checks the numeric IDs and field order against both grid decoders and
+compares the result with Serde. The replay uses the native text system
+and a test atlas. It warms 64 frames, times the next 640 and checks that
+the last scene contains at least the expected number of digits.
+
+On an M3 Pro with macOS 27.0.1 and Rust 1.99.0, we ran all six
+orders of three release builds, with the same replay backported to
+both earlier builds. Each column gives the median of six runs in µs.
+The final column uses each run's p95.
+
+| Mirin build | Decode | Apply | Draw | Full frame | Frame p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Starting host `79a0fa17` | 259.4 | 42.0 | 852.0 | 1154.2 | 1273.2 |
+| Shared grid operations `bf4d5851` | 119.8 | 42.5 | 522.5 | 686.2 | 732.2 |
+| Compact glyph runs | 121.4 | 41.4 | 452.4 | 615.5 | 653.2 |
+
+Median user plus system CPU time for the whole test process, including
+setup and warmup, went from 865 to 525 to 480 ms (`/usr/bin/time -l`).
+The last change saves most of its time in drawing.
+
+The totals time each whole frame. Adding stage medians can give a
+different number. This measurement excludes the PTY, React, transport,
+GPU and display. For visible delivery Latty can replay grid updates at
+fixed deadlines and match row markers to compositor timestamps.
 
 ### Frame construction with Bun 1.5 (2026-12-19)
 

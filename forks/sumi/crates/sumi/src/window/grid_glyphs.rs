@@ -4,8 +4,8 @@
 
 use super::{PlacedGlyphX, Window};
 use crate::{
-    Bounds, FontId, GlyphId, Hsla, MonochromeSprite, Pixels, Point, RenderGlyphParams,
-    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, point, util::round_half_toward_zero,
+    Bounds, FontId, GlyphId, Hsla, Pixels, Point, RenderGlyphParams, SUBPIXEL_VARIANTS_X,
+    SUBPIXEL_VARIANTS_Y, ScaledPixels, point, scene::GridGlyph, util::round_half_toward_zero,
 };
 use sumi_util::ResultExt;
 
@@ -35,19 +35,21 @@ impl Window {
         let single = self.platform_window.is_subpixel_rendering_supported()
             || SUBPIXEL_VARIANTS_Y != 1
             || glyphs.len() < 4;
-        let mut sprites = Vec::new();
+        let mut batch = Vec::new();
         if !single {
-            // Do not allocate one sprite for every space or emoji in a
+            // Do not allocate one entry for every space or emoji in a
             // large row. Grow with the actual number of visible rasters.
-            sprites.reserve(glyphs.len().min(256));
+            batch.reserve(glyphs.len().min(256));
         }
         let mut clip = None;
         let mut baseline = None;
         for (at, font_id, glyph_id, color, emoji) in glyphs {
             if emoji {
-                self.next_frame
-                    .scene
-                    .insert_grid_glyphs(std::mem::take(&mut sprites));
+                if let Some(mask) = clip {
+                    self.next_frame
+                        .scene
+                        .insert_grid_glyphs(mask, std::mem::take(&mut batch));
+                }
                 self.paint_emoji(at, font_id, glyph_id, font_size).log_err();
                 continue;
             }
@@ -88,16 +90,17 @@ impl Window {
                     origin: point(x.pixel, y) + offset.map(Into::into),
                     size: tile.bounds.size.map(Into::into),
                 };
-                let mask = *clip.get_or_insert_with(|| self.snapped_content_mask());
-                sprites.push(MonochromeSprite::glyph(
+                clip.get_or_insert_with(|| self.snapped_content_mask());
+                batch.push(GridGlyph {
                     bounds,
-                    mask,
                     tile,
-                    color.opacity(opacity),
-                    x.variant,
-                ));
+                    color: color.opacity(opacity),
+                    variant: x.variant,
+                });
             }
         }
-        self.next_frame.scene.insert_grid_glyphs(sprites);
+        if let Some(mask) = clip {
+            self.next_frame.scene.insert_grid_glyphs(mask, batch);
+        }
     }
 }
