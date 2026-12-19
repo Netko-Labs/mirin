@@ -163,6 +163,23 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                     );
                 });
             });
+            // Win32 reports the final cursor position on exit, even if the
+            // previous move was over an occluding non-client button.
+            #[cfg(target_os = "windows")]
+            {
+                let exits = view.clone();
+                window.on_mouse_event(move |event: &sumi::MouseExitEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        let _ = exits.update(cx, |view, _| {
+                            view.hovered(&MouseMoveEvent {
+                                position: event.position,
+                                pressed_button: event.pressed_button,
+                                modifiers: event.modifiers,
+                            });
+                        });
+                    }
+                });
+            }
             let lets_go = view.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                 if phase != DispatchPhase::Capture {

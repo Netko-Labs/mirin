@@ -600,11 +600,14 @@ fn render_view_content(
             MouseButton::Left,
             cx.listener(|view, event: &MouseDownEvent, window, _cx| {
                 match view.claims.claim_drag_region(event.click_count) {
+                    #[cfg(target_os = "windows")]
+                    Some(DragAction::Move) => crate::titlebar::windows::start_move(window),
+                    #[cfg(not(target_os = "windows"))]
                     Some(DragAction::Move) => window.start_window_move(),
                     #[cfg(target_os = "macos")]
                     Some(DragAction::DoubleClick) => window.titlebar_double_click(),
                     #[cfg(not(target_os = "macos"))]
-                    Some(DragAction::DoubleClick) => window.zoom_window(),
+                    Some(DragAction::DoubleClick) => crate::titlebar::zoom(window),
                     None => {}
                 }
             }),

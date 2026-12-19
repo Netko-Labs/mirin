@@ -601,7 +601,7 @@ impl EventSender {
 }
 
 /// Whether a platform appearance is a dark one (the vibrant ones too).
-fn is_dark(appearance: sumi::WindowAppearance) -> bool {
+pub(crate) fn is_dark(appearance: sumi::WindowAppearance) -> bool {
     matches!(
         appearance,
         sumi::WindowAppearance::Dark | sumi::WindowAppearance::VibrantDark

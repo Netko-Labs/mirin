@@ -275,7 +275,7 @@ fn read(socket: &OwnedFd, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) 
 }
 
 /// Gives `buffer` back to the producer: the window never read it. The window
-/// releases the buffers it painted itself (`linux.rs`), one paint late.
+/// releases the buffers it painted itself (`surface.rs`), one paint late.
 fn release(state: &State, buffer: u64) {
     crate::trace::log(format_args!("embed: buffer {buffer} released (skipped)"));
     if let Some(socket) = &state.socket {

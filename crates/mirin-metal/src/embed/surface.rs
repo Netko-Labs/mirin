@@ -1,4 +1,4 @@
-//! The embed on Linux and macOS: its connection, its paint, and the input it sends.
+//! Connection, painting and input shared by the platform embed transports.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -373,7 +373,10 @@ impl Embed {
     fn say_once(&self, message: String) {
         let mut said = self.said.borrow_mut();
         if said.as_deref() != Some(message.as_str()) {
+            #[cfg(not(target_os = "windows"))]
             eprintln!("[mirin-metal] embed {}: {message}", self.link.path);
+            #[cfg(target_os = "windows")]
+            eprintln!("[mirin-metal] embed: {message}");
             *said = Some(message);
         }
     }
@@ -520,7 +523,7 @@ impl Embed {
         }
         #[cfg(target_os = "linux")]
         let (frame, gone) = self.link.take();
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         let frame = self.link.take();
         #[cfg(target_os = "macos")]
         if !matches!(frame.as_ref().map(|f| &f.image), Some(FrameImage::Layer(_))) {
@@ -945,7 +948,7 @@ fn cursor_style(cursor: u32) -> CursorStyle {
 }
 
 // A monotonic presentation timestamp relative to the first frame.
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 fn monotonic_ns() -> u64 {
     use std::time::Instant;
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();

@@ -109,7 +109,7 @@ impl WindowsWindowInner {
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(handle),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
-            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
+            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(handle),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
@@ -392,8 +392,35 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
-    fn handle_mouse_leave_msg(&self) -> Option<isize> {
+    fn handle_mouse_leave_msg(&self, handle: HWND) -> Option<isize> {
         self.state.hovered.set(false);
+        // mirin: crossing between the client and a caption button also sends
+        // a leave. End hit testing only on a real exit from the window.
+        let mut cursor = POINT::default();
+        // SAFETY: the message is for this live HWND. The cursor point is local
+        // and WindowFromPoint's borrowed handle is used only for comparison.
+        let exited = unsafe {
+            GetCursorPos(&mut cursor).is_ok()
+                && WindowFromPoint(cursor) != handle
+                && ScreenToClient(handle, &mut cursor).as_bool()
+        };
+        if exited {
+            let position = logical_point(
+                cursor.x as f32,
+                cursor.y as f32,
+                self.state.scale_factor.get(),
+            );
+            // Re-entering at the last client pixel is a new move too.
+            self.state.mouse_position.set(position);
+            if let Some(mut input) = self.state.callbacks.input.take() {
+                input(PlatformInput::MouseExited(MouseExitEvent {
+                    position,
+                    pressed_button: None,
+                    modifiers: current_modifiers(),
+                }));
+                self.state.callbacks.input.set(Some(input));
+            }
+        }
         // The next window's `WM_SETCURSOR` picks its own cursor, so we just clear
         // the flag for tight `is_cursor_visible()` semantics.
         self.state.cursor_visible.store(true, Ordering::Relaxed);

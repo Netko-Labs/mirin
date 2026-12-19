@@ -265,7 +265,7 @@ impl Desktop {
                                 window.activate_window();
                             }
                             Operation::Minimize {} => window.minimize_window(),
-                            Operation::ToggleZoom {} => window.zoom_window(),
+                            Operation::ToggleZoom {} => crate::titlebar::zoom(window),
                             Operation::ToggleFullScreen {} => window.toggle_fullscreen(),
                             _ => return Err(DesktopError::Invalid),
                         }

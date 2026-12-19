@@ -138,6 +138,26 @@ fn a_plain_click_that_opens_a_menu_under_the_pointer_chooses_nothing(cx: &mut Te
 }
 
 #[sumi::test]
+fn a_button_inside_nested_drag_regions_keeps_its_press(cx: &mut TestAppContext) {
+    let region = |id: &str, content| {
+        serde_json::json!({
+            "type": "view",
+            "props": { "id": id, "dragRegion": true, "absolute": true, "left": 0, "top": 0,
+                       "width": 200, "height": 40 },
+            "children": [content]
+        })
+    };
+    let button = serde_json::json!({
+        "type": "view", "props": { "id": "back", "onPress": true, "width": 28, "height": 28 }
+    });
+    let (events, cx) = open(cx, region("sidebar", region("row", button)));
+    let at = point(px(14.), px(14.));
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    assert_eq!(heard(&events), [pressed("back")]);
+}
+
+#[sumi::test]
 fn a_left_click_on_a_row_presses_it_once(cx: &mut TestAppContext) {
     let (events, cx) = open(cx, menu());
     let none = Modifiers::default();

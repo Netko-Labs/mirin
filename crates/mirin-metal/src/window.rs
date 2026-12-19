@@ -224,6 +224,8 @@ pub(crate) struct RootView {
     /// AppKit's original unified window controls, before the driver moves them.
     #[cfg(target_os = "macos")]
     pub(crate) native_controls: Option<crate::titlebar::Controls>,
+    #[cfg(target_os = "windows")]
+    pub(crate) caption: Option<crate::titlebar::windows::Caption>,
     /// The scale factor last told to the driver (`scale`), so only a new one is said.
     said_scale: Option<f32>,
     /// The tree shown is the host's placeholder, not one the driver sent.
@@ -297,6 +299,8 @@ impl RootView {
             blurred: false,
             #[cfg(target_os = "macos")]
             native_controls: None,
+            #[cfg(target_os = "windows")]
+            caption: None,
             said_scale: None,
             placeholder,
             content_painted: false,
@@ -598,12 +602,16 @@ impl Render for RootView {
         let first_content = !self.placeholder && !self.content_painted;
         self.content_painted |= first_content;
         let frame_end = self.frame_end_canvas(cx);
+        let surface = sumi::div().size_full().child(root);
+        #[cfg(target_os = "windows")]
+        let surface = surface.children(
+            self.caption
+                .as_ref()
+                .filter(|caption| caption.visible && !window.is_fullscreen())
+                .map(|caption| caption.draw(window, &tree)),
+        );
         if !first && !crate::trace::enabled() {
-            return sumi::div()
-                .size_full()
-                .child(root)
-                .child(frame_end)
-                .into_any_element();
+            return surface.child(frame_end).into_any_element();
         }
         // Painted last, so its paint callback marks the end of GPUI's layout,
         // prepaint, and paint for this frame: the trace's timing, and a new
@@ -671,12 +679,7 @@ impl Render for RootView {
         )
         .absolute()
         .size_0();
-        sumi::div()
-            .size_full()
-            .child(root)
-            .child(marker)
-            .child(frame_end)
-            .into_any_element()
+        surface.child(marker).child(frame_end).into_any_element()
     }
 }
 
