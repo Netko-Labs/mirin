@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useLayoutEffect, useMemo } from "react";
+import { type ReactElement, useLayoutEffect, useMemo } from "react";
 import {
   type ApplicationMenu,
   type ApplicationMenuItem,
@@ -66,7 +66,8 @@ export function useEditorMenu(
     [readOnly, canUndo, canRedo, canRevert],
   );
   useLayoutEffect(() => host.desktop.onApplicationMenu(execute), [host, execute]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // In a passive effect, a fast shortcut meets the old menu and is lost.
     // Older hosts and desktops without a menu can still use the Edit panel.
     void host.desktop.setApplicationMenu(menu.native).catch(() => {});
   }, [host, menu]);

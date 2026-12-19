@@ -74,6 +74,7 @@ export function spawnNativeHost(
   }
   if (options.font !== undefined) env.MIRIN_METAL_FONT = options.font;
   if (options.displayFont !== undefined) env.MIRIN_METAL_DISPLAY_FONT = options.displayFont;
+  if (options.monoFont !== undefined) env.MIRIN_METAL_MONO_FONT = options.monoFont;
   Object.assign(env, options.env);
   const timeline = options.timeline?.[observeTimeline]();
   if (timeline) env.MIRIN_METAL_TRACE = "1";

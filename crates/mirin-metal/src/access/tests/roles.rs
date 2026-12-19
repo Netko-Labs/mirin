@@ -65,6 +65,22 @@ fn states_say_mixed_pressed_invalid_required_read_only_and_how_a_list_runs() {
 }
 
 #[test]
+fn a_text_grid_is_heard_as_its_lines_and_a_blank_one_is_not() {
+    let mut screen = Screen::new(
+        r#"{"type":"view","props":{"id":"1","access":{"role":"group"}},"children":[
+        {"type":"textgrid","props":{"columns":8,"cellWidth":8,"cellHeight":16,"lines":[
+          [{"x":0,"width":1,"text":"$"},{"x":2,"width":2,"text":"ls"}],[{"x":0,"width":3,"text":"src"}]]}},
+        {"type":"textgrid","props":{"columns":8,"cellWidth":8,"cellHeight":16,"lines":[[]]}}]}"#,
+    );
+    screen.update();
+    let group = screen.heard(node_id("1")).expect("the group");
+    assert_eq!(group.children().len(), 1);
+    let grid = screen.heard(group.children()[0]).expect("the grid");
+    assert_eq!(grid.role(), Role::Label);
+    assert_eq!(grid.value(), Some("$ ls\nsrc"));
+}
+
+#[test]
 fn a_tristate_is_true_false_or_mixed_and_nothing_else() {
     let parses = |state: &str| {
         parse_tree(&format!(

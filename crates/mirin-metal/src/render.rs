@@ -80,6 +80,7 @@ pub(crate) fn render_node(
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
+        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props),
         NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }
@@ -738,7 +739,8 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
-        | NodeSpec::Dots { .. } => None,
+        | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. } => None,
         NodeSpec::Embed { props } => Some(props.id.clone()),
         NodeSpec::Input { props } => Some(props.id.clone()),
     }
@@ -939,6 +941,7 @@ fn text_weights(node: &NodeSpec, found: &mut Vec<FontWeight>) {
         NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
         | NodeSpec::Dots { .. }
+        | NodeSpec::TextGrid { .. }
         | NodeSpec::Embed { .. } => {}
     }
 }
@@ -965,29 +968,21 @@ pub(crate) fn fontconfig_families(pattern: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The system monospace family, resolved once through fontconfig so `mono`
-/// text matches what terminals on this desktop use. Falls back to a generic
-/// name GPUI can usually resolve.
+/// The family `mono` text and text grids are set in, resolved once
+/// (`fonts::pick_mono`).
 pub(crate) fn mono_family() -> SharedString {
     static FAMILY: OnceLock<SharedString> = OnceLock::new();
     FAMILY
         .get_or_init(|| {
-            let detected = std::process::Command::new("fc-match")
-                .args(["-f", "%{family}", "monospace"])
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-                .and_then(|output| String::from_utf8(output.stdout).ok())
-                .map(|family| {
-                    family
-                        .split(',')
-                        .next()
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string()
-                })
-                .filter(|family| !family.is_empty());
-            detected.unwrap_or_else(|| "monospace".to_string()).into()
+            let named = std::env::var("MIRIN_METAL_MONO_FONT").ok();
+            crate::fonts::pick_mono(named.as_deref(), crate::fonts::PLATFORM_MONO, |pattern| {
+                crate::app_fonts::with_app_families(
+                    pattern,
+                    crate::app_fonts::families(),
+                    fontconfig_families,
+                )
+            })
+            .into()
         })
         .clone()
 }

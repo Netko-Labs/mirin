@@ -14,6 +14,7 @@ import {
   IMAGE_TYPE,
   INPUT_TYPE,
   SVG_TYPE,
+  TEXT_GRID_TYPE,
   TEXT_TYPE,
   VIEW_TYPE,
 } from "../components.ts";
@@ -39,6 +40,7 @@ import type {
   EmbedProps,
   ImageProps,
   SvgProps,
+  TextGridProps,
   TextInputProps,
   TextProps,
   ViewProps,
@@ -69,6 +71,7 @@ type HostType =
   | typeof SVG_TYPE
   | typeof IMAGE_TYPE
   | typeof DOTS_TYPE
+  | typeof TEXT_GRID_TYPE
   | typeof EMBED_TYPE;
 type HostProps =
   | ViewProps
@@ -77,6 +80,7 @@ type HostProps =
   | SvgProps
   | ImageProps
   | DotsProps
+  | TextGridProps
   | EmbedProps;
 /** Sentinel: React requires a non-null host context even when unused. */
 type HostContext = Record<string, never>;
@@ -141,6 +145,8 @@ export const hostConfig: HostConfig = {
     if (type === SVG_TYPE) return { kind: "svg", props: props as SvgProps, ...base };
     if (type === IMAGE_TYPE) return { kind: "image", props: props as ImageProps, ...base };
     if (type === DOTS_TYPE) return { kind: "dots", props: props as DotsProps, ...base };
+    if (type === TEXT_GRID_TYPE)
+      return { kind: "textgrid", props: props as TextGridProps, ...base };
     if (type === EMBED_TYPE) return new EmbedNode(id, props as EmbedProps);
     if (type === TEXT_TYPE_NAME) {
       // Its own text takes a string's id, as the node React no longer makes for it did.

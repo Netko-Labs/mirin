@@ -223,6 +223,10 @@ the regular window’s native menu. On X11 a compatible desktop can import
 the menu. Shortcuts work independently of the Linux menu service. Keep
 in-window controls available. Call `unsubscribe()` to detach the handler.
 
+In React, send a menu that follows state from `useLayoutEffect`. `useEffect`
+runs after the commit, and a shortcut pressed in between still meets the old
+menu's `disabled` and is lost.
+
 ### Availability and cancellation
 
 Linux also uses desktop portals for file selection, opening, notifications

@@ -28,8 +28,9 @@ import type {
   ViewInstance,
 } from "./instances.ts";
 import { ownText } from "./instances.ts";
+import { serializeTextGrid, type TextGridNode } from "./text-grid-node.ts";
 import { viewHeadJson } from "./view-props.ts";
-import { wireJson } from "./wire.ts";
+import { wireCount, wireJson } from "./wire.ts";
 
 interface TextNodeProps {
   /** Only to address the node in a patch; sent to a patching host only. */
@@ -172,7 +173,7 @@ interface DotsNode {
 }
 
 /** Every node but a view, whose head `view-props.ts` writes as text. */
-type TreeNode = TextNode | InputNode | SvgNode | ImageNode | DotsNode | EmbedNode;
+type TreeNode = TextNode | InputNode | SvgNode | ImageNode | DotsNode | TextGridNode | EmbedNode;
 
 /** A weight as the host names it; `normal` (400) is left out of the node. */
 const WEIGHT: Record<NonNullable<TextStyle["fontWeight"]>, FontWeightName | "normal"> = {
@@ -260,6 +261,8 @@ function head(
       return serializeImage(node, id, options.imageErrors === true);
     case "dots":
       return serializeDots(node, id);
+    case "textgrid":
+      return serializeTextGrid(node, id);
     case "embed":
       return serializeEmbed(node);
   }
@@ -297,28 +300,21 @@ function serializeImage(
   return { type: "image", props };
 }
 
-/** A count as the host takes it: a whole number from 0. */
-function count(value: number | undefined): number | undefined {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.max(0, Math.floor(value))
-    : undefined;
-}
-
 function serializeDots(instance: DotsInstance, id: string | undefined): DotsNode {
   const p = instance.props;
   const props: DotsNode["props"] = {
     ...(id === undefined ? {} : { id }),
-    count: count(p.count) ?? 0,
+    count: wireCount(p.count) ?? 0,
     pitch: p.pitch,
     radius: p.radius,
   };
-  const rows = count(p.rows);
+  const rows = wireCount(p.rows);
   if (rows !== undefined) props.rows = rows;
-  const lit = count(p.lit);
+  const lit = wireCount(p.lit);
   if (lit !== undefined) props.lit = lit;
   if (p.color) props.color = p.color;
   if (p.unlitColor) props.unlitColor = p.unlitColor;
-  const head = count(p.head);
+  const head = wireCount(p.head);
   if (head !== undefined) props.head = head;
   if (p.headColor) props.headColor = p.headColor;
   if (p.headRing) props.headRing = true;

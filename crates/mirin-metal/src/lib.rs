@@ -49,6 +49,7 @@ mod scrollbar;
 mod selection;
 mod sim;
 mod surface;
+mod text_grid;
 mod text_mode;
 mod titlebar;
 #[cfg(target_os = "linux")]
@@ -79,6 +80,7 @@ pub use render::STATE_LOOKS_MARKER;
 pub use scroll::{ScrollCommand, ScrollPosition, SCROLL_MARKER};
 pub use sim::{LayoutNode, SimCommand, Step, ACTIVATION_MARKER};
 pub use surface::{parse_surface, Surface, EXCLUSIVE_ZONE_MARKER, OPAQUE_SURFACE_MARKER};
+pub use text_grid::{GridSpan, TextGridProps, Underline, TEXT_GRID_MARKER};
 pub use titlebar::{Chrome, Controls, TitleBar};
 pub use tree::{
     parse_tree, Align, Direction, InputProps, InputRun, Justify, NodeSpec, SelectionRange,

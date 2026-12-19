@@ -33,6 +33,13 @@ export function wireNumber(value: number): string | undefined {
   return Number.isFinite(value) ? String(value) : undefined;
 }
 
+/** A whole number from 0, as the host counts; undefined for one it cannot read. */
+export function wireCount(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.floor(value))
+    : undefined;
+}
+
 function wireSafe(_key: string, value: unknown): unknown {
   // A list is read by position (a grid's tracks, a text's runs), so one with an
   // entry the host cannot read is left out whole: JSON would write `null` in

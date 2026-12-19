@@ -151,6 +151,12 @@ export interface NativeHostOptions {
    * one of `fonts`, or an installed family; else the words' own display cut.
    */
   displayFont?: string;
+  /**
+   * The family `fontFamily: "monospace"` and `<TextGrid>` are set in
+   * (`MIRIN_METAL_MONO_FONT`): one of `fonts`, or an installed family; else
+   * fontconfig's `monospace`, Menlo on macOS and Consolas on Windows.
+   */
+  monoFont?: string;
   /** Extra environment for the host process. */
   env?: Record<string, string>;
   /**
