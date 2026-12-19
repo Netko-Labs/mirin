@@ -68,6 +68,7 @@ use uuid::Uuid;
 pub(crate) mod a11y;
 // mirin: share atlas and raster bounds lookups within a draw.
 mod glyph_tiles;
+mod grid_glyphs; // mirin: paint a fixed-cell run with one clip and baseline.
 mod prompts;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -6050,18 +6051,8 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
-        // mirin: what a retained subtree being drawn anew rounds.
-        self.retained_round_half(
-            0,
-            glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32,
-            SUBPIXEL_VARIANTS_X as f32,
-        );
-        let quantized_x = round_half_toward_zero(glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32)
-            / SUBPIXEL_VARIANTS_X as f32;
-        let x = PlacedGlyphX {
-            pixel: ScaledPixels(quantized_x.trunc()),
-            variant: (quantized_x.fract() * SUBPIXEL_VARIANTS_X as f32) as u8,
-        };
+        // mirin: share placement and retained rounding with cell-grid runs.
+        let x = self.grid_glyph_x(glyph_origin.x);
         self.paint_placed_glyph(x, glyph_origin.y, font_id, glyph_id, font_size, color)
     }
 
@@ -6128,7 +6119,10 @@ impl Window {
         );
         let integer_origin = point(x.pixel, ScaledPixels(quantized_y.trunc()));
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size);
-        let dilation = self.text_system().glyph_dilation_for_color(color);
+        // mirin: foreground colour usually stays the same across a run.
+        let dilation = self.glyph_tiles.dilation(color, |color| {
+            self.text_system.glyph_dilation_for_color(color)
+        });
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
@@ -6176,6 +6170,7 @@ impl Window {
     }
 
     // mirin: the same glyph in one draw needs the text and atlas locks once.
+    #[inline]
     fn glyph_tile(
         &mut self,
         params: RenderGlyphParams,

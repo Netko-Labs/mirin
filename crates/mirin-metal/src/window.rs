@@ -199,6 +199,8 @@ pub(crate) struct RootView {
     /// While a view's children are rendered: the group its texts' hover
     /// color follows, when it is theirs (`render/looks.rs`).
     pub(crate) text_group: Option<sumi::SharedString>,
+    /// Font and shape lookups shared by fixed-cell rows built in this frame.
+    pub(crate) grid: crate::text_grid::Frame,
     /// Virtualized long lists, by id (`list.rs`).
     pub(crate) lists: HashMap<String, VirtualList>,
     /// Views that take raw keys (`onKeyDown`), by id.
@@ -282,6 +284,7 @@ impl RootView {
             embeds: crate::embed::Embeds::default(),
             keeps_length: false,
             text_group: None,
+            grid: Default::default(),
             lists: HashMap::new(),
             key_targets: HashMap::new(),
             drag_candidate: None,
@@ -575,6 +578,7 @@ impl Render for RootView {
         }
         let tree = Rc::clone(self.tree.tree());
         self.text_group = None;
+        self.grid = Default::default();
         self.pulses.begin(cx.background_executor().now());
         self.caret_blink.begin();
         #[cfg(target_os = "macos")]

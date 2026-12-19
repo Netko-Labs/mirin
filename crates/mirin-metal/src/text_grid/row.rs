@@ -136,9 +136,11 @@ impl Row {
 
     fn add_text(&mut self, span: &GridSpan, color: Hsla) {
         let start = self.text.len();
-        let one_wide =
-            span.width == 2 && !span.text.is_ascii() && sumi::is_single_grapheme(&span.text);
-        if !one_wide && span.text.chars().count() == span.width as usize {
+        // Only two scalars in two cells can be ambiguous. A single Han
+        // character already takes the centred path without segmentation.
+        if span.text.chars().count() == span.width as usize
+            && !(span.width == 2 && !span.text.is_ascii() && sumi::is_single_grapheme(&span.text))
+        {
             let mut ascii = None;
             for (character, x) in span.text.chars().zip(span.x..=u32::MAX) {
                 if character.is_ascii_graphic() {
@@ -240,11 +242,11 @@ impl Row {
                 .get(index)
                 .is_some_and(|cluster| cluster.start <= byte && byte < cluster.end)
         };
-        if covers(next) {
-            return Some(next);
-        }
         if last.is_some_and(covers) {
             return last;
+        }
+        if covers(next) {
+            return Some(next);
         }
         // A space is usually between these two runs. Search only for
         // reordered glyphs or jumps over one or more runs.

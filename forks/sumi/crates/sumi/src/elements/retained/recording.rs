@@ -264,6 +264,7 @@ impl Window {
 
     /// A position is rounded to the device pixel nearest (halves toward
     /// zero) while painting; `axis` 0 is across. For `&self` painting.
+    #[inline] // mirin: let glyphs share the scale and skip absent recordings.
     pub(crate) fn retained_round_half(&self, axis: usize, device: f32, units: f32) {
         if let Some(mut steady) = self.retained_paint_steadiness.get() {
             // Exactly on a half by exact arithmetic only where scaling is.

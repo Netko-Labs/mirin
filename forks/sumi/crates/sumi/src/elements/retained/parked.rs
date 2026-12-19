@@ -146,7 +146,12 @@ impl Window {
         let hitboxes = prepaint.start.hitboxes_index..prepaint.end.hitboxes_index;
         let operations = paint.start.scene_index..paint.end.scene_index;
         let listeners = paint.start.mouse_listeners_index..paint.end.mouse_listeners_index;
-        let cost = hitboxes.len() + operations.len() + listeners.len();
+        // mirin: a single operation may own a whole row of glyphs.
+        let drawings = self.rendered_frame.scene.paint_operations[operations.clone()]
+            .iter()
+            .map(PaintOperation::parking_cost)
+            .sum::<usize>();
+        let cost = hitboxes.len() + drawings + listeners.len();
         if cost > BUDGET / 2 {
             return None;
         }

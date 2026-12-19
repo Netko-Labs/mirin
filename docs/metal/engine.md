@@ -78,6 +78,36 @@ on both macOS and Linux ARM64. The timings here come from the Mac.
   walks forward once, restarting if a reordered glyph asks for an earlier
   byte.
 
+### Grid work per draw (2026-12-19)
+
+A 120 Hz display gives the whole pipeline 8.33 ms between refreshes.
+The host can save work at three different points.
+
+- The [patch reader](../../crates/mirin-metal/src/patch/ops/grid.rs)
+  accepts the renderer's single-line grid form with unsigned cell
+  indices and unescaped strings. Serde decodes the header and any row
+  outside that form. The entire patch must parse before it can change
+  the document. This leaves the wire format and negotiation unchanged.
+- The host sizes a grid canvas directly and keeps the wrapper when a
+  grid needs opacity. Row canvases created together can share one pen
+  at the same scale, cell dimensions and type size. Horizontal positions
+  require the same immutable line layout, cell geometry and origin.
+  Each row supplies its own baseline, glyph substitutions and colours.
+- Sumi verifies the complete raster key on every tile hit. One draw
+  holds at most 512 entries. Visible monochrome glyphs in a layer can
+  share a [paint operation](../../forks/sumi/crates/sumi/src/scene/grid.rs).
+  A move rechecks each glyph against the new mask and keeps the operation
+  in its original slot so that nested retained ranges stay valid. The
+  offscreen budget includes the run's allocated capacity. Individual
+  glyphs still appear in scene comparisons. Emoji and subpixel text keep
+  their usual raster and placement paths.
+
+The parser check is available with `cargo test --locked --lib --release
+grid_parse_time -- --ignored --nocapture --test-threads=1` from the
+Rust host crate. A frame trace measures construction. To measure visible
+delivery separately, Latty can replay grid updates at fixed deadlines
+and match row markers to compositor timestamps.
+
 ### Frame construction with Bun 1.5 (2026-12-19)
 
 We compared `350d7b01` with `10d9d709` on the same M3 Pro. Latty sent

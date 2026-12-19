@@ -1,5 +1,7 @@
 //! The patch wire format: `{"patch":[op, …]}`, ops applied in order.
 
+mod grid;
+
 use serde::Deserialize;
 
 use crate::tree::NodeSpec;
@@ -53,11 +55,12 @@ fn general(line: &str) -> Result<Vec<PatchOp>, serde_json::Error> {
 /// The renderer often sends a whole screen of textgrid sets. Both tagged
 /// enums buffer a generic copy of the nested spans before deserializing them.
 /// Recognize only the exact envelope emitted by TreeSync, including its
-/// numeric IDs. Serde still parses every prop, span and string. Any other
-/// spelling, mixed commit or error goes through the general parser in full.
+/// numeric IDs. A simple row has a fixed field sequence. All other props
+/// go through Serde. A mixed commit or error retries the entire patch.
 fn grid_sets(line: &str) -> Option<Vec<PatchOp>> {
     let mut rest = line.strip_prefix(r#"{"patch":["#)?;
     let mut sets = Vec::new();
+    let mut last_length = 0;
     loop {
         rest = rest.strip_prefix(r#"{"op":"set","id":""#)?;
         let (id, tail) = rest.split_once('"')?;
@@ -68,12 +71,17 @@ fn grid_sets(line: &str) -> Option<Vec<PatchOp>> {
         if !rest.starts_with('{') {
             return None;
         }
-        let mut props =
-            serde_json::Deserializer::from_str(rest).into_iter::<crate::tree::TextGridProps>();
-        let node = NodeSpec::TextGrid {
-            props: props.next()?.ok()?,
+        let (props, tail) = match grid::row(rest, last_length) {
+            Some(row) => row,
+            None => {
+                let mut stream = serde_json::Deserializer::from_str(rest)
+                    .into_iter::<crate::tree::TextGridProps>();
+                (stream.next()?.ok()?, rest.get(stream.byte_offset()..)?)
+            }
         };
-        rest = rest.get(props.byte_offset()..)?.strip_prefix("}}")?;
+        last_length = props.lines.first().map_or(0, Vec::len);
+        let node = NodeSpec::TextGrid { props };
+        rest = tail.strip_prefix("}}")?;
         sets.push(PatchOp::Set {
             id: id.to_owned(),
             node: Box::new(node),
@@ -161,7 +169,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         let rows = (1..=43)
-            .map(|id| format!(r#"{{"op":"set","id":"{id}","node":{{"type":"textgrid","props":{{"id":"{id}","columns":172,"lines":[[{row}]]}}}}}}"#))
+            .map(|id| format!(r#"{{"op":"set","id":"{id}","node":{{"type":"textgrid","props":{{"id":"{id}","columns":172,"cellWidth":8,"cellHeight":18,"lines":[[{row}]],"size":13}}}}}}"#))
             .collect::<Vec<_>>().join(",");
         let input = format!(r#"{{"patch":[{rows}]}}"#);
         assert_eq!(grid_sets(&input).unwrap(), general(&input).unwrap());

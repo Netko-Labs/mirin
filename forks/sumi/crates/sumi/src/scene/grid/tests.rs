@@ -1,0 +1,178 @@
+//! mirin: compare grouped rows with the existing individual sprite path,
+//! including layer order, clip changes and retained replay.
+use super::*;
+use crate::{
+    AtlasTextureId, AtlasTextureKind, AtlasTile, ContentMask, Quad, SpriteAnimationId,
+    TestAppContext, TileId, TransformationMatrix, point, size,
+};
+
+fn rect(x: f32, width: f32) -> Bounds<ScaledPixels> {
+    Bounds {
+        origin: point(ScaledPixels(x), ScaledPixels(2.)),
+        size: size(ScaledPixels(width), ScaledPixels(9.)),
+    }
+}
+
+fn quad() -> Quad {
+    Quad {
+        bounds: rect(5., 18.),
+        content_mask: ContentMask {
+            bounds: rect(0., 50.),
+        },
+        ..Default::default()
+    }
+}
+
+fn fresh(group: bool, width: f32, nested: bool) -> Scene {
+    let mut scene = Scene::default();
+    let clip = ContentMask {
+        bounds: rect(2., width),
+    };
+    let mut reach = SceneReach::new(clip, rect(0., 28.));
+    reach.own = Some(rect(1., 43.));
+    scene.reach = Some(reach);
+    scene.insert_primitive(quad());
+    scene.push_layer();
+    if nested {
+        scene.push_layer();
+    }
+    let mut glyphs = Vec::new();
+    for i in 0..8 {
+        glyphs.push(MonochromeSprite {
+            order: 0,
+            animation: SpriteAnimationId::glyph_variant((i % 4) as u8),
+            bounds: rect(i as f32 * 6., 8.),
+            content_mask: clip,
+            color: crate::white().opacity((i + 1) as f32 / 8.),
+            tile: AtlasTile {
+                texture_id: AtlasTextureId {
+                    index: i % 2,
+                    kind: AtlasTextureKind::Monochrome,
+                },
+                tile_id: TileId(i),
+                padding: 0,
+                bounds: Default::default(),
+            },
+            transformation: TransformationMatrix::unit(),
+        });
+    }
+    if group {
+        scene.insert_grid_glyphs(glyphs);
+    } else {
+        for glyph in glyphs {
+            scene.insert_primitive(glyph);
+        }
+    }
+    if nested {
+        scene.pop_layer();
+    }
+    scene.insert_primitive(quad());
+    scene.pop_layer();
+    scene.insert_primitive(quad());
+    scene.finish();
+    scene
+}
+
+fn same(left: &Scene, right: &Scene) {
+    assert_eq!(left.describe(), right.describe());
+    assert_eq!(left.stacking(), right.stacking());
+    let reach = |scene: &Scene| {
+        let info = scene.reach.as_ref().unwrap();
+        (info.extent, info.left_out, info.pinned)
+    };
+    assert_eq!(reach(left), reach(right));
+    assert_eq!(
+        left.monochrome_sprites.len(),
+        right.monochrome_sprites.len()
+    );
+    for (a, b) in left
+        .monochrome_sprites
+        .iter()
+        .zip(&right.monochrome_sprites)
+    {
+        assert_eq!(a.tile, b.tile);
+        assert_eq!(a.animation, b.animation);
+        assert_eq!(a.bounds, b.bounds);
+        assert_eq!(a.content_mask, b.content_mask);
+        assert_eq!(a.color, b.color);
+    }
+}
+
+#[test]
+fn parking_counts_sprites_even_when_a_grid_uses_fewer_operations() {
+    let grouped = fresh(true, 45., true);
+    let individual = fresh(false, 45., true);
+    assert!(grouped.len() < individual.len());
+    let cost: usize = grouped
+        .paint_operations
+        .iter()
+        .map(PaintOperation::parking_cost)
+        .sum();
+    assert!(cost >= individual.len());
+}
+
+#[sumi::test]
+fn visible_and_hidden_runs_keep_their_ink_on_copy_and_move(cx: &mut TestAppContext) {
+    cx.add_empty_window().draw(
+        point(crate::px(0.), crate::px(0.)),
+        size(crate::px(80.), crate::px(30.)),
+        |window, _| {
+            let map = window.copy_masks(0..0, None);
+            for nested in [false, true] {
+                for width in [45., 12.] {
+                    let single = fresh(false, width, nested);
+                    let grouped = fresh(true, width, nested);
+                    let has_run = grouped
+                        .paint_operations
+                        .iter()
+                        .any(|op| matches!(op, PaintOperation::Glyphs(..)));
+                    assert_eq!(has_run, width == 45.);
+                    same(&single, &grouped);
+                    for together in [false, true] {
+                        for by in [
+                            None,
+                            Some(point(ScaledPixels(-14.), ScaledPixels(3.))),
+                            Some(point(ScaledPixels(-100.), ScaledPixels(0.))),
+                        ] {
+                            let copy = |source: &Scene, offset| {
+                                let mut scene = Scene::default();
+                                let outer = ContentMask {
+                                    bounds: rect(0., 40.),
+                                };
+                                scene.reach = Some(SceneReach::new(outer, rect(0., 44.)));
+                                scene.insert_primitive(quad());
+                                scene.replay_placed(
+                                    0..source.len(),
+                                    source,
+                                    Placing {
+                                        map: &map,
+                                        by: offset,
+                                        absorbed: false,
+                                    },
+                                    together,
+                                );
+                                scene.insert_primitive(quad());
+                                scene.finish();
+                                scene
+                            };
+                            let replayed = copy(&grouped, by);
+                            // Siblings' retained ranges must remain at their original offsets.
+                            assert_eq!(replayed.len(), grouped.len() + 2);
+                            let scalar = copy(&single, by);
+                            same(&scalar, &replayed);
+                            // Hidden glyphs stay in the recording. A stationary
+                            // copy, a second move and the move back all keep
+                            // the same mask, colour and order as the scalar path.
+                            for offset in [None, by, by.map(|d| point(-d.x, -d.y))] {
+                                let next = copy(&replayed, offset);
+                                assert_eq!(next.len(), replayed.len() + 2);
+                                same(&copy(&scalar, offset), &next);
+                            }
+                        }
+                    }
+                }
+            }
+            crate::div()
+        },
+    );
+}

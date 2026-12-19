@@ -61,6 +61,7 @@ pub(super) struct Menlo {
     faces: Vec<Alphabet>,
     disabled: bool,
     pattern: String,
+    validated: Option<Arc<LineLayout>>,
 }
 
 impl Menlo {
@@ -89,6 +90,15 @@ impl Menlo {
             }
         }
         let line = system.layout_grid_line(&self.pattern, size, runs);
+        // The layout cache keys the exact masked bytes, face runs and
+        // size. A shared layout already passed the same index checks.
+        if self
+            .validated
+            .as_ref()
+            .is_some_and(|last| Arc::ptr_eq(last, &line))
+        {
+            return Some(line);
+        }
         // A substitution must never cross a ligature, move to a fallback
         // face or change the original byte indices.
         let mut indices = text.char_indices();
@@ -106,7 +116,11 @@ impl Menlo {
                 }
             }
         }
-        indices.next().is_none().then_some(line)
+        if indices.next().is_some() {
+            return None;
+        }
+        self.validated = Some(line.clone());
+        Some(line)
     }
 }
 

@@ -81,7 +81,7 @@ pub(crate) fn render_node(
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
         NodeSpec::Dots { props } => crate::dots::render_dots(props),
-        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props),
+        NodeSpec::TextGrid { props } => crate::text_grid::render_text_grid(props, &mut view.grid),
         NodeSpec::Embed { props } => crate::embed::render_embed(props, view, cx),
     }
 }

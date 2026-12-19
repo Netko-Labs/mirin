@@ -11,6 +11,10 @@ mod advances;
 mod lines;
 #[cfg(target_os = "macos")]
 mod menlo;
+mod positions;
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use sumi::{
     font, point, px, Bounds, FontId, FontRun, FontStyle, FontWeight, Pixels, Point, Window,
@@ -20,23 +24,61 @@ use super::row::Row;
 use crate::render::mono_family;
 
 /// A cell's size and its text's, in px.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Cell {
     pub width: f32,
     pub height: f32,
     pub size: f32,
 }
 
-pub(super) fn paint(rows: &[Row], cell: Cell, origin: Point<Pixels>, window: &mut Window) {
-    let mut pen = Pen::new(cell, origin, window);
-    window.paint_layer(|window| {
-        for (line, row) in rows.iter().enumerate() {
-            for fill in &row.fills {
-                let bounds = pen.cells(line, fill.x, fill.width);
-                window.paint_quad(sumi::fill(bounds, fill.color));
+/// The canvases built together own the pen until the last one paints.
+/// A frame without any grids allocates nothing.
+#[derive(Default)]
+pub(crate) struct Frame(Weak<RefCell<Option<Pen>>>);
+
+pub(super) struct Painter(Rc<RefCell<Option<Pen>>>);
+
+impl Frame {
+    pub(super) fn painter(&mut self) -> Painter {
+        let shared = self.0.upgrade().unwrap_or_else(|| {
+            let pen = Rc::default();
+            self.0 = Rc::downgrade(&pen);
+            pen
+        });
+        Painter(shared)
+    }
+}
+
+impl Painter {
+    pub(super) fn paint(
+        self,
+        rows: &[Row],
+        cell: Cell,
+        origin: Point<Pixels>,
+        window: &mut Window,
+    ) {
+        let mut pen = self
+            .0
+            .take()
+            .filter(|pen| pen.cell == cell && pen.scale == window.scale_factor())
+            .unwrap_or_else(|| Pen::new(cell, origin, window));
+        pen.origin = origin;
+        paint(rows, &mut pen, window);
+        self.0.replace(Some(pen));
+    }
+}
+
+fn paint(rows: &[Row], pen: &mut Pen, window: &mut Window) {
+    if rows.iter().any(|row| !row.fills.is_empty()) {
+        window.paint_layer(|window| {
+            for (line, row) in rows.iter().enumerate() {
+                for fill in &row.fills {
+                    let bounds = pen.cells(line, fill.x, fill.width);
+                    window.paint_quad(sumi::fill(bounds, fill.color));
+                }
             }
-        }
-    });
+        });
+    }
     window.paint_layer(|window| {
         for (line, row) in rows.iter().enumerate() {
             for run in &row.shapes {
@@ -57,6 +99,8 @@ struct Pen {
     scale: f32,
     faces: [Option<FontId>; 4],
     runs: Vec<FontRun>,
+    last_shape: Option<lines::LastShape>,
+    positions: positions::Positions,
     #[cfg(target_os = "macos")]
     menlo: menlo::Menlo,
     /// A light line, in device pixels.
@@ -83,6 +127,8 @@ impl Pen {
             scale,
             faces: [Some(mono), None, None, None],
             runs: Vec::new(),
+            last_shape: None,
+            positions: positions::Positions::default(),
             #[cfg(target_os = "macos")]
             menlo: menlo::Menlo::default(),
             light: ((cell.size * scale / 15.0).round() as i32).max(1),
@@ -133,50 +179,31 @@ impl Pen {
         let layout = template.unwrap_or_else(original);
         #[cfg(not(target_os = "macos"))]
         let layout = original();
-        let mut advance = advances::widths(&layout);
         let top = f32::from(self.origin.y) + line as f32 * self.cell.height;
         let baseline = window.pixel_snap(px(top + self.baseline));
-        // A cluster can cover several ASCII cells. Multiple glyphs for
-        // the same cell share its shift and keep their relative positions.
-        let mut last: Option<(usize, u32, Pixels)> = None;
-        for run in &layout.runs {
+        let positions = self
+            .positions
+            .line(row, &layout, self.cell.width, self.origin.x);
+        let glyphs = positions.iter().map(|glyph| {
+            let at = point(glyph.x, baseline + glyph.y);
+            let id = glyph.id;
             #[cfg(target_os = "macos")]
-            let alphabet = substitute
-                .then(|| self.menlo.alphabet(run.font_id))
-                .flatten();
-            for glyph in &run.glyphs {
-                let Some(index) = row.glyph_cluster(glyph.index, last.map(|(i, _, _)| i)) else {
-                    continue;
-                };
-                let cluster = &row.clusters[index];
-                let cell = cluster.column(glyph.index);
-                let shift = match last {
-                    Some((was, x, shift)) if was == index && x == cell => shift,
-                    _ => {
-                        let mut column = px(cell as f32 * self.cell.width);
-                        if cluster.is_centred {
-                            let cells = px(cluster.width as f32 * self.cell.width);
-                            column += (cells - advance(cluster.start, cluster.end)) / 2.0;
-                        }
-                        column - glyph.position.x
-                    }
-                };
-                last = Some((index, cell, shift));
-                let at = point(
-                    self.origin.x + shift + glyph.position.x,
-                    baseline + glyph.position.y,
-                );
-                // A glyph that can't be rasterised is left out, as text does.
-                let _ = if glyph.is_emoji {
-                    window.paint_emoji(at, run.font_id, glyph.id, layout.font_size)
-                } else {
-                    let id = glyph.id;
-                    #[cfg(target_os = "macos")]
-                    let id = alphabet.map_or(id, |bank| bank.lookup(&row.text, glyph.index, id));
-                    window.paint_glyph(at, run.font_id, id, layout.font_size, cluster.color)
-                };
-            }
-        }
+            let id = if substitute {
+                self.menlo
+                    .alphabet(glyph.face)
+                    .map_or(id, |bank| bank.lookup(&row.text, glyph.index, id))
+            } else {
+                id
+            };
+            (
+                at,
+                glyph.face,
+                id,
+                row.clusters[glyph.cluster].color,
+                glyph.emoji,
+            )
+        });
+        window.paint_grid_run(layout.font_size, glyphs);
     }
 }
 
