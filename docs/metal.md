@@ -814,11 +814,12 @@ patches change it in place, in order (section "Patches").
   again once its driver is done, until a round brings nothing new
   (`bench/layout-check.tsx`).
 - Check mode: `MIRIN_METAL_CHECK=1` in the host's environment, for a window
-  a check drives (`src/check.rs`). The window hears only simulated input:
-  what the platform delivers (the person's pointer crossing the window,
-  their keyboard) is dropped in the GPUI fork, and the pointer is at the
-  origin until a simulated move, and again after a resize, as it is for a
-  window no pointer entered. Whether the window is the active one and
+  a check drives (`src/check.rs`). The window hears only simulated input
+  from its first draw. The host enables this inside the window builder
+  because sumi draws the root before returning the window handle. A real
+  pointer over the opening window cannot cause a hover event. The simulated
+  pointer starts at the origin until a move and returns there on resize.
+  Whether the window is the active one and
   whether the pointer is over it are the platform's word too and are not
   heard: the window counts as active, with no pointer over it, for as long
   as the check lasts (a focus ring shows, as in a window a person is
