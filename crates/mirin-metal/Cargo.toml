@@ -71,11 +71,10 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 
 # Use sumi's Win32 bindings for the host's UI-thread message loop and taskbar.
 [target.'cfg(target_os = "windows")'.dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
 raw-window-handle = "0.6"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_System_Pipes", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Ole",
+    "Win32_System_Threading", "Win32_System_Pipes", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Ole",
     "Win32_UI_Shell_Common", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
 

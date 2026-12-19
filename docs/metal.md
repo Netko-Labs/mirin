@@ -2291,19 +2291,29 @@ Frames arrive independently of React updates. The host redraws the path to
 each embed when the producer sends a frame, even if the tree is unchanged.
 Other branches can still reuse their retained drawing.
 
-**Windows software frames.** The driver listens on a local byte-mode named pipe.
+**Windows native frames.** The driver listens on a local byte-mode named pipe.
 The `socket` value is `\\.\pipe\mirin-embed-<id>#<token>`, with an independent
 random 32-hex-digit id and token. Only the part before `#` names the pipe.
 The host writes the 32 ASCII token bytes first. The driver must verify them
-before accepting input or sending frames. Each direction prefixes each
-payload with its length in bytes as a little-endian `u32`.
+before accepting input or sending frames. Use a trusted producer running
+under the same Windows account. The host duplicates each resource into its
+own process. An embed invalidates its view independently of tree updates.
 
-The driver sends one JPEG per payload (up to 16 MiB, dimensions up to
-8192 pixels per axis, subject to decoder memory limits). The host keeps
-the newest decoded frame, uploads it as a software image and sends the
-`configure`, `pointer`, `scroll`, `focus` and `key` messages defined below.
-There are no GPU buffer, selection or presentation messages on this transport.
-An embed invalidates its containing view independently of tree updates.
+The driver sends fixed 36-byte messages. Each contains nine little-endian
+`u32` words. Send `TSF1` (0x31465354), kind, owner PID, handle value, width,
+height, row pitch in bytes, byte offset, and a nonzero lease number. Kind 1
+identifies a read-only BGRA mapping. Kind 2 identifies a shared BGRA D3D11
+texture with an NT handle and a keyed mutex using key zero. Crops use the
+same byte coordinates in both modes. Dimensions are limited to 8192 per
+axis. Mirin updates one texture per stream and retains it for redraws.
+
+The host prefixes each reply with its byte length as a little-endian `u32`.
+It sends the `configure`, `pointer`, `scroll`, `focus` and `key` messages below,
+plus `[30, lease, failed]` (three little-endian words) on release. On failure
+retry using a mapping. Hold the producer resource and its contents stable
+until release or disconnect. Allow two outstanding leases so a new frame
+can replace the last one, which stays leased for device recovery. The host
+may skip intermediate pictures. Selection messages are Linux-only.
 
 **Linux GPU frames.** `crates/mirin-metal/src/embed/` connects (and connects
 again whenever the producer goes), and `Window::paint_dmabuf` in sumi

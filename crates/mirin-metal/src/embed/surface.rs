@@ -44,6 +44,9 @@ pub(crate) enum FrameImage {
     Shared(super::iosurface::Surface),
     #[cfg(target_os = "macos")]
     Layer(u32),
+    #[cfg(target_os = "windows")]
+    Native(Arc<super::link::Lease>),
+    #[cfg(not(target_os = "windows"))]
     Software(Arc<sumi::RenderImage>),
 }
 
@@ -75,6 +78,7 @@ struct Embed {
     painted: Cell<Option<u64>>,
     releasing: Cell<Option<u64>>,
     // Only one software frame needs an atlas tile across repaints.
+    #[cfg(not(target_os = "windows"))]
     software: RefCell<Option<Arc<sumi::RenderImage>>>,
     /// The renderer couldn't import a buffer (said once).
     refused: Cell<bool>,
@@ -141,6 +145,7 @@ impl Embeds {
             releasing: Cell::new(None),
             #[cfg(target_os = "macos")]
             layer: RefCell::new(None),
+            #[cfg(not(target_os = "windows"))]
             software: RefCell::new(None),
             refused: Cell::new(false),
             said: RefCell::new(None),
@@ -533,17 +538,20 @@ impl Embed {
         for id in gone {
             window.release_dmabuf(id);
         }
-        let next = match frame.as_ref().map(|f| &f.image) {
-            Some(FrameImage::Software(image)) => Some(Arc::clone(image)),
-            _ => None,
-        };
-        let previous = self.software.replace(next.clone());
-        let previous_was_software = previous.is_some();
-        if let Some(previous) = previous {
-            if !next.is_some_and(|current| Arc::ptr_eq(&current, &previous)) {
-                let _ = window.drop_image(previous);
+        #[cfg(not(target_os = "windows"))]
+        let previous_was_software = {
+            let next = match frame.as_ref().map(|f| &f.image) {
+                Some(FrameImage::Software(image)) => Some(Arc::clone(image)),
+                _ => None,
+            };
+            let previous = self.software.replace(next.clone());
+            if let Some(previous) = &previous {
+                if !next.is_some_and(|current| Arc::ptr_eq(&current, previous)) {
+                    let _ = window.drop_image(Arc::clone(previous));
+                }
             }
-        }
+            previous.is_some()
+        };
         let Some(frame) = frame else {
             return;
         };
@@ -577,6 +585,11 @@ impl Embed {
                 image.paint(window, draw, corners);
                 Ok(true)
             }
+            #[cfg(target_os = "windows")]
+            FrameImage::Native(lease) => {
+                lease.paint(|surface| window.paint_windows_frame(draw, corners, surface))
+            }
+            #[cfg(not(target_os = "windows"))]
             FrameImage::Software(image) => window
                 .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
                 .map(|()| true),
@@ -623,6 +636,9 @@ impl Embed {
             self.painted.set(Some(buffer));
             return;
         }
+        #[cfg(target_os = "windows")]
+        self.painted.set(Some(buffer));
+        #[cfg(not(target_os = "windows"))]
         match self.painted.replace(Some(buffer)) {
             Some(previous) if previous != buffer && previous_was_software => {
                 // The host owns a snapshot. No GPU submission reads the

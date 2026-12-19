@@ -1941,6 +1941,21 @@ impl From<RenderImageParams> for AtlasKey {
     }
 }
 
+/// mirin: a leased BGRA surface. The owner identifies a stream across frames.
+/// The producer keeps the resource stable until the consumer drops the lease.
+#[cfg(target_os = "windows")]
+#[allow(missing_docs)]
+pub struct WindowsFrame {
+    pub owner: std::sync::Arc<()>,
+    pub sequence: u64,
+    pub handle: std::os::windows::io::OwnedHandle,
+    pub dxgi: bool,
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub offset: u32,
+}
+
 #[expect(missing_docs)]
 pub trait PlatformAtlas {
     /// The builder runs with the atlas locked and must not re-enter the same atlas.
@@ -1950,6 +1965,12 @@ pub trait PlatformAtlas {
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>>;
     fn remove(&self, key: &AtlasKey);
+
+    /// mirin: copy a leased native Windows surface into a reusable sprite.
+    #[cfg(target_os = "windows")]
+    fn import_windows_frame(&self, _frame: &WindowsFrame) -> Result<Option<AtlasTile>> {
+        Ok(None)
+    }
 
     /// mirin: the tile showing `image`, a buffer another process drew into,
     /// imported on first use and kept by [`DmaBufImage::id`] until
