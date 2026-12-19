@@ -13,7 +13,7 @@ use super::shapes::is_shape;
 use super::{GridSpan, Underline};
 use crate::tree::parse_color;
 
-/// One character, or one cluster, and the columns it is drawn in.
+/// One grapheme or a run of ASCII cells sharing a colour and byte stride.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Cluster {
     /// Its bytes in the row's text.
@@ -24,6 +24,17 @@ pub(super) struct Cluster {
     /// Centred in its columns, not set from the first.
     pub is_centred: bool,
     pub color: Hsla,
+}
+
+impl Cluster {
+    /// A non-centred run wider than one cell is printable ASCII.
+    pub(super) fn column(&self, byte: usize) -> u32 {
+        if self.is_centred || self.width == 1 {
+            self.x
+        } else {
+            self.x + (byte - self.start) as u32
+        }
+    }
 }
 
 /// The same box-drawing or block character in columns beside each other.
@@ -75,7 +86,7 @@ impl Row {
         let bytes = spans.iter().map(|span| span.text.len()).sum();
         let mut row = Row {
             text: String::with_capacity(bytes),
-            clusters: Vec::with_capacity(bytes.min(512)),
+            clusters: Vec::with_capacity(spans.len().min(bytes).min(512)),
             ..Row::default()
         };
         for span in spans {
@@ -128,7 +139,16 @@ impl Row {
         let one_wide =
             span.width == 2 && !span.text.is_ascii() && sumi::is_single_grapheme(&span.text);
         if !one_wide && span.text.chars().count() == span.width as usize {
+            let mut ascii = None;
             for (character, x) in span.text.chars().zip(span.x..=u32::MAX) {
+                if character.is_ascii_graphic() {
+                    ascii.get_or_insert((self.text.len(), x));
+                    self.text.push(character);
+                    continue;
+                }
+                if let Some((begin, first)) = ascii.take() {
+                    self.push_ascii(begin, first, color);
+                }
                 if is_shape(character) {
                     self.add_shape(character, x, color);
                 } else if !character.is_whitespace() && !character.is_control() {
@@ -138,11 +158,28 @@ impl Row {
                 // It keeps the characters around it apart when they are shaped.
                 self.text.push(' ');
             }
+            if let Some((begin, first)) = ascii {
+                self.push_ascii(begin, first, color);
+            }
         } else if !span.text.trim().is_empty() {
             let characters = span.text.chars().filter(|c| !c.is_control());
             self.add_cluster(characters, span.x, span.width, true, color);
         }
         self.add_font(self.text.len() - start, span);
+    }
+
+    // Every byte in this run is a graphic ASCII cell. Blanks, shape
+    // placeholders and controls stay in the shaping string as separators.
+    fn push_ascii(&mut self, start: usize, x: u32, color: Hsla) {
+        let end = self.text.len();
+        self.clusters.push(Cluster {
+            start,
+            end,
+            x,
+            width: (end - start) as u32,
+            is_centred: false,
+            color,
+        });
     }
 
     fn add_cluster(
@@ -208,6 +245,13 @@ impl Row {
         }
         if last.is_some_and(covers) {
             return last;
+        }
+        // A space is usually between these two runs. Search only for
+        // reordered glyphs or jumps over one or more runs.
+        if self.clusters.get(next).is_none_or(|c| byte < c.start)
+            && last.is_none_or(|i| self.clusters.get(i).is_some_and(|c| byte >= c.end))
+        {
+            return None;
         }
         self.cluster_at(byte)
     }

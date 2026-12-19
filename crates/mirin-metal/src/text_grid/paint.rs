@@ -136,23 +136,24 @@ impl Pen {
         let mut advance = advances::widths(&layout);
         let top = f32::from(self.origin.y) + line as f32 * self.cell.height;
         let baseline = window.pixel_snap(px(top + self.baseline));
-        // The cluster the last glyph was in, and how far the line's own
-        // place for it is from its column's.
-        let mut last: Option<(usize, Pixels)> = None;
+        // A cluster can cover several ASCII cells. Multiple glyphs for
+        // the same cell share its shift and keep their relative positions.
+        let mut last: Option<(usize, u32, Pixels)> = None;
         for run in &layout.runs {
             #[cfg(target_os = "macos")]
             let alphabet = substitute
                 .then(|| self.menlo.alphabet(run.font_id))
                 .flatten();
             for glyph in &run.glyphs {
-                let Some(index) = row.glyph_cluster(glyph.index, last.map(|(i, _)| i)) else {
+                let Some(index) = row.glyph_cluster(glyph.index, last.map(|(i, _, _)| i)) else {
                     continue;
                 };
                 let cluster = &row.clusters[index];
+                let cell = cluster.column(glyph.index);
                 let shift = match last {
-                    Some((was, shift)) if was == index => shift,
+                    Some((was, x, shift)) if was == index && x == cell => shift,
                     _ => {
-                        let mut column = px(cluster.x as f32 * self.cell.width);
+                        let mut column = px(cell as f32 * self.cell.width);
                         if cluster.is_centred {
                             let cells = px(cluster.width as f32 * self.cell.width);
                             column += (cells - advance(cluster.start, cluster.end)) / 2.0;
@@ -160,7 +161,7 @@ impl Pen {
                         column - glyph.position.x
                     }
                 };
-                last = Some((index, shift));
+                last = Some((index, cell, shift));
                 let at = point(
                     self.origin.x + shift + glyph.position.x,
                     baseline + glyph.position.y,

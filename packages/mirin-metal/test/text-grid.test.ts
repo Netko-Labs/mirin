@@ -64,6 +64,25 @@ test("a grid is one node with its spans as the host names them", async () => {
   root.unmount();
 });
 
+test("a dense grid preserves row order and independent styles around empty rows", async () => {
+  const host = patchingHost();
+  const line = Array.from({ length: 172 }, (_, x) => ({
+    x,
+    width: 1,
+    text: String(x % 10),
+    ...(x % 2 === 0 ? { bold: true, color: "#aaddff" } : {}),
+  }));
+  const lines = [line, [], line.slice(19, 24), line];
+  const root = render(
+    createElement(View, null, createElement(TextGrid, { ...CELL, columns: 172, lines })),
+    host,
+  );
+  await nextCommit();
+  const { children } = JSON.parse(host.sent.at(-1) ?? "");
+  expect(children[0].props.lines).toEqual(lines);
+  root.unmount();
+});
+
 test("a grid a row sends only the row that changed", async () => {
   const still: TextGridSpan[][] = [[{ x: 0, width: 4, text: "same" }]];
   let type: (text: string) => void = () => {};

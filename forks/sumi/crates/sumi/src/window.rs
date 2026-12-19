@@ -6163,16 +6163,13 @@ impl Window {
                     transformation: TransformationMatrix::unit(),
                 });
             } else {
-                self.next_frame.scene.insert_primitive(MonochromeSprite {
-                    order: 0,
-                    // mirin: the variant, where upstream has no `pad` left.
-                    animation: SpriteAnimationId::glyph_variant(subpixel_variant.x),
+                self.next_frame.scene.insert_glyph(
                     bounds,
                     content_mask,
-                    color: color.opacity(element_opacity),
                     tile,
-                    transformation: TransformationMatrix::unit(),
-                });
+                    color.opacity(element_opacity),
+                    subpixel_variant.x,
+                );
             }
         }
         Ok(())

@@ -78,6 +78,27 @@ on both macOS and Linux ARM64. The timings here come from the Mac.
   walks forward once, restarting if a reordered glyph asks for an earlier
   byte.
 
+The [driver](../../packages/mirin-metal/src/lib/text-grid-node.ts) sizes
+each output row once and fills it with validated span properties.
+The common full redraw is a batch of existing `set` operations. The host
+[decodes this batch](../../crates/mirin-metal/src/patch/ops.rs) directly
+into typed text grid properties when every envelope matches. A different
+operation, extra field or malformed value takes the original parser for
+the whole line. The wire format and negotiation are unchanged.
+
+The [grid](../../crates/mirin-metal/src/text_grid/row.rs) groups adjacent
+printable ASCII cells of a span. A byte offset still maps to one column.
+Whitespace, shapes, control characters and changes of style end the run.
+Wide and combining clusters keep their own placement. Each visible
+monochrome glyph in a layer goes straight into its paint operation.
+[Sumi](../../forks/sumi/crates/sumi/src/scene.rs) still records its
+extent under inner masks and gives it the layer's draw order. Hidden
+glyphs take the general path so a retained drawing can reveal them after
+a move. For retained drawings, Sumi checks the fractional bits of the
+display scale directly. Only positive powers of two use exact scaling.
+This removes a logarithm from each rounding check and avoids classifying
+a neighbouring fractional scale as exact.
+
 To compare a local build on macOS, from `packages/mirin-metal` run
 `bun bench/gates.ts "$HOST" --reference="$REFERENCE" --visible`. It checks
 layouts, glyph-inclusive scenes, retained output, focus, scrolling and

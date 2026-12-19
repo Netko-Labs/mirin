@@ -37,12 +37,21 @@ export function serializeTextGrid(
   id: string | undefined,
 ): TextGridNode {
   const p = instance.props;
+  // A busy grid sends thousands of spans per commit. Size each row
+  // once and call the converter directly in the compiled driver.
+  const lines: GridSpanNode[][] = [];
+  for (const spans of p.lines) {
+    const line = new Array<GridSpanNode>(spans.length);
+    let index = 0;
+    for (const span of spans) line[index++] = gridSpan(span);
+    lines.push(line);
+  }
   const props: TextGridNode["props"] = {
     ...(id === undefined ? {} : { id }),
     columns: wireCount(p.columns) ?? 0,
     cellWidth: p.cellWidth,
     cellHeight: p.cellHeight,
-    lines: p.lines.map((line) => line.map(gridSpan)),
+    lines,
   };
   if (p.fontSize !== undefined) props.size = p.fontSize;
   if (p.color) props.color = p.color;
