@@ -145,9 +145,10 @@ test.skipIf(process.platform !== "darwin" || !binary || process.env.MIRIN_METAL_
       },
       stdin: "pipe",
       stdout: "ignore",
-      stderr: "inherit",
+      stderr: "pipe",
     });
     try {
+      const errors = new Response(child.stderr).text();
       child.stdin.write('{"type":"view","props":{"id":"root"}}\n');
       await child.stdin.flush();
       const request = Bun.spawn([
@@ -157,6 +158,7 @@ test.skipIf(process.platform !== "darwin" || !binary || process.env.MIRIN_METAL_
       ]);
       expect(await request.exited).toBe(0);
       expect(await Promise.race([child.exited, Bun.sleep(3000)])).toBe(0);
+      expect(await errors).not.toContain("handling active status change for window");
     } finally {
       if (child.exitCode === null) child.kill();
       await child.exited;

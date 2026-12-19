@@ -4249,7 +4249,8 @@ from before it ignores the variable and closes at once too. Windows only: a
 surface or a deferred host closes as it always has. A hung app stays closable
 by the shell's force path (ending the process), not by the host.
 On macOS a Dock reopen raises the single window after minimization. Closing
-that window ends its host and signals the driver. A deferred host continues
+that window ends its host and signals the driver. Sumi drops queued focus
+changes when the window closes. A deferred host continues
 to use its own hide and reopen commands. The native window controls test
 also presses the real close button when `MIRIN_METAL_TEST_AX=1` is set.
 That test needs Swift and a terminal trusted for Accessibility. It targets

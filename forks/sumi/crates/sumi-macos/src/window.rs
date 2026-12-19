@@ -1460,8 +1460,9 @@ impl Drop for MacWindow {
             let _: () = msg_send![this.native_window, setDelegate: ptr::null_mut::<AnyObject>()];
         }
         this.input_handler.take();
-        // A delivery task queued by `report_visibility` may still run after the
-        // GPUI window is gone; without a callback it has nothing to notify.
+        // mirin: app-driven removal can precede AppKit's close. Detach
+        // both observers before queued notifications can reach a dead window.
+        this.activate_callback.take();
         this.visibility_callback.take();
         this.foreground_executor
             .spawn(async move {
@@ -3428,6 +3429,11 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
     executor
         .spawn(async move {
             let mut lock = window_state.as_ref().lock();
+            // mirin: closing a key window can queue a final resignation
+            // after its close handler has already scheduled removal.
+            if lock.closed.load(Ordering::Acquire) {
+                return;
+            }
             if is_active {
                 lock.move_traffic_light();
             }
