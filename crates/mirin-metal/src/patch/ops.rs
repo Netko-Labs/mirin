@@ -1,6 +1,8 @@
 //! The patch wire format: `{"patch":[op, …]}`, ops applied in order.
 
 mod grid;
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod grid_replay;
 
 use serde::Deserialize;
 

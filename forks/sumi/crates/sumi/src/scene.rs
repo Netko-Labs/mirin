@@ -2,6 +2,7 @@
 #![cfg_attr(windows, allow(dead_code))]
 
 mod caret; // mirin: finite fades on a single non-retained quad.
+pub(crate) use grid::GridGlyph; // mirin: the per-glyph fields of a row.
 mod grid; // mirin: one retained operation per visible run in a layer.
 
 use schemars::JsonSchema;

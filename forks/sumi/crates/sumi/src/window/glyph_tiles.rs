@@ -43,15 +43,12 @@ impl GlyphTiles {
         value
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn get_or_build(
         &mut self,
         params: RenderGlyphParams,
         build: impl FnOnce(&RenderGlyphParams) -> Result<Option<Raster>>,
     ) -> Result<Option<Raster>> {
-        if self.slots.is_empty() {
-            self.slots.resize(MAX_GLYPHS, 0);
-        }
         // mirin: adjacent glyphs, variants and dilations occupy separate
         // slots. The slot is a hint only. Check the full raster key.
         let slot = (params.glyph_id.0 as usize
@@ -59,25 +56,33 @@ impl GlyphTiles {
             ^ (usize::from(params.subpixel_variant.x) << 5)
             ^ (usize::from(params.dilation) << 7))
             % MAX_GLYPHS;
-        let index = self.slots[slot];
-        if index != 0 {
+        if let Some(&index) = self.slots.get(slot)
+            && index != 0
+        {
             let (key, tile) = &self.entries[usize::from(index) - 1];
             if key == &params {
                 return Ok(*tile);
             }
-            if let Some(raster) = self.collisions.get(&params) {
-                return Ok(*raster);
-            }
         }
-        self.insert(params, slot, build)
+        self.miss(params, slot, build)
     }
 
-    fn insert(
+    // mirin: allocating the table, searching colliding keys and fetching a
+    // raster from the atlas stay outside the per-glyph hit path.
+    #[inline(never)]
+    fn miss(
         &mut self,
         params: RenderGlyphParams,
         slot: usize,
         build: impl FnOnce(&RenderGlyphParams) -> Result<Option<Raster>>,
     ) -> Result<Option<Raster>> {
+        if self.slots.is_empty() {
+            self.slots.resize(MAX_GLYPHS, 0);
+        } else if self.slots[slot] != 0
+            && let Some(raster) = self.collisions.get(&params)
+        {
+            return Ok(*raster);
+        }
         let raster = build(&params)?;
         if self.entries.len() + self.collisions.len() < MAX_GLYPHS {
             if self.slots[slot] == 0 {

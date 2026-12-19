@@ -24,12 +24,16 @@ fn quad() -> Quad {
 }
 
 fn fresh(group: bool, width: f32, nested: bool) -> Scene {
+    with_mask(group, width, nested, Some(rect(1., 43.)))
+}
+
+fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPixels>>) -> Scene {
     let mut scene = Scene::default();
     let clip = ContentMask {
         bounds: rect(2., width),
     };
     let mut reach = SceneReach::new(clip, rect(0., 28.));
-    reach.own = Some(rect(1., 43.));
+    reach.own = own;
     scene.reach = Some(reach);
     scene.insert_primitive(quad());
     scene.push_layer();
@@ -57,7 +61,19 @@ fn fresh(group: bool, width: f32, nested: bool) -> Scene {
         });
     }
     if group {
-        scene.insert_grid_glyphs(glyphs);
+        scene.insert_grid_glyphs(
+            clip,
+            glyphs
+                .iter()
+                .enumerate()
+                .map(|(index, glyph)| GridGlyph {
+                    bounds: glyph.bounds,
+                    tile: glyph.tile,
+                    color: glyph.color,
+                    variant: (index % 4) as u8,
+                })
+                .collect(),
+        );
     } else {
         for glyph in glyphs {
             scene.insert_primitive(glyph);
@@ -90,11 +106,37 @@ fn same(left: &Scene, right: &Scene) {
         .iter()
         .zip(&right.monochrome_sprites)
     {
+        assert_eq!(a.order, b.order);
+        assert_eq!(a.transformation, b.transformation);
         assert_eq!(a.tile, b.tile);
         assert_eq!(a.animation, b.animation);
         assert_eq!(a.bounds, b.bounds);
         assert_eq!(a.content_mask, b.content_mask);
         assert_eq!(a.color, b.color);
+    }
+}
+
+#[test]
+fn rows_share_only_the_clip_order_and_identity_transform() {
+    assert!(size_of::<GridGlyph>() < size_of::<MonochromeSprite>());
+    for own in [
+        None,
+        Some(rect(-2., 60.)),
+        Some(rect(10., 3.)),
+        Some(rect(6.5, 25.)),
+    ] {
+        for width in [0., 34., 40., 40.5, 45., 90.] {
+            let scalar = with_mask(false, width, false, own);
+            let batch = with_mask(true, width, false, own);
+            same(&scalar, &batch);
+            // The last glyph starts at x=42. A clip ending exactly there
+            // must keep the individual placement path for hidden ink.
+            let grouped = batch
+                .paint_operations
+                .iter()
+                .any(|op| matches!(op, PaintOperation::Glyphs(..)));
+            assert_eq!(grouped, width > 40.);
+        }
     }
 }
 

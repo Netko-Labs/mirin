@@ -6,14 +6,36 @@ use super::{
     Bounds, DrawOrder, MaskId, MonochromeSprite, PaintOperation, Placing, Primitive, PrimitiveKind,
     ScaledPixels, Scene, SceneReach,
 };
+use crate::{AtlasTile, ContentMask, Hsla};
 use std::sync::Arc;
 
 #[cfg(test)]
 mod tests;
 
+// mirin: keep the mask on the run. The transform is always the identity.
+// Expand to the platform's sprite layout once when adding the batch.
+#[derive(Clone, Copy)]
+pub(crate) struct GridGlyph {
+    pub(crate) bounds: Bounds<ScaledPixels>,
+    pub(crate) tile: AtlasTile,
+    pub(crate) color: Hsla,
+    pub(crate) variant: u8,
+}
+
+impl GridGlyph {
+    #[inline]
+    fn sprite(&self, clip: ContentMask<ScaledPixels>, order: DrawOrder) -> MonochromeSprite {
+        MonochromeSprite {
+            order,
+            ..MonochromeSprite::glyph(self.bounds, clip, self.tile, self.color, self.variant)
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct GlyphRun {
-    sprites: Arc<Vec<MonochromeSprite>>,
+    glyphs: Arc<Vec<GridGlyph>>,
+    clip: ContentMask<ScaledPixels>,
     all_visible: bool,
     pub(super) bounds: Bounds<ScaledPixels>,
     pub(super) order: DrawOrder,
@@ -24,30 +46,23 @@ impl PaintOperation {
     // after it has moved out of view or only part is currently visible.
     pub(crate) fn parking_cost(&self) -> usize {
         match self {
-            Self::Glyphs(run, _) => 1 + run.sprites.capacity(),
+            Self::Glyphs(run, _) => 1 + run.glyphs.capacity(),
             _ => 1,
         }
     }
 }
 
 impl GlyphRun {
-    fn visible(&self, sprite: &MonochromeSprite) -> bool {
-        self.all_visible
-            || !sprite
-                .bounds
-                .intersect(&sprite.content_mask.bounds)
-                .is_empty()
+    fn visible(&self, glyph: &GridGlyph) -> bool {
+        self.all_visible || !glyph.bounds.intersect(&self.clip.bounds).is_empty()
     }
 
     pub(super) fn batch(&self, output: &mut Vec<MonochromeSprite>) {
-        let ordered = |sprite: &MonochromeSprite| MonochromeSprite {
-            order: self.order,
-            ..*sprite
-        };
+        let ordered = |glyph: &GridGlyph| glyph.sprite(self.clip, self.order);
         if self.all_visible {
-            output.extend(self.sprites.iter().map(ordered));
+            output.extend(self.glyphs.iter().map(ordered));
         } else {
-            output.extend(self.sprites.iter().filter(|s| self.visible(s)).map(ordered));
+            output.extend(self.glyphs.iter().filter(|s| self.visible(s)).map(ordered));
         }
     }
 
@@ -58,11 +73,11 @@ impl GlyphRun {
         let content_mask = *placing.map.cover(mask);
         let mut run = self.clone();
         run.bounds = Bounds::default();
+        run.clip = content_mask;
         run.all_visible = true;
-        for sprite in Arc::make_mut(&mut run.sprites) {
-            sprite.bounds.origin += by;
-            sprite.content_mask = content_mask;
-            let shown = sprite.bounds.intersect(&content_mask.bounds);
+        for glyph in Arc::make_mut(&mut run.glyphs) {
+            glyph.bounds.origin += by;
+            let shown = glyph.bounds.intersect(&content_mask.bounds);
             run.all_visible &= !shown.is_empty();
             run.bounds = run.bounds.join(&shown);
         }
@@ -72,62 +87,79 @@ impl GlyphRun {
     // A copy may have its own content mask inside the recording.
     // Use the same mask rule as an individual replayed primitive.
     pub(super) fn record_copy(&self, reach: &mut SceneReach) {
-        for sprite in self.sprites.iter() {
-            reach.take_in(&Primitive::MonochromeSprite(*sprite), None, false);
+        for glyph in self.glyphs.iter() {
+            reach.take_in(
+                &Primitive::MonochromeSprite(glyph.sprite(self.clip, self.order)),
+                None,
+                false,
+            );
         }
     }
 
     pub(super) fn describe(&self, output: &mut Vec<String>) {
-        for sprite in self.sprites.iter().filter(|s| self.visible(s)) {
-            output.push(
-                Primitive::MonochromeSprite(MonochromeSprite {
-                    order: self.order,
-                    ..*sprite
-                })
-                .describe(),
-            );
+        for glyph in self.glyphs.iter().filter(|s| self.visible(s)) {
+            output
+                .push(Primitive::MonochromeSprite(glyph.sprite(self.clip, self.order)).describe());
         }
     }
 }
 
 // An entirely hidden glyph may still belong to the recording.
-// Keep those runs on the individual placement path.
-fn visible_bounds(sprites: &[MonochromeSprite]) -> Option<Bounds<ScaledPixels>> {
-    let first = sprites.first()?;
-    let clip = &first.content_mask.bounds;
-    let mut bounds = first.bounds.intersect(clip);
-    if sprites.len() < 4 || bounds.is_empty() {
+// Keep those runs on the individual placement path. Otherwise return
+// the original pixel bounds so the layer and the recording can each clip them.
+fn bounds_if_visible(
+    glyphs: &[GridGlyph],
+    clip: &Bounds<ScaledPixels>,
+) -> Option<Bounds<ScaledPixels>> {
+    let first = glyphs.first()?;
+    if glyphs.len() < 4 || clip.is_empty() {
         return None;
     }
-    for sprite in &sprites[1..] {
-        debug_assert_eq!(sprite.content_mask.bounds, *clip);
-        let visible = sprite.bounds.intersect(clip);
-        if visible.is_empty() {
+    let mut top_left = first.bounds.origin;
+    let mut bottom_right = first.bounds.bottom_right();
+    for glyph in glyphs {
+        let bounds = &glyph.bounds;
+        if bounds.is_empty() || !bounds.intersects(clip) {
             return None;
         }
-        bounds = bounds.union(&visible);
+        top_left = top_left.min(&bounds.origin);
+        bottom_right = bottom_right.max(&bounds.bottom_right());
     }
-    Some(bounds)
+    Some(Bounds::from_corners(top_left, bottom_right))
 }
 
 impl Scene {
-    pub(crate) fn insert_grid_glyphs(&mut self, sprites: Vec<MonochromeSprite>) {
+    pub(crate) fn insert_grid_glyphs(
+        &mut self,
+        clip: ContentMask<ScaledPixels>,
+        glyphs: Vec<GridGlyph>,
+    ) {
         if let Some(&id) = self.layer_stack.last()
             && let Some(layer) = self.layers.get_mut(id)
-            && let Some(bounds) = visible_bounds(&sprites)
+            && let Some(full) = bounds_if_visible(&glyphs, &clip.bounds)
         {
+            // Every glyph meets this clip, so clipping their combined bounds
+            // gives the same edges as combining the clipped bounds.
+            let bounds = full.intersect(&clip.bounds);
             layer.append(
                 self.paint_operations.len(),
                 bounds,
                 PrimitiveKind::MonochromeSprite,
             );
             if let Some(reach) = &mut self.reach {
-                for sprite in &sprites {
-                    reach.include(reach.unmasked(sprite.bounds));
+                // An inner mask is part of the drawing. It may differ
+                // from the outer clip and hide individual glyphs.
+                if reach.own.is_none_or(|own| own.intersect(&full) == full) {
+                    reach.include(full);
+                } else {
+                    for glyph in &glyphs {
+                        reach.include(reach.unmasked(glyph.bounds));
+                    }
                 }
             }
             let run = GlyphRun {
-                sprites: Arc::new(sprites),
+                glyphs: Arc::new(glyphs),
+                clip,
                 all_visible: true,
                 bounds,
                 order: 0,
@@ -135,8 +167,8 @@ impl Scene {
             self.paint_operations
                 .push(PaintOperation::Glyphs(run, self.mask_id));
         } else {
-            for sprite in sprites {
-                self.insert_primitive(sprite);
+            for glyph in glyphs {
+                self.insert_primitive(glyph.sprite(clip, 0));
             }
         }
     }
