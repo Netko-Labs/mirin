@@ -90,6 +90,7 @@ impl Recorded {
 /// A retained subtree being drawn anew, in the phase being drawn.
 pub(crate) struct Recording {
     recorded: Recorded,
+    pub(crate) clip: super::clip::Clip,
     /// The content mask around it.
     outer: ContentMask<Pixels>,
     /// The element offset at its root: one that differs inside it (a
@@ -130,6 +131,7 @@ impl Window {
             .replace(SceneReach::new(cover(&outer, scale), keep.bounds));
         self.retained_recordings.push(Recording {
             recorded: carried.unwrap_or_default(),
+            clip: Default::default(),
             outer,
             // Read in either phase (`element_offset` asserts prepaint).
             offset: self
@@ -262,6 +264,7 @@ impl Window {
 
     /// A position is rounded to the device pixel nearest (halves toward
     /// zero) while painting; `axis` 0 is across. For `&self` painting.
+    #[inline] // mirin: let glyphs share the scale and skip absent recordings.
     pub(crate) fn retained_round_half(&self, axis: usize, device: f32, units: f32) {
         if let Some(mut steady) = self.retained_paint_steadiness.get() {
             // Exactly on a half by exact arithmetic only where scaling is.

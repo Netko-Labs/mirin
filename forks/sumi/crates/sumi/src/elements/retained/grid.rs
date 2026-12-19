@@ -37,7 +37,17 @@ const ON_GRID_BELOW: f32 = 16384.;
 
 /// Whether `scale` scales exactly (a power of two).
 pub(crate) fn is_exact_scale(scale: f32) -> bool {
-    scale > 0. && scale.log2().fract() == 0.
+    // mirin: this runs twice per retained glyph. A normal power of two
+    // has no fraction bits. A subnormal has just one set bit. A rounded
+    // log2 can mistake a neighbouring scale for an exact power of two.
+    const FRACTION: u32 = (1 << (f32::MANTISSA_DIGITS - 1)) - 1;
+    if !scale.is_finite() || scale <= 0. {
+        return false;
+    }
+    if scale < f32::MIN_POSITIVE {
+        return scale.to_bits().is_power_of_two();
+    }
+    scale.to_bits() & FRACTION == 0
 }
 
 /// The device grid of a scale factor.
@@ -119,6 +129,22 @@ pub(crate) fn is_on_grid(device: f32) -> bool {
 mod tests {
     use super::*;
     use crate::point;
+
+    // mirin: a fractional scale either side of a power still needs snapping.
+    #[test]
+    fn only_positive_powers_of_two_scale_exactly() {
+        for scale in [0.5_f32, 1., 2., 4., 8., 16., f32::MIN_POSITIVE] {
+            assert!(is_exact_scale(scale));
+            assert!(!is_exact_scale(scale.next_up()));
+            assert!(!is_exact_scale(scale.next_down()));
+            assert!(!is_exact_scale(-scale));
+        }
+        assert!(is_exact_scale(f32::from_bits(1)));
+        assert!(!is_exact_scale(f32::from_bits(3)));
+        for scale in [0., -0., 1.25, 1.5, 3., f32::INFINITY, f32::NAN] {
+            assert!(!is_exact_scale(scale));
+        }
+    }
 
     #[test]
     fn a_whole_pixel_divided_and_multiplied_back_settles_on_itself() {

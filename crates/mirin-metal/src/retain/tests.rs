@@ -150,6 +150,10 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
               {{"type":"view","props":{{"id":"form"}},"children":[
                 {{"type":"input","props":{{"id":"name","value":"{value}"}}}},
                 {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}}]}},
+              {{"type":"view","props":{{"id":"nested"}},"children":[
+                {{"type":"view","props":{{"id":"box"}},"children":[
+                  {{"type":"view","props":{{"id":"size"}}}},
+                  {{"type":"embed","props":{{"id":"web","socket":"/tmp/page.sock"}}}}]}}]}},
               {{"type":"view","props":{{"id":"list","scroll":true}},"children":[
                 {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}},
                 {{"type":"text","children":["c"]}}]}},
@@ -167,14 +171,16 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
     cx.update(|cx| {
         let mut boundaries = Boundaries::default();
         boundaries.sync(None, &Document::new(tree("x")), false, cx);
-        // A field and a scroll view keep state of their own, and an embed's
-        // pictures come from its producer (kept, a page stayed as it was
-        // until something else drew the window again); `small` is too
-        // small to be worth it. The root holds the field.
-        let kept: Vec<&str> = ["root", "form", "list", "small", "page", "card"]
-            .into_iter()
-            .filter(|id| boundaries.get(id).is_some())
-            .collect();
+        // Fields and scroll views have their own state. Both a direct
+        // embed and one nested inside a view receive new pictures from
+        // the producer. The root holds all of them. The small view is
+        // below the threshold.
+        let kept: Vec<&str> = [
+            "root", "form", "nested", "box", "list", "small", "page", "card",
+        ]
+        .into_iter()
+        .filter(|id| boundaries.get(id).is_some())
+        .collect();
         assert_eq!(kept, ["card"]);
         let version = boundaries.get("card").map(|card| card.version);
         boundaries.sync(Some(&tree("x")), &Document::new(tree("x")), false, cx);

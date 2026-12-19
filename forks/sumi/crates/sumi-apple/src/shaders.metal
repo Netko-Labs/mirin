@@ -931,11 +931,13 @@ fragment float4 path_tile_fragment(
 struct SurfaceVertexOutput {
   float4 position [[position]];
   float2 texture_position;
+  uint surface_id [[flat]]; // mirin: per-surface packed format and radii
 };
 
 struct SurfaceFragmentInput {
   float4 position [[position]];
   float2 texture_position;
+  uint surface_id [[flat]]; // mirin: per-surface packed format and radii
 };
 
 vertex SurfaceVertexOutput surface_vertex(
@@ -956,15 +958,37 @@ vertex SurfaceVertexOutput surface_vertex(
   float2 texture_position = clipped.unit_vertex;
   return SurfaceVertexOutput{
       device_position,
-      texture_position};
+      texture_position, surface_id};
+}
+
+// mirin: the page is composited by WindowServer behind this opening.
+fragment float4 underlay_fragment(SurfaceFragmentInput input [[stage_in]],
+                                  constant SurfaceBounds *surfaces [[buffer(SurfaceInputIndex_Surfaces)]]) {
+  SurfaceBounds surface = surfaces[input.surface_id];
+  float coverage = surface.opacity;
+  if (has_rounded_corners(surface.corner_radii)) {
+    coverage *= saturate(0.5 - quad_sdf(input.position.xy, surface.bounds, surface.corner_radii));
+  }
+  return float4(0.0, 0.0, 0.0, coverage);
 }
 
 fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
+                                 constant SurfaceBounds *surfaces [[buffer(SurfaceInputIndex_Surfaces)]],
                                  texture2d<float> y_texture
                                  [[texture(SurfaceInputIndex_YTexture)]],
                                  texture2d<float> cb_cr_texture
                                  [[texture(SurfaceInputIndex_CbCrTexture)]]) {
   constexpr sampler texture_sampler(mag_filter::linear, min_filter::linear);
+  // mirin: sample the IOSurface directly. Metal handles BGRA swizzling.
+  SurfaceBounds surface = surfaces[input.surface_id];
+  if (surface.packed) {
+    float4 color = y_texture.sample(texture_sampler, input.texture_position);
+    color.a *= surface.opacity;
+    if (has_rounded_corners(surface.corner_radii)) {
+      color.a *= saturate(0.5 - quad_sdf(input.position.xy, surface.bounds, surface.corner_radii));
+    }
+    return color;
+  }
   const float4x4 ycbcrToRGBTransform =
       float4x4(float4(+1.0000f, +1.0000f, +1.0000f, +0.0000f),
                float4(+0.0000f, -0.3441f, +1.7720f, +0.0000f),

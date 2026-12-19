@@ -6,11 +6,14 @@ use image::RgbaImage;
 use objc2::{Message, rc::Retained, runtime::ProtocolObject};
 use objc2_core_foundation::{CFRetained, CGSize};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceDisplayP3};
+// mirin: Chromium captures packed IOSurface images.
 use objc2_core_video::{
     CVMetalTexture, CVMetalTextureCache, CVMetalTextureGetTexture, CVPixelBufferGetHeight,
     CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
-    CVPixelBufferGetWidthOfPlane, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVReturnSuccess,
+    CVPixelBufferGetWidthOfPlane, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange as NV12,
+    kCVReturnSuccess,
 };
+use objc2_core_video::{kCVPixelFormatType_32BGRA as BGRA, kCVPixelFormatType_32RGBA as RGBA};
 use objc2_foundation::{NSRange, NSString};
 #[cfg(target_os = "macos")]
 use objc2_metal::MTLCopyAllDevices;
@@ -113,20 +116,12 @@ impl InstanceBufferPool {
     }
 }
 
-enum DisplayLinkMode {
-    Detached,
-    Attached {
-        drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
-    },
-}
-
 pub struct MetalRenderer {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     layer: Option<Retained<CAMetalLayer>>,
     is_apple_gpu: bool,
     is_unified_memory: bool,
     presents_with_transaction: bool,
-    display_link_mode: DisplayLinkMode,
     /// For headless rendering, tracks whether output should be opaque
     opaque: bool,
     command_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -138,6 +133,7 @@ pub struct MetalRenderer {
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    underlay_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_texture: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
@@ -354,6 +350,15 @@ impl MetalRenderer {
             MTLPixelFormat::BGRA8Unorm,
             true,
         )?;
+        let underlay_pipeline_state = build_pipeline_state(
+            &device,
+            &library,
+            "underlay",
+            "surface_vertex",
+            "underlay_fragment",
+            MTLPixelFormat::BGRA8Unorm,
+            true,
+        )?;
 
         let depth_write_state = build_depth_stencil_state(&device, true)?;
         let depth_test_state = build_depth_stencil_state(&device, false)?;
@@ -382,7 +387,6 @@ impl MetalRenderer {
             device,
             layer,
             presents_with_transaction: false,
-            display_link_mode: DisplayLinkMode::Detached,
             is_apple_gpu,
             is_unified_memory,
             opaque,
@@ -395,6 +399,7 @@ impl MetalRenderer {
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
             surfaces_pipeline_state,
+            underlay_pipeline_state,
             depth_write_state,
             depth_test_state,
             depth_texture: None,
@@ -419,50 +424,6 @@ impl MetalRenderer {
 
     pub fn sprite_atlas(&self) -> &Arc<MetalAtlas> {
         &self.sprite_atlas
-    }
-
-    /// Draw the next frame into `drawable` instead of asking the layer for one.
-    ///
-    /// A `CAMetalDisplayLink` hands out each frame's drawable early enough for
-    /// the frame to reach the display on time; `nextDrawable` would instead
-    /// wait for the compositor to release one. Pass `None` once the frame is
-    /// done, so a drawable the frame did not use goes back to the layer.
-    ///
-    /// Returns the drawable this replaces: after a frame, `Some` means the
-    /// frame neither drew nor presented.
-    ///
-    /// This is a setter rather than a guard scoped to one frame because the
-    /// window releases its lock on the renderer while GPUI draws.
-    pub fn set_frame_drawable(
-        &mut self,
-        drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
-    ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
-        match &mut self.display_link_mode {
-            DisplayLinkMode::Attached { drawable: current } => mem::replace(current, drawable),
-            DisplayLinkMode::Detached => {
-                // Only a live link hands out drawables, and a link is detached
-                // only after it has been invalidated.
-                debug_assert!(
-                    drawable.is_none(),
-                    "received a display link drawable while detached"
-                );
-                None
-            }
-        }
-    }
-
-    /// Record whether a `CAMetalDisplayLink` drives the layer. While one
-    /// does, frames are drawn only into the drawables it hands out.
-    pub fn set_display_link_attached(&mut self, attached: bool) {
-        self.display_link_mode = if attached {
-            DisplayLinkMode::Attached { drawable: None }
-        } else {
-            DisplayLinkMode::Detached
-        };
-    }
-
-    pub fn is_display_link_attached(&self) -> bool {
-        matches!(self.display_link_mode, DisplayLinkMode::Attached { .. })
     }
 
     pub fn presents_with_transaction(&self) -> bool {
@@ -503,34 +464,22 @@ impl MetalRenderer {
                 return;
             }
         };
-        let drawable = match &mut self.display_link_mode {
-            DisplayLinkMode::Attached { drawable } => {
-                let Some(drawable) = drawable.take() else {
-                    log::error!("skipped a frame drawn outside its display link's update");
-                    return;
-                };
-                drawable
-            }
-            DisplayLinkMode::Detached => {
-                let Some(drawable) = layer.nextDrawable() else {
-                    log::error!(
-                        "failed to retrieve next drawable, drawable size: {:?}",
-                        layer.drawableSize()
-                    );
-                    return;
-                };
-                drawable
-            }
+        // mirin: acquire a drawable only for a frame we are presenting.
+        // A window tick with no work consumes no layer resources.
+        let Some(drawable) = layer.nextDrawable() else {
+            log::error!(
+                "failed to retrieve next drawable, drawable size: {:?}",
+                layer.drawableSize()
+            );
+            return;
         };
-        // A display link's drawable was sized when the link handed it out,
-        // which can be before a resize the layer has since taken.
         let texture = drawable.texture();
         let viewport_size: Size<DevicePixels> = size(
             (texture.width() as i32).into(),
             (texture.height() as i32).into(),
         );
 
-        let command_buffer = match self.render_frame(scene, &drawable.texture(), viewport_size) {
+        let command_buffer = match self.render_frame(scene, &texture, viewport_size) {
             Ok(command_buffer) => command_buffer,
             Err(error) => {
                 log::error!("failed to render: {error:#}");
@@ -581,10 +530,18 @@ impl MetalRenderer {
         )?;
 
         let instance_buffer_pool = self.instance_buffer_pool.clone();
-        let frame_resources = Cell::new(Some((writer.finish(), surface_textures)));
+        // mirin: retaining the texture alone does not stop an external
+        // producer from writing new pixels into the same allocation.
+        let leases: Vec<_> = scene
+            .surfaces
+            .iter()
+            .filter_map(|s| s.lease.clone())
+            .collect();
+        let frame_resources = Cell::new(Some((writer.finish(), surface_textures, leases)));
         let block = RcBlock::new(
             move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
-                if let Some((instance_buffer, _surface_textures)) = frame_resources.take() {
+                if let Some((instance_buffer, _surface_textures, _leases)) = frame_resources.take()
+                {
                     instance_buffer_pool.lock().release(instance_buffer);
                 }
             },
@@ -615,7 +572,7 @@ impl MetalRenderer {
             (viewport_size.width.ceil() as i32).into(),
             (viewport_size.height.ceil() as i32).into(),
         );
-        // CAMetalDisplayLink owns the drawable, so render into a texture we own.
+        // mirin: image capture uses its own texture and leaves the layer available.
         self.render_offscreen(scene, viewport_size)
     }
 
@@ -1192,7 +1149,6 @@ impl MetalRenderer {
             return Ok(());
         }
 
-        command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
         // SAFETY: The SurfaceBounds instances match the shader layout and slot.
         // Metal retains the buffers, and writer.finish publishes CPU writes before submission.
         unsafe {
@@ -1203,24 +1159,61 @@ impl MetalRenderer {
             );
         }
 
+        // mirin: the fragment stage also reads the clip radii and format.
+        // SAFETY: The fragment slot uses the same live buffer as the vertex slot.
+        unsafe {
+            command_encoder.setFragmentBuffer_offset_atIndex(
+                Some(&instance_bindings.surfaces.buffer),
+                instance_bindings.surfaces.offset,
+                SurfaceInputIndex::Surfaces as usize,
+            );
+        }
         for (index, surface) in surfaces.iter().enumerate() {
-            let image_buffer = &surface.image_buffer;
+            // mirin: destination-out draws the clipped opening without a texture.
+            let Some(image_buffer) = surface.image_buffer.as_ref() else {
+                command_encoder.setRenderPipelineState(&self.underlay_pipeline_state);
+                // SAFETY: This instance belongs to the uploaded surface range.
+                unsafe {
+                    command_encoder
+                        .drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
+                            MTLPrimitiveType::TriangleStrip,
+                            0,
+                            4,
+                            1,
+                            first_surface + index,
+                        );
+                }
+                continue;
+            };
+            command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
             let texture_size = size(
                 DevicePixels::from(CVPixelBufferGetWidth(image_buffer) as i32),
                 DevicePixels::from(CVPixelBufferGetHeight(image_buffer) as i32),
             );
 
             let pixel_format = CVPixelBufferGetPixelFormatType(image_buffer);
-            anyhow::ensure!(
-                pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                "unsupported surface pixel format: {pixel_format:#x}"
-            );
-
+            // mirin: packed page textures and the existing two-plane video path.
+            let packed = match pixel_format {
+                BGRA => Some(MTLPixelFormat::BGRA8Unorm),
+                RGBA => Some(MTLPixelFormat::RGBA8Unorm),
+                NV12 => None,
+                _ => anyhow::bail!("unsupported surface pixel format: {pixel_format:#x}"),
+            };
             let plane_texture = |plane, format| -> Result<CFRetained<CVMetalTexture>> {
-                let width = CVPixelBufferGetWidthOfPlane(image_buffer, plane);
-                let height = CVPixelBufferGetHeightOfPlane(image_buffer, plane);
+                let (width, height) = if packed.is_some() {
+                    (
+                        CVPixelBufferGetWidth(image_buffer),
+                        CVPixelBufferGetHeight(image_buffer),
+                    )
+                } else {
+                    (
+                        CVPixelBufferGetWidthOfPlane(image_buffer, plane),
+                        CVPixelBufferGetHeightOfPlane(image_buffer, plane),
+                    )
+                };
                 let mut texture = ptr::null_mut();
-                // SAFETY: The buffer has two planes matching these formats and dimensions, and the output pointer is writable.
+                // SAFETY: The pixel format above determines the plane dimensions
+                // and Metal format. The output pointer is writable.
                 let status = unsafe {
                     CVMetalTextureCache::create_texture_from_image(
                         None,
@@ -1243,12 +1236,27 @@ impl MetalRenderer {
                 // SAFETY: The successful create call transfers ownership of this non-null texture.
                 Ok(unsafe { CFRetained::from_raw(texture) })
             };
-            let y_texture = plane_texture(0, MTLPixelFormat::R8Unorm)?;
-            let cb_cr_texture = plane_texture(1, MTLPixelFormat::RG8Unorm)?;
+            // mirin: a packed image uses a single texture. Bind it to both
+            // slots so Metal validation also sees a populated chroma slot.
+            let y_texture = match plane_texture(0, packed.unwrap_or(MTLPixelFormat::R8Unorm)) {
+                Ok(texture) => texture,
+                Err(error) => {
+                    if let Some(lease) = &surface.lease {
+                        lease.import_failed();
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
+            let cb_cr_texture = if packed.is_some() {
+                y_texture.clone()
+            } else {
+                plane_texture(1, MTLPixelFormat::RG8Unorm)?
+            };
             let y_metal_texture =
-                CVMetalTextureGetTexture(&y_texture).context("retrieving luma Metal texture")?;
+                CVMetalTextureGetTexture(&y_texture).context("retrieving first Metal texture")?;
             let cb_cr_metal_texture = CVMetalTextureGetTexture(&cb_cr_texture)
-                .context("retrieving chroma Metal texture")?;
+                .context("retrieving second Metal texture")?;
 
             // SAFETY: The size is copied from a live value, and both planes match their shader texture slots.
             // The frame completion handler retains the CoreVideo wrappers until GPU reads finish.
@@ -1382,8 +1390,14 @@ fn build_pipeline_state(
     color_attachment.setBlendingEnabled(blending);
     color_attachment.setRgbBlendOperation(MTLBlendOperation::Add);
     color_attachment.setAlphaBlendOperation(MTLBlendOperation::Add);
-    color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
-    color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+    // mirin: only the destination contributes color and alpha at an opening.
+    if fragment_fn_name == "underlay_fragment" {
+        color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::Zero);
+        color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::Zero);
+    } else {
+        color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
+        color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+    }
     color_attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
     color_attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
     descriptor.setDepthAttachmentPixelFormat(MTLPixelFormat::Depth32Float);
@@ -1439,9 +1453,20 @@ fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<I
         underlines: writer.write(&scene.underlines)?,
         monochrome_sprites: writer.write(&scene.monochrome_sprites)?,
         polychrome_sprites: writer.write(&scene.polychrome_sprites)?,
-        surfaces: writer.write_iter(scene.surfaces.iter().map(|surface| SurfaceBounds {
-            bounds: surface.bounds,
-            content_mask: surface.content_mask,
+        surfaces: writer.write_iter(scene.surfaces.iter().map(|surface| {
+            SurfaceBounds {
+                bounds: surface.bounds,
+                content_mask: surface.content_mask,
+                // mirin: keep the pre-existing full-range YUV shader for NV12.
+                corner_radii: surface.corner_radii,
+                opacity: surface.opacity,
+                packed: u32::from(
+                    surface
+                        .image_buffer
+                        .as_ref()
+                        .is_some_and(|buffer| CVPixelBufferGetPixelFormatType(buffer) != NV12),
+                ),
+            }
         }))?,
     })
 }
@@ -1629,11 +1654,15 @@ enum PathTileInputIndex {
     Paints = 4,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 #[repr(C)]
 pub struct SurfaceBounds {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
+    // mirin: native page surfaces have one packed plane and rounded edges.
+    pub corner_radii: sumi::Corners<ScaledPixels>,
+    pub packed: u32,
+    pub opacity: f32,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1691,53 +1720,48 @@ mod tests {
         Ok(())
     }
 
+    // mirin: a normal frame and a synchronous resize both use nextDrawable.
     #[test]
-    fn display_link_mode_consumes_and_clears_drawables() -> Result<()> {
+    fn window_frames_and_resize_work_without_a_reserved_drawable() -> Result<()> {
         let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
         renderer.update_drawable_size(size(DevicePixels(64), DevicePixels(64)));
-        let drawable = renderer
-            .layer()
-            .and_then(|layer| layer.nextDrawable())
-            .context("window renderer must supply a drawable")?;
-
-        renderer.set_display_link_attached(true);
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: None }
-        ));
-        assert!(
-            renderer
-                .set_frame_drawable(Some(drawable.clone()))
-                .is_none()
-        );
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: Some(_) }
-        ));
         renderer.draw(&Scene::default());
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: None }
-        ));
-        // A frame that drew consumed its drawable; one that didn't hands it back.
-        assert!(
-            renderer
-                .set_frame_drawable(Some(drawable.clone()))
-                .is_none()
-        );
-        assert!(renderer.set_frame_drawable(None).is_some());
-
-        renderer.set_frame_drawable(Some(drawable));
-        renderer.set_display_link_attached(false);
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Detached
-        ));
+        renderer.set_presents_with_transaction(true);
+        renderer.update_drawable_size(size(DevicePixels(80), DevicePixels(72)));
+        renderer.draw(&Scene::default());
+        renderer.set_presents_with_transaction(false);
+        let image = renderer.render_to_image(&Scene::default())?;
+        assert_eq!(image.dimensions(), (80, 72));
         Ok(())
     }
 
+    // mirin: cover the existing video path and a leased, packed BGRA page.
     #[test]
     fn render_core_video_surface() {
+        check_surface(NV12, false);
+    }
+
+    #[test]
+    fn render_shared_page_surface() {
+        check_surface(BGRA, false);
+    }
+
+    #[test]
+    fn render_rounded_native_page_over_texture() {
+        check_surface(BGRA, true);
+    }
+
+    #[derive(Debug)]
+    struct TestLease;
+
+    impl sumi::SurfaceLease for TestLease {
+        fn import_failed(&self) {
+            panic!("failed to import test IOSurface");
+        }
+    }
+
+    fn check_surface(format: u32, underlay: bool) {
+        // SAFETY: CoreVideo exports this application-lifetime dictionary key.
         let surface_properties_key = unsafe { kCVPixelBufferIOSurfacePropertiesKey };
         let attributes = CFDictionary::from_slices(
             &[surface_properties_key],
@@ -1750,7 +1774,7 @@ mod tests {
                     None,
                     16,
                     16,
-                    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                    format,
                     Some(attributes.as_opaque()),
                     ptr::NonNull::from(&mut image_buffer),
                 )
@@ -1764,11 +1788,25 @@ mod tests {
                 CVPixelBufferLockBaseAddress(&image_buffer, CVPixelBufferLockFlags::empty()),
                 kCVReturnSuccess
             );
-            for plane in 0..2 {
-                let bytes = CVPixelBufferGetBaseAddressOfPlane(&image_buffer, plane).cast::<u8>();
-                let length = CVPixelBufferGetBytesPerRowOfPlane(&image_buffer, plane)
-                    * CVPixelBufferGetHeightOfPlane(&image_buffer, plane);
-                slice::from_raw_parts_mut(bytes, length).fill(128);
+            if format == BGRA {
+                // mirin: write a non-gray fixture so channel swaps are visible.
+                // SAFETY: The locked, single-plane buffer has 16 full rows.
+                let stride = objc2_core_video::CVPixelBufferGetBytesPerRow(&image_buffer);
+                let bytes =
+                    objc2_core_video::CVPixelBufferGetBaseAddress(&image_buffer).cast::<u8>();
+                for row in slice::from_raw_parts_mut(bytes, 16 * stride).chunks_exact_mut(stride) {
+                    for pixel in row[..64].chunks_exact_mut(4) {
+                        pixel.copy_from_slice(&[10, 30, 230, 255]);
+                    }
+                }
+            } else {
+                for plane in 0..2 {
+                    let bytes =
+                        CVPixelBufferGetBaseAddressOfPlane(&image_buffer, plane).cast::<u8>();
+                    let length = CVPixelBufferGetBytesPerRowOfPlane(&image_buffer, plane)
+                        * CVPixelBufferGetHeightOfPlane(&image_buffer, plane);
+                    slice::from_raw_parts_mut(bytes, length).fill(128);
+                }
             }
             assert_eq!(
                 CVPixelBufferUnlockBaseAddress(&image_buffer, CVPixelBufferLockFlags::empty()),
@@ -1781,13 +1819,32 @@ mod tests {
             size: size(ScaledPixels(16.0), ScaledPixels(16.0)),
         };
         let mut scene = Scene::default();
+        let lease = Arc::new(TestLease);
+        let weak = Arc::downgrade(&lease);
         scene.insert_primitive(PaintSurface {
             order: 0,
             bounds,
             content_mask: ContentMask { bounds },
-            image_buffer: image_buffer.clone(),
+            image_buffer: Some(image_buffer.clone()),
+            // mirin: verify the packed fragment's rounded clip and lifetime.
+            corner_radii: sumi::Corners::all(ScaledPixels(if format == BGRA { 6.0 } else { 0.0 })),
+            lease: Some(lease),
+            opacity: 1.0,
         });
         drop(image_buffer);
+        if underlay {
+            // mirin: the opening must clear the previous color and alpha,
+            // preserving its pixels outside the rounded corners.
+            scene.insert_primitive(PaintSurface {
+                order: 0,
+                bounds,
+                content_mask: ContentMask { bounds },
+                image_buffer: None,
+                corner_radii: sumi::Corners::all(ScaledPixels(8.0)),
+                lease: None,
+                opacity: 1.0,
+            });
+        }
         scene.finish();
 
         let mut renderer =
@@ -1796,11 +1853,19 @@ mod tests {
         let image = renderer
             .render_scene_to_image(&scene, size(DevicePixels(16), DevicePixels(16)))
             .unwrap();
-        for image::Rgba([red, green, blue, alpha]) in image.pixels() {
-            assert!(red.abs_diff(128) <= 2);
-            assert!(green.abs_diff(128) <= 2);
-            assert!(blue.abs_diff(128) <= 2);
-            assert_eq!(*alpha, 255);
+        if underlay {
+            assert_eq!(image.get_pixel(8, 8).0, [0, 0, 0, 0]);
+            assert!(image.get_pixel(2, 1).0[3] > 0);
+        } else if format == BGRA {
+            assert_eq!(image.get_pixel(8, 8).0, [230, 30, 10, 255]);
+            assert_ne!(image.get_pixel(0, 0), image.get_pixel(8, 8));
+        } else {
+            for image::Rgba([red, green, blue, alpha]) in image.pixels() {
+                assert!(red.abs_diff(128) <= 2);
+                assert!(green.abs_diff(128) <= 2);
+                assert!(blue.abs_diff(128) <= 2);
+                assert_eq!(*alpha, 255);
+            }
         }
 
         let descriptor = MTLTextureDescriptor::new();
@@ -1834,8 +1899,11 @@ mod tests {
         }
         drop(scene);
         drop(renderer);
+        // mirin: only the in-flight GPU work still needs the producer now.
+        assert!(weak.upgrade().is_some());
         command_buffer.commit();
         command_buffer.waitUntilCompleted();
+        assert!(weak.upgrade().is_none());
         assert_eq!(command_buffer.status(), MTLCommandBufferStatus::Completed);
         assert_eq!(read_texture_to_image(&target_texture).unwrap(), image);
     }

@@ -14,8 +14,8 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 
 use sumi::{
-    point, prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions,
+    prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowOptions,
 };
 
 use crate::access::Accessibility;
@@ -81,6 +81,24 @@ fn application() -> sumi::Application {
     sumi::Application::new_inaccessible(platform)
 }
 
+fn window_application() -> sumi::Application {
+    let app = application();
+    // A single-window host has no way to create a second window. AppKit's
+    // usual keep-running policy would leave the driver attached to a dead
+    // window after Close. Deferred hosts have their own lifetime below.
+    #[cfg(target_os = "macos")]
+    let app = app.with_quit_mode(sumi::QuitMode::LastWindowClosed);
+    #[cfg(target_os = "macos")]
+    app.on_reopen(|cx| {
+        // A Dock click with no visible windows should raise this same
+        // window, including its embedded surfaces and keyboard focus.
+        if let Some(handle) = cx.windows().first() {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        }
+    });
+    app
+}
+
 /// Open the native window and hand the calling thread to GPUI's event loop.
 /// Blocks until the app quits; call on the process main thread. A window
 /// opens on the driver's first tree (`FirstTree`), or on `initial_tree` when
@@ -93,7 +111,7 @@ pub fn run(
     updates: mpsc::Receiver<DriverMessage>,
     events: mpsc::Sender<NativeUiEvent>,
 ) {
-    application()
+    window_application()
         .with_assets(MetalAssets)
         .run(move |cx: &mut App| {
             crate::text_mode::apply(cx);
@@ -304,6 +322,10 @@ fn open_window(
     let unified = !is_layer && options.title_bar == TitleBar::Unified;
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        // Unified windows route title-bar gestures through the app's drag
+        // regions. AppKit must not also act on clicks along the top edge.
+        #[cfg(target_os = "macos")]
+        app_owns_titlebar_drag: unified,
         titlebar: Some(TitlebarOptions {
             title: Some(options.title.clone()),
             // The unified style: GPUI's Wayland backend asks Dashi
@@ -394,14 +416,18 @@ fn open_window(
         view.apply_pending_focus(window, cx);
     });
     // Report the chrome whenever the compositor shows, moves or drops
-    // its window controls (on Dashi, as the window opens; elsewhere never,
-    // and the driver keeps the standard style).
+    // its window controls. AppKit already has the buttons when the window opens.
     let requested = if unified {
         TitleBar::Unified
     } else {
         TitleBar::Standard
     };
     let _ = window.update(cx, |_view, window, _cx| {
+        #[cfg(target_os = "macos")]
+        if unified {
+            _view.native_controls = crate::titlebar::appkit_controls(window);
+            chrome_events.chrome(Chrome::effective(requested, _view.native_controls, true));
+        }
         window
             .observe_window_chrome(move |window, _cx| {
                 let controls = window.chrome_controls().map(|bounds| Controls {
@@ -935,10 +961,8 @@ impl Drive {
                     // The host's, kept across hides: the next window opens so.
                     self.controls_origin = origin;
                     if let Some(window) = self.window {
-                        let _ = window.update(cx, |_view, window, _cx| {
-                            window.set_window_controls_origin(
-                                origin.map(|(x, y)| point(px(x), px(y))),
-                            );
+                        let _ = window.update(cx, |view, window, _cx| {
+                            crate::titlebar::set_origin(view, window, origin);
                         });
                     }
                 }
@@ -1047,9 +1071,29 @@ impl Drive {
         for command in commands {
             let _ = window.update(cx, |_view, window, _cx| match command {
                 WindowCommand::MinSize(width, height) => {
+                    #[cfg(target_os = "macos")]
+                    if let Some(native) = crate::desktop::appkit_window(window) {
+                        native.setContentMinSize(objc2_foundation::NSSize::new(
+                            width.into(),
+                            height.into(),
+                        ));
+                    }
+                    #[cfg(not(target_os = "macos"))]
                     window.set_window_min_size(size(px(width), px(height)));
                 }
-                WindowCommand::Size(width, height) => window.resize(size(px(width), px(height))),
+                WindowCommand::Size(width, height) => {
+                    // AppKit enforces contentMinSize during a user drag, but
+                    // setContentSize can shrink past it on a driver request.
+                    #[cfg(target_os = "macos")]
+                    let (width, height) = match crate::desktop::appkit_window(window) {
+                        Some(native) => {
+                            let min = native.contentMinSize();
+                            (width.max(min.width as f32), height.max(min.height as f32))
+                        }
+                        None => (width, height),
+                    };
+                    window.resize(size(px(width), px(height)));
+                }
                 WindowCommand::ExclusiveZone(zone) => window.set_exclusive_zone(px(zone as f32)),
             });
         }
@@ -1264,8 +1308,8 @@ impl Drive {
                 }
                 // And controls it placed stay placed.
                 if let Some((x, y)) = self.controls_origin {
-                    let _ = window.update(cx, |_view, window, _cx| {
-                        window.set_window_controls_origin(Some(point(px(x), px(y))));
+                    let _ = window.update(cx, |view, window, _cx| {
+                        crate::titlebar::set_origin(view, window, Some((x, y)));
                     });
                 }
                 if !scrolls.is_empty() || focus.is_some() {

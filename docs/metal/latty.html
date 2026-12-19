@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="A working Latty terminal mockup and an engineering study of the path from a PTY through React, Mirin Metal and Sumi.">
+<title>Latty · A terminal on Mirin Metal</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f7f6f0, #16191b);
+  --ink: var(--foreground, light-dark(#1e2525,#f1efe7));
+  --low: var(--muted-foreground, light-dark(#535e5d, #adb9b7));
+  --rule: var(--border, light-dark(#d1d4ca, #393f41));
+  --hot: light-dark(#b03919,#ff9579);
+  --sea: light-dark(#036558,#75dabe);
+  --wash: light-dark(#e9ede5,#232a2b);
+  --display: "Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --sans: var(--font-sans, -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+  --fixed: var(--font-mono, "SFMono-Regular",Consolas,"Liberation Mono",monospace);
+  --round: var(--radius,12px);
+}
+* { box-sizing:border-box }
+body { margin:0;color:var(--ink);font:16px/1.58 var(--sans);-webkit-font-smoothing:antialiased }
+html:not(.embed) { background:var(--paper);scroll-padding-top:18px }
+main { max-width:1060px;margin:auto }
+html:not(.embed) main { padding:24px clamp(16px,4vw,46px) 48px }
+a { color:inherit;text-decoration-thickness:1px;text-underline-offset:4px;text-decoration-color:var(--sea) }
+a:hover { color:var(--sea) }
+p,figure,h1,h2,h3,dl,dd,ol,pre { margin:0 }
+p { max-width:74ch }
+strong,h3 { font-weight:630 }
+h1,h2 { font:normal clamp(34px,5vw,57px)/1.07 var(--display);letter-spacing:-.045em;text-wrap:balance }
+h1 { font-size:clamp(52px,7.4vw,88px) }
+h1 em { color:var(--hot) }
+h3 { font-size:18px;line-height:1.28;letter-spacing:-.024em }
+code,kbd,pre { font: .88em/1.55 var(--fixed) }
+code { overflow-wrap:anywhere }
+button, input, select { font:inherit;color:inherit }
+button,select { border:0;background:none;padding:0;cursor:pointer }
+:focus-visible { outline:3px solid var(--ring,var(--sea));outline-offset:3px }
+button:disabled { opacity:.56;cursor:default }
+svg { display:block;flex:none }
+.row { display:flex;align-items:center;gap:10px }
+.spread { justify-content:space-between;flex-wrap:wrap }
+.faint,.caption { color:var(--low) }
+.caption { font-size:14px;line-height:1.55 }
+.eyebrow { text-transform:uppercase;font:600 11px/1.4 var(--fixed);letter-spacing:.105em }
+.brand { font-size:17px;font-weight:680;letter-spacing:-.035em }
+.brand svg { color:var(--hot) }
+header { border-bottom:1px solid var(--rule);padding:0 0 16px }
+nav { font-size:14px }
+nav a { text-decoration:none }
+nav a:hover { text-decoration:underline }
+nav.row { gap:22px }
+.intro { display:grid;grid-template-columns:1fr auto;gap:18px;padding:46px 0 30px;align-items:end }
+.intro p { max-width:58ch;margin-top:15px;font-size:clamp(17px,1.85vw,20px);line-height:1.48;text-wrap:pretty }
+.stamp { justify-self:end;text-align:right;display:grid;gap:5px;justify-items:end }
+.stamp svg { color:var(--sea);margin-bottom:8px }
+.strip { margin:0 0 12px;gap:8px }
+.options,.action { font-size:14px;font-weight:540;letter-spacing:-.015em }
+.options { flex-wrap:wrap;gap:4px }
+.options button,.action { min-height:36px;border-radius:8px;padding:6px 12px;line-height:1.3 }
+.options button { color:var(--low) }
+.options button:hover,.action:hover { background:var(--wash);color:var(--ink) }
+.options button[aria-pressed=true] { background:var(--ink);color:var(--paper) }
+.action { border:1px solid var(--rule) }
+.reset { display:flex;gap:6px;align-items:center;color:var(--low);font-size:13px;padding:6px 2px }
+.reset:hover { color:var(--ink) }
+.reset svg { width:14px;height:14px }
+.window { position:relative;isolation:isolate;background:#050607;color:#ebe7e4;border:1px solid #444449;border-radius:15px;overflow:hidden;color-scheme:dark;--rose:#f6c9b7;--mint:#b1e5c3;--yellow:#f6d28e;--lav:#c7bcf6;--cool:#92d5e5;--dim:#b3afbd;--cut:#44444a;--panel:#25252a;--shade:#34343a }
+html:not(.embed) .window { box-shadow:0 1px 2px #1e16282b,0 12px 28px -16px #11121d75 }
+.window :focus-visible { outline:2px solid var(--rose);outline-offset:-2px }
+.window button { color:inherit;border-radius:7px }
+.window button:hover:not(:disabled),.window button[aria-expanded=true] { background:#ffffff1a }
+.titlebar { display:flex;align-items:center;gap:14px;padding:9px 12px;background:#242427;border-bottom:1px solid #37373b }
+.lamps { gap:8px;padding:0 7px 0 3px }
+.lamps i { height:12px;width:12px;border-radius:50%;background:#ff6459 }
+.lamps i + i { background:#ffbd3e }
+.lamps i:last-child { background:#3ac76e }
+.tabstrip { display:flex;flex:1;gap:4px;min-width:0;overflow:auto;scrollbar-width:thin }
+.tabstrip button { position:relative;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;white-space:nowrap;min-width:78px;flex:1 1 0;max-width:260px;line-height:1.2;min-height:32px;padding:5px 7px;color:#d3cfd5 }
+.tabstrip button[aria-pressed=true] { background:#43434a;color:#fff }
+.tabstrip .dot,.feed .dot { background:var(--rose);width:7px;height:7px;display:inline-block;border-radius:50%;flex-shrink:0 }
+.tabstrip .tab-name { min-width:0;overflow:hidden;text-overflow:ellipsis }
+.tabstrip .tab-close { min-width:23px;flex:0 0 auto }
+.tools { gap:3px }
+.tools button,.mini { display:inline-flex;justify-content:center;align-items:center;min-height:32px;min-width:32px;padding:6px;gap:7px;font-size:13px }
+.window svg { width:17px;height:17px }
+.viewport { position:relative }
+.output { font:clamp(12px,1.54vw,15px)/1.65 var(--fixed);height:24.75em;overflow:auto;padding:1.1em 1.4em;scrollbar-width:thin;scrollbar-color:#515156 transparent;font-variant-ligatures:none }
+.output .line { display:block;min-height:1.65em;white-space:pre-wrap;overflow-wrap:anywhere }
+.output .mark { color:var(--rose);font-weight:600 }
+.output .cmd { color:var(--cool) }
+.output .note { color:var(--dim) }
+.output .ok { color:var(--mint) }
+.output .warn { color:var(--yellow) }
+.output .err { color:#ff9395 }
+.output .accent { color:var(--lav) }
+.output .caret { display:inline-block;height:1.12em;width:.6em;background:var(--rose);vertical-align:-.2em }
+.output mark { color:#19161a;background:var(--yellow);font-weight:600;border-radius:2px }
+.guide { position:absolute;bottom:10px;right:16px;background:#17171b99;color:var(--dim);padding:2px 8px;border-radius:4px;font:11px/1.6 var(--fixed) }
+.feed,.capture { position:absolute;inset:6px 7px 7px auto;width:min(332px,calc(100% - 14px));display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--cut);overflow:hidden;background:var(--panel);box-shadow:0 10px 26px #0007 }
+.panel-head { padding:9px 9px 7px 15px;gap:8px;border-bottom:1px solid var(--cut);font-size:14px }
+.panel-head strong { flex:1 }
+.panel-head .ack { padding:4px 10px;font-size:12px;border:1px solid #53535e;min-height:28px }
+#events { overflow:auto;padding:6px;scrollbar-width:thin }
+#events button { display:block;width:100%;padding:9px 10px 11px;text-align:left;font-size:13px;line-height:1.52 }
+#events button+button { margin-top:2px }
+#events strong { display:flex;align-items:center;gap:7px;color:#faf5f2;letter-spacing:-.012em;margin-bottom:4px }
+#events .detail { display:block;color:#c5c2cc;overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+#events .error { color:#ffadae }
+#events .pending { color:#f9d6a2 }
+#events .running { color:#b1e5c3 }
+.finder { padding:8px 12px;gap:5px;background:var(--panel);border-bottom:1px solid var(--cut) }
+.finder label { display:flex;align-items:center;gap:10px;min-width:0;flex:1;padding:5px 10px;background:#111114;border:1px solid #54545a;border-radius:8px }
+.finder label:focus-within { box-shadow:0 0 0 2px var(--rose) }
+.finder input { min-width:0;flex:1;background:none;border:none;outline:none;font-size:14px }
+.finder output { color:#d4d2dc;font-size:12px;white-space:nowrap }
+.capture { width:min(435px,calc(100% - 14px)) }
+.capture pre { padding:15px 16px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;flex:1;color:#f7f5ec;font-size:12px }
+.capture p { color:#c6c3ce;border-top:1px solid var(--cut);padding:10px 16px;font-size:12px }
+[hidden] { display:none!important }
+.hint { margin-top:14px;align-items:flex-start;line-height:1.5 }
+#tip { flex:1;margin:4px 0;min-width:min(100%,300px) }
+#jump { color:var(--sea);white-space:nowrap }
+section { margin-top:54px;padding-top:26px;border-top:1px solid var(--rule) }
+.section-title { display:grid;grid-template-columns:minmax(0,1fr) minmax(250px, .86fr);align-items:end;gap:20px;margin:0 0 26px }
+.section-title .eyebrow { color:var(--hot);margin-bottom:12px }
+.section-title p { font-size:16px;line-height:1.55;color:var(--low);text-wrap:pretty }
+.compare { padding:22px 24px 18px;background:light-dark(#fffefa,#202427);border:1px solid var(--rule);border-radius:var(--round) }
+#cases { margin:0 0 20px;gap:4px }
+#cases button { padding:7px 10px }
+.case-control,.stage-control { display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap }
+.stage-control { padding-top:16px;border-top:1px solid var(--rule);position:relative }
+.stage-control h3 { font-weight:600;font-size:17px }
+.stage-control select { background:var(--wash);padding:6px 9px;border-radius:7px;font-size:14px;min-height:36px;max-width:100% }
+#percentiles { margin:0 0 20px }
+#percentiles button { padding:5px 10px;font:600 13px var(--fixed) }
+#bars { margin:14px 0 10px;display:grid;grid-auto-rows:43px;align-items:center }
+.bar { display:grid;grid-template-columns:clamp(147px,26%,208px) minmax(40px,1fr) 108px;align-items:center;gap:14px;font-size:14px }
+.bar b { font:600 14px var(--fixed);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap }
+.bar i { height:16px;display:flex;border-radius:3px;background:var(--wash);overflow:hidden }
+.bar i:after { content:"";display:block;width:var(--length);background:var(--tone);border-radius:3px;min-width:var(--minimum,2px) }
+.bar:last-child { color:var(--sea);font-weight:600 }
+.axis { display:flex;justify-content:space-between;margin:0 122px 12px calc(clamp(147px,26%,208px) + 14px);font:11px/1.5 var(--fixed);color:var(--low) }
+#reading { font-size:15px;padding-top:13px;border-top:1px solid var(--rule);min-height:60px }
+#reading strong { color:var(--sea) }
+#graphic { align-items:center;display:grid;grid-template-columns:1.3fr 1fr;gap:32px;padding-top:24px }
+.screenpatch { padding:12px 15px 15px;border-radius:var(--round);background:#101618;color:#d2e7da }
+.screenpatch figcaption { font:12px/1.5 var(--fixed);margin-bottom:9px;color:#d2e7da }
+#matrix { display:grid;gap:2px;grid-template-rows:repeat(43,2px);position:relative }
+#matrix span { height:2px;background:repeating-linear-gradient(90deg,#495754 0 calc(3.57% - 2px),transparent calc(3.57% - 2px) 3.57%) }
+#matrix span.changed { background:repeating-linear-gradient(90deg,#8deccb 0 calc(3.57% - 2px),transparent calc(3.57% - 2px) 3.57%) }
+#matrix.cursor span:last-child:after { position:absolute;content:"";bottom:-3px;left:1%;height:8px;width:8px;background:#ffb091 }
+#matrix-text { font:12px/1.5 var(--fixed);color:#ace1cb;display:block;padding-top:10px }
+#workload { font-size:16px;line-height:1.53;margin:8px 0 12px }
+#bytes { border-top:1px solid var(--rule);padding-top:12px;font-size:14px }
+.layout { display:grid;grid-template-columns:1fr 1fr;gap:20px 38px }
+.layout h3 { margin-bottom:9px }
+.layout p,.refs dd { font-size:15px;color:var(--low) }
+.layout article { border-top:1px solid var(--rule);padding:19px 0 4px }
+.step { font:600 12px var(--fixed);margin:0 10px 0 0;color:var(--sea) }
+.benchmark { margin-top:25px }
+details { padding:15px 0;border-block:1px solid var(--rule) }
+details+details { border-top:none }
+summary { font-weight:580;cursor:pointer }
+details p { margin:13px 0;font-size:15px;color:var(--low) }
+details pre { max-width:100%;padding:15px 18px;background:var(--wash);border-radius:var(--round);overflow-x:auto;font-size:13px;tab-size:2 }
+.keys { margin-top:14px;width:100%;text-align:left;border-collapse:collapse;font-size:15px }
+.keys td,.keys th { vertical-align:top;border-top:1px solid var(--rule);padding:12px 18px 12px 0 }
+.keys thead th { color:var(--low);font-weight:500;font-size:13px }
+.keys td:last-child { padding-right:0;color:var(--low);width:42% }
+.keys th { font-weight:550 }
+.keys td kbd { white-space:nowrap;color:var(--sea) }
+.refs > div { border-top:1px solid var(--rule);display:grid;grid-template-columns:30% 1fr;gap:20px;padding:16px 0 }
+.refs dt { font-weight:580;letter-spacing:-.018em }
+.refs dt a { display:inline;text-underline-offset:3px }
+.refs dt a+a:before { content:" / ";color:var(--low) }
+footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-size:14px }
+.embed .page-only { display:none }
+.embed section,.embed .compare { padding:0;margin:0;border:0;background:none }
+.embed .stage-control { padding:0;border:0 }
+.embed .compare { margin-top:17px }
+.embed #cases,.embed #percentiles { margin-bottom:12px }
+.embed .output { font-size:13px;height:25.5em }
+.embed #reading { min-height:0 }
+.embed .bar i:after { background:var(--inline-color) }
+.embed .window { border-radius:var(--round) }
+.embed #bars { grid-auto-rows:36px }
+@media (max-width:800px) {
+  .section-title { grid-template-columns:1fr;gap:14px }
+  .stamp { display:none }
+  .intro { display:block;padding:28px 0 24px }
+  .titlebar { gap:8px }
+  .lamps { gap:5px;padding:0 4px 0 2px }
+  .lamps i { width:10px;height:10px }
+  .output,.embed .output { font-size:13px;padding:13px 14px;height:25.5em }
+  .feed { width:min(288px,calc(100% - 14px)) }
+  #events { padding:4px }
+  #events button { padding:8px 9px }
+  #graphic { gap:22px }
+}
+@media (max-width:640px) {
+  header { gap:13px }
+  .brand { font-size:16px }
+  .brand svg { width:25px;height:25px }
+  nav.row { gap:12px;font-size:13px;flex-wrap:wrap }
+  .intro p,.section-title p { font-size:16px }
+  .options { gap:2px }
+  .options button,.action { font-size:13px;padding:6px 9px }
+  .tools { gap:1px }
+  .tools button { min-height:28px }
+  .finder { gap:1px;padding:7px }
+  .finder label { padding:5px 7px;gap:4px }
+  .finder label svg { display:none }
+  .finder output { font-size:11px }
+  .finder button { min-width:28px }
+  .titlebar { padding:6px 8px 7px;flex-wrap:wrap;row-gap:6px }
+  .tabstrip { flex-basis:100%;order:3 }
+  .tabstrip button { min-height:30px;font-size:12px }
+  .tools { margin-left:auto }
+  .hint { gap:4px }
+  .output,.embed .output { font-size:12px;height:27.85em;padding:12px 10px }
+  #events button { padding:8px 9px }
+  .guide { display:none }
+  .section-title { margin-bottom:17px }
+  section { margin-top:38px;padding-top:24px }
+  .compare { padding:16px }
+  .case-control { gap:8px;align-items:baseline }
+  #cases,#percentiles,.embed #cases,.embed #percentiles { margin:0 }
+  .stage-control { padding-top:12px;margin-top:12px;gap:8px }
+  #cases button { padding:5px 7px }
+  .stage-control h3 { font-size:16px }
+  #bars,.embed #bars { grid-auto-rows:54px;gap:5px;margin-top:12px }
+  .bar { grid-template-columns:1fr auto;gap:5px;grid-template-rows:auto 12px }
+  .bar i { grid-column:1/-1;grid-row:2;height:12px }
+  .bar b { font-size:13px }
+  .axis { margin:0 0 12px }
+  #graphic,.layout,.refs > div { grid-template-columns:1fr;gap:13px }
+  #graphic { padding-top:18px }
+  .refs > div { gap:6px }
+  .keys { font-size:14px }
+  .keys td,.keys th { padding:10px 5px 10px 0 }
+  .keys td:last-child,.keys thead th:last-child { display:none }
+  .keys td kbd { font-size:12px }
+  .screenpatch { order:2 }
+  .reset .long { display:none }
+  .embed #reading { font-size:14px }
+}
+@media (max-width:340px) {
+  .reset { margin-left:auto }
+  .keys td kbd { white-space:normal }
+  .window .tabstrip button { min-width:68px }
+  .options button { padding:5px 6px }
+}
+@media (forced-colors:active) {
+  .bar i { outline:1px solid CanvasText }.bar i:after { background:CanvasText;forced-color-adjust:none }
+  button[aria-pressed=true] { outline:2px solid Highlight }
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="pulse" viewBox="0 0 20 20"><path d="M1 10h4l2.5-6.5 5 13L15 10h4"/></symbol>
+    <symbol id="glass" viewBox="0 0 20 20"><circle cx="8.3" cy="8.3" r="5.9"/><path d="m12.8 12.8 4.9 4.9"/></symbol>
+    <symbol id="cross" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+    <symbol id="again" viewBox="0 0 20 20"><path d="M2 8a8 8 0 1 1 1 7M2 3v6h6"/></symbol>
+    <symbol id="plus" viewBox="0 0 20 20"><path d="M10 3v14M3 10h14"/></symbol>
+    <symbol id="up" viewBox="0 0 20 20"><path d="m4 13 6-6 6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6"/></symbol>
+  </defs>
+</svg>
+<main>
+<header class="page-only row spread">
+  <div class="brand row">
+    <svg viewBox="0 0 36 36" width="30" height="30" aria-hidden="true">
+      <path fill="currentColor" d="M2 7h7l9 10L27 7h7v22h-7V17l-9 10-9-10v12H2z"/>
+    </svg>
+    Mirin Metal
+  </div>
+  <nav class="row" aria-label="Study">
+    <a href="#measure">Results</a><a href="#system">Design</a><a href="#sources">Sources</a><a href="store.html">Store ↗</a>
+  </nav>
+</header>
+<div class="intro page-only">
+  <div>
+    <h1>Latty, <em>row by row.</em></h1>
+    <p>How Latty flags a waiting agent, finds an old error and builds a frame of 43 changing rows. Two replays measured the cost of drawing the same text on one Mac.</p>
+  </div>
+  <div class="stamp">
+    <svg width="134" height="46" viewBox="0 0 134 46" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path stroke-dasharray="3 4" opacity=".5" d="M1 43H132M1 23H132M1 3H132"/>
+      <path d="M1 36H10V6h3v30h9V6h3v30h9V6h3v30h9V6h3v30h9V6h3v30h9V19h4v17h9V20h3v16h9V21h3v15h9V20h3v16h9V20h3v16h9"/>
+    </svg>
+    <span class="eyebrow">Engineering study</span>
+    <span class="caption">18 December 2026</span>
+  </div>
+</div>
+<div id="demo" role="region" aria-label="Interactive Latty mockup">
+  <div class="strip row spread">
+    <div class="options row" role="group" aria-label="Try a mockup" id="modes">
+      <button type="button" data-mode="activity" aria-pressed="true">Activity</button>
+      <button type="button" data-mode="find" aria-pressed="false">Find</button>
+      <button type="button" data-mode="copy" aria-pressed="false">Last output</button>
+    </div>
+    <button class="reset" id="reset" aria-label="Reset demo"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#again"/></svg><span>Reset<span class="long"> demo</span></span></button>
+  </div>
+  <div class="window">
+    <div class="titlebar">
+      <div class="lamps row" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="tabstrip" id="sessions" role="group" aria-label="Terminal tabs"></div>
+      <div class="tools row">
+        <button id="open-find" aria-label="Find in terminal" aria-expanded="false" aria-controls="finder" title="Find in terminal"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#glass"/></svg></button>
+        <button id="open-activity" aria-label="Show activity" aria-expanded="true" aria-controls="feed" title="Show activity"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#pulse"/></svg><span id="count"></span></button>
+        <button id="add" aria-label="New tab" title="New tab"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#plus"/></svg></button>
+      </div>
+    </div>
+    <div class="finder row" id="finder" role="search" hidden>
+      <label><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#glass"/></svg><input type="text" id="query" placeholder="Find in terminal" aria-label="Find in terminal" spellcheck="false" maxlength="1024"><output for="query" id="matches" aria-live="polite"></output></label>
+      <button class="mini" id="older" aria-label="Older match" title="Older match"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#up"/></svg></button>
+      <button class="mini" id="newer" aria-label="Newer match" title="Newer match"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#down"/></svg></button>
+      <button class="mini" data-close aria-label="Close find"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#cross"/></svg></button>
+    </div>
+    <div class="viewport">
+      <div id="screen" class="output" role="region" tabindex="0" aria-label="Sample terminal output"></div>
+      <aside id="feed" class="feed" aria-label="Activity">
+        <div class="panel-head row"><strong>Activity</strong><button class="ack" id="ack">Mark read</button><button class="mini" data-close aria-label="Close activity"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#cross"/></svg></button></div>
+        <div id="events"></div>
+      </aside>
+      <aside id="capture" class="capture" aria-label="Command output preview" hidden>
+        <div class="panel-head row"><strong>Last completed output</strong><button class="mini" data-close aria-label="Close preview"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><use href="#cross"/></svg></button></div>
+        <pre tabindex="0" id="clip"></pre>
+        <p>This mockup previews what Latty would copy. Your clipboard stays untouched.</p>
+      </aside>
+    </div>
+  </div>
+  <div class="hint row spread">
+    <p id="tip" class="caption" role="status">Choose a tab in Activity. Latty can take you to a request. Only the program in that tab can ask for your answer.</p>
+    <button class="action" id="jump">Jump to unread ↗</button>
+  </div>
+  <noscript>Enable JavaScript for the terminal mockups and the interactive chart. See the findings and validation steps below for the static results.</noscript>
+</div>
+<section id="measure" aria-label="Latty performance measurements">
+  <div class="section-title page-only">
+    <div>
+      <div class="eyebrow">01 &nbsp;/&nbsp; Local measurements</div>
+      <h2>What did one update cost?</h2>
+    </div>
+    <p>A cursor move leaves all 43 rows intact. A full redraw tests the opposite extreme. Pick a workload and a stage to see which change helped.</p>
+  </div>
+  <div class="compare">
+    <div class="case-control">
+      <div class="options row" id="cases" role="group" aria-label="Rendering workload">
+        <button data-case="cursor" aria-pressed="false">Cursor</button>
+        <button data-case="row" aria-pressed="false">One row</button>
+        <button data-case="screen" aria-pressed="false">Two screens</button>
+        <button data-case="stream" aria-pressed="true">Live text</button>
+      </div>
+      <div class="options row" id="percentiles" role="group" aria-label="Percentile">
+        <button data-p="50" aria-pressed="true">p50</button>
+        <button data-p="95" aria-pressed="false">p95</button>
+      </div>
+    </div>
+    <div class="stage-control">
+      <h3 id="metric">CPU frame construction</h3>
+      <select id="stage" aria-label="Measurement stage">
+        <option value="repeat">Grid replay · repeat</option>
+        <option value="release">Grid replay · first run</option>
+        <option value="native">First grid rollout</option>
+        <option value="driver">React → patch</option>
+        <option value="wire">Patch size</option>
+        <option value="engine">PTY → frame JSON</option>
+        <option value="visibility">Background tabs</option>
+      </select>
+    </div>
+    <figure aria-labelledby="metric">
+      <div id="bars" role="list"></div>
+      <div class="axis" aria-hidden="true"><span>0</span><span id="ceiling"></span></div>
+      <figcaption id="reading" aria-live="polite"></figcaption>
+    </figure>
+    <div id="graphic">
+      <figure class="screenpatch">
+        <figcaption>172 columns × 43 rows</figcaption>
+        <div id="matrix" aria-hidden="true"></div>
+        <span id="matrix-text"></span>
+      </figure>
+      <div><h3 id="work-title"></h3><p id="workload"></p><p class="faint" id="bytes"></p></div>
+    </div>
+  </div>
+  <div class="benchmark page-only" id="validation">
+    <p class="caption">19 December follow-up · With the same 172 × 43 recording, <a href="engine.md#frame-construction-with-bun-15-2026-12-19">the next pair of hosts</a> built alternating screens in 2.17 and 1.62 ms at the median. For whole-app CPU, memory and observed updates, open the <a href="../../../latty/docs/benchmarks/resources.html">120 Hz study</a> in the sibling Latty checkout. The chart above keeps the earlier runs.</p>
+    <details open>
+      <summary>How the comparison works</summary>
+      <p>Latty launched a deterministic program in a real PTY. Each row has 28 styled runs, a wide character and a closing line glyph. The driver captured two 172 × 43 screens, then replayed a moving caret, last-row edits, alternating screens and a stream of unique values. Every driver run produced the same input digest. The first grid rollout reduced the initial tree from 480,700 to 84,056 bytes.</p>
+      <p>The two grid replays compare Mirin <code>fa56726f</code> and <code>cefe1086</code>. Latty <code>27cf35e</code> recorded the first input and <code>81fee2f</code> the repeat, using React 19.3.1. Both hosts received the same commands. The engine does no work inside the timed section. Both verification passes matched all 240 scenes down to the glyphs.</p>
+      <p>For unique text, median CPU time fell from 2.850 to 1.225 ms in the first replay and from 3.115 to 2.135 ms in the repeat. For alternating two cached screens the updated host took slightly longer in the first replay and tied in the repeat. A single run can overstate a gain.</p>
+      <p>In the first grid rollout, “Original” uses Latty’s earlier view-per-span path on the earlier release host. “Grid, earlier host” uses the new row data with that same binary. “Grid, rollout host” sends the identical stream to the updated binary. The separate verification pass compared all 240 sampled scenes, including glyphs, for both grid runs. The alternating states and distinct stream all matched. The view and grid paths use different drawing primitives.</p>
+      <p>Each driver run discards 12 updates per workload and samples the next 60. The driver clock starts before decoding the frame and stops when the transport receives the outgoing patch. The host measures construction of its first frame after each patch in a 1,410 × 808 window. No scene hashing runs in the timed pass. We report the median of the run percentiles over six driver and four host runs. The timings exclude display presentation. Never add stage percentiles.</p>
+      <p>A separate repeat after Sumi’s input caret change matched all 240 grid scenes again. Median frame construction for the unique stream was 5.80 ms on the earlier host and 2.92 ms on the caret build. The first rollout chart keeps the original paired run. The native terminal draws its own cursor, so it does not rely on the text field blink.</p>
+      <p>The background test paced 60 full screens through a real PTY twice, with the tab visible and hidden. Each update sent a title and a progress report. A command reply after the title separated ticks. Both runs delivered all 60 progress reports and produced the same final screen digest. Frame byte counts include the newline and exclude other messages.</p>
+      <p>The PTY chart is a separate Rust replay. It includes VT input processing, frame construction and JSON serialization. Each run discards 20 warmups and measures 200 changes. Six release runs per build measured one row, a plain full screen and a styled full screen. Each pair emitted equally sized JSON. The styled case uses the same paint program as the driver. The row and plain cases use separate inputs.</p>
+      <p class="caption">Apple M3 Pro · macOS 27.0.1 · Bun 1.4.0 · rustc 1.99.0 · 18 December 2026. The first rollout used React 19.2.8. Its baselines were Mirin <code>b64a09c2</code> and Latty <code>13044c30</code>. Results describe this machine and these workloads.</p>
+    </details>
+    <details>
+      <summary>Repeat the measurements in a Latty checkout</summary>
+      <p>Build both release hosts before comparing. Keep the earlier binary as <code>REFERENCE</code>. Point <code>HOST</code> to the current one. Reinstall Latty’s workspace copies after changing the sibling Mirin checkout. Use an empty scratch directory for recordings.</p>
+      <pre tabindex="0"><code>bun install --frozen-lockfile
+cargo build --locked --release
+cargo test --locked --release --bin latty-engine frame::replay -- \
+  --ignored --nocapture --test-threads=1
+
+export NODE_ENV=production
+bun scripts/bench/compare.ts "$REFERENCE" "$HOST" 4 60
+bun scripts/bench/visibility.ts 60
+
+# Or run each step separately.
+out=$(mktemp -d)
+bun scripts/bench/driver.tsx 60 "$out/grid.jsonl"
+bun scripts/bench/driver.tsx 60 "$out/views.jsonl" --views
+bun scripts/bench/native.ts "$REFERENCE" "$out/grid.jsonl" --verify
+bun scripts/bench/native.ts "$HOST" "$out/grid.jsonl" --verify
+bun scripts/bench/native.ts "$REFERENCE" "$out/grid.jsonl"
+bun scripts/bench/native.ts "$HOST" "$out/grid.jsonl"
+bun scripts/bench/smoke.tsx "$HOST"</code></pre>
+      <p>The <code>--views</code> switch measures the current compatibility path. Reconstructing the historical result also requires the previous Latty and Mirin sources. See <code>docs/performance.md</code> in Latty for the procedure and fixture details.</p>
+    </details>
+  </div>
+</section>
+<div class="page-only">
+<section id="system" aria-labelledby="design-heading">
+  <div class="section-title">
+    <div><div class="eyebrow">02 &nbsp;/&nbsp; Implementation</div><h2 id="design-heading">Who owns each update?</h2></div>
+    <p>Latty keeps the terminal authoritative in Rust. Bun subscribes to the screen in slices. A native row can change without replacing the window tree.</p>
+  </div>
+  <div class="layout">
+    <article>
+      <h3><span class="step">01</span>Read the dirty rows</h3>
+      <p>Latty reads simple rows in bulk and caches styles for one row. Graphemes and cells with separate colour data use the library’s cell iterator. Rows with matching styles can reuse a complete row’s layout within the same frame. Each new frame stands alone.</p>
+    </article>
+    <article>
+      <h3><span class="step">02</span>Subscribe by session</h3>
+      <p>Each session owns a <a href="store.html#api">Mirin store</a>. Cursor, geometry and row components read separate selections. A hidden tab still parses the PTY and reports activity. It skips building frames until it becomes visible again. Unchanged rows keep their references even across full redraws. Keyed subscriptions are useful for shared selection. A terminal row benefits from stable span data instead.</p>
+    </article>
+    <article>
+      <h3><span class="step">03</span>Send one row at a time</h3>
+      <p>Hosts that advertise <code>textGrid</code> receive one grid node per row. Older hosts keep styled spans. The renderer skips structural bookkeeping for value-only patches. The <a href="../../crates/mirin-metal/src/patch/index.rs">Rust index</a> checks a remembered position against the node ID before it uses it.</p>
+    </article>
+    <article>
+      <h3><span class="step">04</span>Draw through Sumi</h3>
+      <p>Mirin’s <a href="engine.md">Sumi engine</a> keeps a bounded window cache for recurring grid lines. The glyph lookup lasts one draw. On macOS, sized fonts can be reused across unrelated rows. The changing-text replay measures work that a line cache cannot avoid.</p>
+    </article>
+  </div>
+</section>
+<section id="interaction" aria-labelledby="keyboard-heading">
+  <div class="section-title">
+    <div><div class="eyebrow">03 &nbsp;/&nbsp; Interaction contract</div><h2 id="keyboard-heading">When a task needs you</h2></div>
+    <p>Latty labels the destination and shows the message. A program can report progress, request attention or clear its status. It cannot add a button that answers a prompt.</p>
+  </div>
+  <table class="keys">
+    <thead><tr><th scope="col">Action</th><th scope="col">macOS</th><th scope="col">Linux</th><th scope="col">Behaviour</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Find</th><td><kbd>⌘F</kbd></td><td><kbd>Ctrl Shift F</kbd></td><td>Search terminal history. Enter or ↑ moves older, ↓ moves newer. Escape closes Find.</td></tr>
+      <tr><th scope="row">Activity</th><td><kbd>⇧⌘I</kbd></td><td><kbd>Ctrl Shift I</kbd></td><td>See running tasks, requests, bells, failures and completed commands. Visit a row to switch to its tab.</td></tr>
+      <tr><th scope="row">Jump to unread</th><td><kbd>⇧⌘U</kbd></td><td><kbd>Ctrl Shift U</kbd></td><td>Go to the most recently flagged background tab. A visit clears its unread marker.</td></tr>
+      <tr><th scope="row">Copy last output</th><td><kbd>⇧⌘C</kbd></td><td><kbd>Ctrl Shift O</kbd></td><td>Copy the last completed shell command’s output. Requires shell integration and retained command marks.</td></tr>
+    </tbody>
+  </table>
+  <p class="caption">Dashi uses the Command bindings with Super when the shell passes them through. In a mouse-aware terminal application, hold Shift while dragging for a local selection.</p>
+  <p class="caption">Try the same interaction in a real Latty tab. From the Latty checkout run <code>bun scripts/demo/activity.ts</code> and open another tab. Visit the question in Activity, then type <kbd>y</kbd> and Return in the original tab. The simulated build runs locally.</p>
+  <div class="layout" style="margin-top:24px">
+    <article><h3>Program messages</h3><p>OSC 7501 records belong to the sending tab. Each tab retains at most 256. A blocked job can identify an approval, a question or a sign-in request. “Mark read” removes notices and finished tasks while keeping live requests. A new prompt clears stale live status.</p></article>
+    <article><h3>Terminal compatibility</h3><p>Focus reports and encoded mouse events follow the active terminal modes. OSC 9 and 777 notices stay inside Latty. OSC 9;4 reports progress. Shell marks bracket output, including a command wrapped across rows. No automatic approvals, external notifications or transcript uploads are involved.</p></article>
+  </div>
+</section>
+<section id="sources" aria-labelledby="references-heading">
+  <div class="section-title">
+    <div><div class="eyebrow">04 &nbsp;/&nbsp; Field notes</div><h2 id="references-heading">What we borrowed</h2></div>
+    <p>These projects informed the decisions below. This page measures work inside Latty. The <a href="../../../latty/docs/benchmarks/resources.html">desktop comparison</a> in the sibling Latty checkout measures Latty, Alacritty, Ghostty, Rio and WezTerm on two grid sizes.</p>
+  </div>
+  <dl class="refs">
+    <div><dt><a href="https://github.com/anomalyco/rune">Rune UI</a><a href="https://rune.build/blog/rune-is-now-open-source">Rune editor</a></dt>
+      <dd>These are separate projects. Rune UI’s <a href="https://github.com/anomalyco/rune/blob/dev/PLAN.md">plan</a> describes retained structure and scripted inspection. The editor explores a terminal grid as a workspace. Latty keeps the grid authoritative and runs repeatable input sequences through a real window.</dd></div>
+    <div><dt><a href="https://github.com/longbridge/gpui-fast/blob/main/docs/retained-mode.md">GPUI Fast</a><a href="https://github.com/1jehuang/gpui">Jcode</a><a href="https://github.com/sonorahq/gpui">Sonora</a></dt>
+      <dd>Track which parts of a scene can be reused and verify the dependencies. The Latty replay checks the cursor, one moving row and continuous replacements. The <a href="store.html#research">fork survey</a> also considers upstream GPUI, community distributions and alternative renderers.</dd></div>
+    <div><dt><a href="https://zustand.docs.pmnd.rs/reference/apis/create-store">Zustand</a><a href="https://docs.solidjs.com/reference/secondary-primitives/create-selector">Solid</a><a href="https://react.dev/reference/react/useSyncExternalStore">React</a></dt>
+      <dd>Explicit state instances, subscriptions by key and consistent external snapshots underpin <a href="store.html#api">@mirinjs/metal/store</a>. Latty uses selectors to separate the cursor from row data. The queue example shows the extra cost of a subscription per mounted row.</dd></div>
+    <div><dt><a href="https://cmux.com/next/docs/notifications">cmux</a><a href="https://www.superlogical.com/rex/docs/build/program-status">Rex</a></dt>
+      <dd>cmux connects a notification to the terminal that raised it. Rex documents hierarchical program status over OSC 7501. Latty keeps a per-tab record, highlights an unread request and lets the user decide whether to visit it.</dd></div>
+    <div><dt><a href="https://zellij.dev/documentation/inbox-integrations.html">Zellij</a><a href="https://wezterm.org/shell-integration.html">WezTerm</a></dt>
+      <dd>Zellij combines job reports and shell events. WezTerm exposes prompt and output regions. A shell command with no status protocol still appears as running in Latty. The first explicit job report takes its place. Hidden tabs continue sending these events without rendering their output.</dd></div>
+    <div><dt><a href="https://docs.waveterm.dev/waveai">Wave AI</a><a href="https://lib.ghostty.org/vt/group__effects.html">libghostty-vt</a></dt>
+      <dd>Wave makes terminal context a user choice. Latty keeps the agent inside its existing PTY and receives status through terminal callbacks. No model, new filesystem access or background transcript capture is required.</dd></div>
+    <div><dt><a href="https://docs.warp.dev/terminal/blocks/">Warp</a><a href="https://iterm2.com/3.6/documentation-shell-integration.html">iTerm2</a><a href="https://ghostty.org/docs/vt/osc/9">Ghostty</a></dt>
+      <dd>Command boundaries make output reusable. Latty uses tracked prompt and output marks to copy the last command. Notices from terminal programs use plain text and stay in the activity panel.</dd></div>
+  </dl>
+  <p class="caption">Further work includes split panes, link handling, inline graphics and measuring the time between a physical key press and panel scanout. The demo above uses sample text. The actual app uses a local PTY and native Mirin views.</p>
+</section>
+<footer class="row spread">
+  <div class="row"><a href="store.html">Store study</a><a href="../metal.md">Metal protocol</a><a href="engine.md">Sumi</a></div>
+  <a href="#demo">Try the mockups ↑</a>
+</footer>
+</div>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const make = (kind, text, cls) => {
+  const node = document.createElement(kind);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+const press = (id, key, value) => {
+  for (const button of el(id).querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset[key] === value));
+  }
+};
+const fixtures = [
+  {
+    name: "Build", label: "Running 64%", detail: "Building the release host", rank: 0, kind: "running",
+    history: [
+      ["note","~/Developer/mirin       main"],
+      ["mark","❯ bun run typecheck"],
+      ["ok","  ✓  Metal · Metal UI · docs"],
+      ["note","  3 packages checked in 1.8s"],
+      ["",""],
+      ["mark","❯ cargo build --release"],
+      ["cmd","   Compiling  sumi"],
+      ["cmd","   Compiling  sumi_macos"],
+      ["cmd","   Compiling  mirin-metal"],
+      ["",""],
+      ["ok","  ████████████████░░░░░░░░░  64%"],
+      ["note","  Building release host…"]
+    ], output: [2,4]
+  },
+  {
+    name: "Agent", label: "Approval", detail: "Run the native test suite?", rank: 2, kind: "pending",
+    history: [
+      ["note","~/Developer/latty       feat/app"],
+      ["mark","❯ agent review grid"],
+      ["",""],
+      ["accent","◆  Checking the terminal renderer"],
+      ["ok","   ✓  Read the grid component"],
+      ["ok","   ✓  Traced the cursor update"],
+      ["",""],
+      ["warn","   Run the native test suite?"],
+      ["cmd","   cargo test --locked"],
+      ["",""],
+      ["note","   Waiting for input in this session…"]
+    ]
+  },
+  {
+    name: "Tests", label: "Failed", detail: "Command exited with 1", rank: 1, kind: "error",
+    history: [
+      ["note","~/Developer/latty       feat/app"],
+      ["mark","❯ bun test grid"],
+      ["ok"," ✓ grid keeps the cursor visible"],
+      ["err"," ✗ grid wraps wide characters"],
+      ["",""],
+      ["warn","   Expected column  8"],
+      ["warn","   Received column  9"],
+      ["note","   at grid.test.ts:42"],
+      ["",""],
+      ["err"," 1 failed  ·  1 passed  ·  32ms"],
+      ["",""],
+      ["mark","❯ "]
+    ], output: [2,10]
+  }
+];
+let tabs, tab, panel, match;
+function visit(index) {
+  tab = index;
+  tabs[tab].rank = 0;
+  setPanel("");
+  el("screen").focus({ preventScroll: true });
+}
+function feed() {
+  const inbox = [...tabs].filter(t => t.label).sort((a,b) => b.rank - a.rank);
+  const unread = tabs.filter(t => t.rank).length;
+  el("jump").disabled = !unread;
+  el("jump").textContent = unread ? "Jump to unread ↗" : "No unread tabs";
+  el("count").textContent = unread ? unread + " unread" : tabs[tab].label || "";
+  el("count").hidden = !el("count").textContent;
+  el("open-activity").setAttribute("aria-label","Show activity" + (el("count").textContent ? ", " + el("count").textContent : ""));
+  el("events").replaceChildren();
+  for (const t of inbox) {
+    const i = tabs.indexOf(t);
+    const button = make("button");
+    const name = make("strong","Tab " + (i+1) + "  ·  " + t.name);
+    if (t.rank) name.prepend(make("span","","dot"));
+    button.append(name, make("span",t.label,t.kind), make("span",t.detail,"detail"));
+    button.onclick = () => visit(i);
+    el("events").append(button);
+  }
+  el("sessions").replaceChildren();
+  for (const [i,t] of tabs.entries()) {
+    const button = make("button");
+    button.setAttribute("aria-label",t.name + (t.rank ? ", unread" : ""));
+    button.setAttribute("aria-pressed",String(i === tab));
+    if (t.rank) button.append(make("span","","dot"));
+    button.append(make("span",t.name,"tab-name"));
+    button.onclick = () => visit(i);
+    el("sessions").append(button);
+    if (t.temp) {
+      const close = make("button","×","tab-close");
+      close.setAttribute("aria-label","Close new tab");
+      close.onclick = () => { tabs.splice(i,1); visit(tab === i ? 0 : tab); };
+      el("sessions").append(close);
+    }
+  }
+  el("add").disabled = tabs.length > fixtures.length;
+  const next = el("sessions").querySelector('[aria-pressed="true"]');
+  el("sessions").scrollLeft = next.offsetLeft - el("sessions").offsetLeft;
+}
+const search = direction => {
+  const current = tabs[tab];
+  const needle = panel === "find" ? el("query").value.toLowerCase() : "";
+  const all = [];
+  const root = el("screen");
+  root.replaceChildren();
+  for (const [color,text] of current.history) {
+    const line = make("span",undefined,"line " + color);
+    let start = 0;
+    while (needle) {
+      const i = text.toLowerCase().indexOf(needle,start);
+      if (i < 0) break;
+      line.append(text.slice(start,i));
+      const mark = make("span",text.slice(i,i + needle.length));
+      line.append(mark);
+      all.push(mark);
+      start = i + needle.length;
+    }
+    line.append(text.slice(start));
+    root.append(line);
+  }
+  root.lastChild.append(make("span","","caret"));
+  if (!all.length) match = 0;
+  else match = (match + direction + all.length) % all.length;
+  el("matches").textContent = needle ? all.length ? (match+1) + " of " + all.length : "Not found" : "";
+  el("older").disabled = el("newer").disabled = !all.length;
+  const hit = all[all.length - 1 - match];
+  if (hit) {
+    const mark = make("mark",hit.textContent);
+    hit.replaceWith(mark);
+    const y = mark.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    root.scrollTop = Math.max(0,y - root.clientHeight/2);
+  } else root.scrollTop = root.scrollHeight;
+};
+function setPanel(next, initial = "") {
+  panel = next;
+  match = 0;
+  const { name,output,history } = tabs[tab];
+  el("feed").hidden = next !== "activity";
+  el("finder").hidden = next !== "find";
+  el("capture").hidden = next !== "copy";
+  el("open-find").setAttribute("aria-expanded",String(next === "find"));
+  el("open-activity").setAttribute("aria-expanded",String(next === "activity"));
+  press("modes","mode",next);
+  el("query").value = initial;
+  el("clip").textContent = output
+    ? history.slice(output[0],output[1]).map(entry => entry[1]).join("\n")
+    : "No completed command in this tab.";
+  feed();
+  search(0);
+  const tip = next === "activity" ? "Choose a tab in Activity. Visiting a request leaves the decision in the terminal."
+    : next === "find" ? "Type a search or use ↑ and ↓ to move through matches. Escape closes Find."
+    : next === "copy" ? "Only the output between the command and the next prompt is included. Choose another tab to compare."
+    : name === "Agent" ? "This sample request comes from a program. Latty has switched tabs without sending an answer."
+    : name === "Tests" ? "Try Find to locate the failed assertion or Last output to inspect the result without the prompt."
+    : name === "Build" ? "The sample build is still running. Last output shows the previous command’s result."
+    : "An empty terminal tab. The mockup never starts a shell.";
+  el("tip").textContent = tip;
+  if (next === "find") {
+    el("query").focus({preventScroll:true});
+    el("query").select();
+  }
+}
+function reset() {
+  tabs = fixtures.map(t => ({...t}));
+  tab = 0;
+  setPanel("activity");
+}
+el("reset").onclick = reset;
+el("ack").onclick = () => {
+  for (const t of tabs) {
+    t.rank = 0;
+    if (t.kind === "error") t.label = "";
+  }
+  feed();
+  el("tip").textContent = "Unread markers and finished tasks cleared. The pending approval and the build stay visible.";
+};
+el("jump").onclick = () => {
+  const rank = Math.max(...tabs.map(t => t.rank));
+  if (rank) visit(tabs.findIndex(t => t.rank === rank));
+};
+el("add").onclick = () => {
+  if (tabs.length > fixtures.length) return;
+  tabs.push({name:"Shell",rank:0,temp:true,history:[["note","~/Developer"],["mark","❯ "]]});
+  visit(tabs.length - 1);
+};
+el("query").oninput = () => { match = 0; search(0); };
+el("older").onclick = () => search(1);
+el("newer").onclick = () => search(-1);
+function closePanel() {
+  const target = panel === "find" ? "open-find" : panel === "activity" ? "open-activity" : "screen";
+  setPanel("");
+  el(target).focus({preventScroll:true});
+}
+el("demo").addEventListener("keydown",e => {
+  if (e.key === "Escape" && panel) { e.preventDefault(); closePanel(); }
+  else if (panel === "find" && e.target === el("query") && ["Enter","ArrowUp","ArrowDown"].includes(e.key)) {
+    e.preventDefault();
+    search(e.key === "ArrowDown" || e.shiftKey ? -1 : 1);
+  }
+});
+document.querySelectorAll("[data-close]").forEach(button => { button.onclick = closePanel; });
+for (const name of ["find","activity"]) {
+  el("open-" + name).onclick = () => panel === name ? closePanel() : setPanel(name);
+}
+document.querySelectorAll("#modes button").forEach(button => {
+  button.onclick = () => {
+    const mode = button.dataset.mode;
+    const demoTerm = ["build","the","grid","Developer"][tab];
+    setPanel(mode,mode === "find" ? demoTerm : "");
+  };
+});
+reset();
+
+// Each point is the median of per-run percentiles. Variation is shown by the p95 control.
+const data = {
+  "engine": {
+    "before": {
+      "row": {"rows": 1, "bytes": 381, "p50Us": 8.19, "p95Us": 8.31},
+      "plain": {"rows": 43, "bytes": 9325, "p50Us": 337.96, "p95Us": 350.875},
+      "styled": {"rows": 43, "bytes": 61655, "p50Us": 989.48, "p95Us": 1007.02}
+    },
+    "after": {
+      "row": {"rows": 1, "bytes": 381, "p50Us": 4.185, "p95Us": 4.31},
+      "plain": {"rows": 43, "bytes": 9325, "p50Us": 163.545, "p95Us": 169.975},
+      "styled": {"rows": 43, "bytes": 61655, "p50Us": 445.94, "p95Us": 457.145}
+    }
+  },
+  "driver": {
+    "before": {
+      "cursor": {"p50Us": 40.438, "p95Us": 66.916, "bytes": 349, "ops": 2},
+      "row": {"p50Us": 84.146, "p95Us": 103.249, "bytes": 4707, "ops": 28},
+      "screen": {"p50Us": 1403.542, "p95Us": 2235.083, "bytes": 201255, "ops": 1204},
+      "stream": {"p50Us": 1386.563, "p95Us": 2151.333, "bytes": 201255, "ops": 1204},
+      "mount": 480700
+    },
+    "views": {
+      "cursor": {"p50Us": 22.98, "p95Us": 50.874, "bytes": 349, "ops": 2},
+      "row": {"p50Us": 78.709, "p95Us": 96.541, "bytes": 4707, "ops": 28},
+      "screen": {"p50Us": 1302.125, "p95Us": 2240.812, "bytes": 201255, "ops": 1204},
+      "stream": {"p50Us": 1318.625, "p95Us": 2166.083, "bytes": 201255, "ops": 1204},
+      "mount": 480806
+    },
+    "after": {
+      "cursor": {"p50Us": 25.355, "p95Us": 54.646, "bytes": 341, "ops": 2},
+      "row": {"p50Us": 44.959, "p95Us": 66.041, "bytes": 1901, "ops": 1},
+      "screen": {"p50Us": 398.771, "p95Us": 942.833, "bytes": 81271, "ops": 43},
+      "stream": {"p50Us": 398.542, "p95Us": 445.125, "bytes": 81271, "ops": 43},
+      "mount": 84056
+    }
+  },
+  "repeat": {
+    "previous": {
+      "cursor": {"frameMs": 0.345, "p95FrameMs": 0.41},
+      "row": {"frameMs": 0.645, "p95FrameMs": 1.215},
+      "screen": {"frameMs": 2.135, "p95FrameMs": 2.295},
+      "stream": {"frameMs": 3.115, "p95FrameMs": 3.53}
+    },
+    "updated": {
+      "cursor": {"frameMs": 0.34, "p95FrameMs": 0.4},
+      "row": {"frameMs": 0.585, "p95FrameMs": 1.135},
+      "screen": {"frameMs": 2.135, "p95FrameMs": 2.3},
+      "stream": {"frameMs": 2.135, "p95FrameMs": 2.48}
+    }
+  },
+  "release": {
+    "previous": {
+      "cursor": {"frameMs": 0.34, "p95FrameMs": 0.415},
+      "row": {"frameMs": 0.545, "p95FrameMs": 0.79},
+      "screen": {"frameMs": 1.87, "p95FrameMs": 2.08},
+      "stream": {"frameMs": 2.85, "p95FrameMs": 3.36}
+    },
+    "updated": {
+      "cursor": {"frameMs": 0.345, "p95FrameMs": 0.41},
+      "row": {"frameMs": 0.515, "p95FrameMs": 0.76},
+      "screen": {"frameMs": 1.93, "p95FrameMs": 2.39},
+      "stream": {"frameMs": 1.225, "p95FrameMs": 2.05}
+    }
+  },
+  "native": {
+    "original": {
+      "cursor": {"applyMs": 0.015, "frameMs": 0.47, "p95FrameMs": 0.565, "reused": 43},
+      "row": {"applyMs": 0.06, "frameMs": 2.03, "p95FrameMs": 2.41, "reused": 42},
+      "screen": {"applyMs": 1.11, "frameMs": 25.505, "p95FrameMs": 26.76, "reused": 0},
+      "stream": {"applyMs": 1.115, "frameMs": 25.67, "p95FrameMs": 26.485, "reused": 0}
+    },
+    "grid": {
+      "cursor": {"applyMs": 0.01, "frameMs": 0.355, "p95FrameMs": 0.43, "reused": 43},
+      "row": {"applyMs": 0.01, "frameMs": 0.945, "p95FrameMs": 1.725, "reused": 42},
+      "screen": {"applyMs": 0.05, "frameMs": 5.805, "p95FrameMs": 6.29, "reused": 0},
+      "stream": {"applyMs": 0.05, "frameMs": 5.76, "p95FrameMs": 6.17, "reused": 0}
+    },
+    "current": {
+      "cursor": {"applyMs": 0.005, "frameMs": 0.35, "p95FrameMs": 0.42, "reused": 43},
+      "row": {"applyMs": 0, "frameMs": 0.59, "p95FrameMs": 1.26, "reused": 42},
+      "screen": {"applyMs": 0.085, "frameMs": 1.995, "p95FrameMs": 2.63, "reused": 0},
+      "stream": {"applyMs": 0.06, "frameMs": 3.12, "p95FrameMs": 3.63, "reused": 0}
+    }
+  }
+};
+const cases = {
+  cursor: ["Cursor", "Only the caret moves", "Changing the cursor position touches two small properties. The renderer reuses all 43 rows."],
+  row: ["One row", "The other 42 rows stay put", "The last row changes between two sets of styled values. React keeps the other row objects. The terminal still sends a single patch."],
+  screen: ["Two screens", "A repeated full redraw", "Two complete screens alternate. No row can be retained across adjacent frames. Previously shaped lines can be reused on a return visit."],
+  stream: ["Live text", "Every row changes every time", "The values in all 1,204 styled runs change on every pass. The updated host can reuse a verified Menlo layout when letters or digits change. It still paints the new glyphs in their own cells."]
+};
+const engineCases = {
+  row: ["One row","A short line changes colour","The engine writes a red or green word on row 43 and emits one row."],
+  plain: ["Plain screen","A full screen of plain text","The terminal alternates 7,396 identical plain cells between A and B."],
+  styled: ["Styled screen","Full screens with style changes","The engine alternates two 43-row screens containing colour changes, bold text and a wide character."]
+};
+const background = {
+  bytes: ["Frame bytes","One screen on return","The hidden tab did no frame extraction during 60 paced updates. Showing it again produced one complete 61,656-byte screen, including the line terminator.",[3699360,0,61656],"B"],
+  frames: ["Frames","Only the latest screen matters","The program kept writing to its PTY while hidden. Showing its tab requested a full screen with current cells and dimensions.",[60,0,1],"frames"],
+  progress: ["Progress","Agent requests stay live","The hidden tab forwarded all 60 progress messages. These small messages still reach the app while screen extraction is suspended.",[60,60,60],"reports"]
+};
+let workload = "stream", replay = "styled", traffic = "bytes", percentile = "50";
+const count = n => n.toLocaleString("en-US");
+const precision = n => n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+function drawCases() {
+  const engine = el("stage").value === "engine";
+  const hidden = el("stage").value === "visibility";
+  const selected = hidden ? traffic : engine ? replay : workload;
+  const choices = hidden ? background : engine ? engineCases : cases;
+  el("cases").replaceChildren();
+  for (const [key,[label]] of Object.entries(choices)) {
+    const button = make("button",label);
+    button.dataset.case = key;
+    button.onclick = () => {
+      if (hidden) traffic = key;
+      else if (engine) replay = key;
+      else workload = key;
+      draw();
+    };
+    el("cases").append(button);
+  }
+  press("cases","case",selected);
+}
+function draw() {
+  const stage = el("stage").value;
+  const release = stage === "release" || stage === "repeat";
+  const native = release || stage === "native", wire = stage === "wire", engine = stage === "engine";
+  const hidden = stage === "visibility";
+  const selected = hidden ? traffic : engine ? replay : workload;
+  const p95 = percentile === "95";
+  const unit = hidden ? background[traffic][4] : native ? "ms" : wire ? "B" : "µs";
+  const key = native ? p95 ? "p95FrameMs" : "frameMs" : wire ? "bytes" : p95 ? "p95Us" : "p50Us";
+  const group = release ? data[stage] : engine ? data.engine : native ? data.native : data.driver;
+  const values = hidden ? background[traffic][3] : Object.values(group).map(entry => entry[selected][key]);
+  const labels = hidden ? ["Visible","Hidden","Hidden + return"] : engine ? ["Earlier engine","Current engine"]
+    : release ? ["Previous host","Updated host"]
+    : native ? ["Original views","Grid, earlier host","Grid, rollout host"]
+    : ["Original views","Current fallback","Current grid"];
+  const caption = {
+    repeat:"CPU frame construction", release:"CPU frame construction", visibility:"60 terminal updates", native:"CPU frame construction", driver:"Frame decode to React patch",
+    wire:"Median patch size", engine:"VT input to frame JSON"
+  };
+  el("metric").textContent = caption[stage];
+  el("percentiles").hidden = wire || hidden;
+  press("cases","case",selected);
+  press("percentiles","p",percentile);
+  const max = Math.max(...values);
+  const power = Math.pow(10,Math.floor(Math.log10(max)));
+  const cap = Math.ceil(max / power) * power;
+  el("ceiling").textContent = count(cap) + " " + unit;
+  el("bars").replaceChildren();
+  const fmt = n => (wire || hidden ? count(n) : release ? n.toFixed(3) : precision(n)) + " " + (unit === "frames" && n === 1 ? "frame" : unit);
+  const tones = ["light-dark(#798281,#8c979a)","light-dark(#bf5930,#ff9b78)","var(--sea)"];
+  values.forEach((number,i) => {
+    const row = make("div",undefined,"bar");
+    const j = i === values.length-1 ? 2 : i;
+    row.setAttribute("role","listitem");
+    const bar = make("i");
+    if (!number) bar.style.setProperty("--minimum","0px");
+    bar.style.setProperty("--tone",tones[j]);
+    bar.style.setProperty("--inline-color","var(--chart-" + [3,5,2][j] + "," + tones[j] + ")");
+    bar.style.setProperty("--length",(100*number/cap) + "%");
+    row.append(make("span",labels[i]),bar,make("b",fmt(number)));
+    el("bars").append(row);
+  });
+  el("graphic").hidden = hidden;
+  if (hidden) {
+    el("reading").replaceChildren(make("strong",background[traffic][1] + ". "),background[traffic][2],
+      make("span","  Same final screen digest.","caption"));
+    return;
+  }
+  const last = values[values.length-1];
+  const pct = 100*(1-last/values[0]);
+  const same = 100*(1-last/values[1]);
+  const improvement = Math.abs(pct).toFixed(1) + "% " + (pct >= 0 ? "less" : "more");
+  const stageNote = release ? " CPU time to build the same grid frame. This replay matched all 240 scenes, including the individual glyphs. It excludes GPU presentation."
+    : native ? " CPU time than the original. With identical grid commands the updated host took " +
+    Math.abs(same).toFixed(1) + "% " + (same >= 0 ? "less" : "more") + " time. No GPU presentation timing."
+    : wire ? " data per patch than the original. The grid path sent " + count(data.driver.after[workload].ops) + (data.driver.after[workload].ops === 1 ? " operation." : " operations.")
+    : engine ? " time in the VT and serializer. This test includes parsing the input and excludes the PTY pipe."
+    : " driver time than the original. The middle bar uses the new app with grid support switched off.";
+  const prefix = (engine ? engineCases : cases)[selected][0] + (wire ? "" : " · p" + percentile) + " · ";
+  el("reading").replaceChildren(prefix,make("strong",improvement),stageNote,make("span","  M3 Pro · release builds.","caption"));
+  const [,title,desc] = (engine ? engineCases : cases)[selected];
+  el("work-title").textContent = title;
+  el("workload").textContent = desc;
+  const before = data.driver.before[workload], after = data.driver.after[workload];
+  el("bytes").textContent = release ? "Both hosts received " + count(after.ops) + (after.ops === 1 ? " operation" : " operations") + " · " + count(after.bytes) + " bytes per patch"
+    : engine ? "Both builds emitted " + count(data.engine.after[replay].bytes) + " bytes per frame on average."
+    : count(before.ops) + " → " + count(after.ops) + " operations · " + count(before.bytes) + " → " + count(after.bytes) + " bytes";
+  el("matrix").replaceChildren();
+  el("matrix").className = selected === "cursor" ? "cursor" : "";
+  const changed = selected === "cursor" ? 0 : selected === "row" ? 1 : 43;
+  for (let i=0;i<43;i++) el("matrix").append(make("span","",i >= 43-changed ? "changed" : ""));
+  el("matrix-text").textContent = changed + " of 43 rows changed" + (changed === 0 ? " · cursor only" : "");
+}
+el("stage").onchange = () => { drawCases(); draw(); };
+document.querySelectorAll("#percentiles button").forEach(button => {
+  button.onclick = () => { percentile = button.dataset.p; draw(); };
+});
+drawCases();
+draw();
+</script>
+</body>
+</html>

@@ -7,8 +7,9 @@
 //! (`sumi::retained`, mirin's GPUI fork): it is built only when its content
 //! differs from the previous tree (its `version`) or GPUI notified it (a
 //! hover style changed), and otherwise keeps its layout and last frame's
-//! drawing. Trees are compared as they arrive (`Boundaries::sync`), which
-//! is linear in the tree but far cheaper than drawing it.
+//! drawing. Whole trees are compared as they arrive (`Boundaries::sync`).
+//! Small sets with unchanged retention rules update only the retained
+//! ancestors of each changed node (`Boundaries::sync_patch`).
 //!
 //! A kept subtree that moved (it scrolled, or what is above it grew) has
 //! its drawing copied to where it is now, and one nothing shows of (rows
@@ -25,6 +26,7 @@ use sumi::{
 };
 
 mod counts;
+mod patch;
 
 pub(crate) use counts::take_counts;
 
@@ -72,6 +74,14 @@ struct Traits {
 }
 
 impl Traits {
+    fn of_view(props: &ViewProps, children: &[NodeSpec]) -> Traits {
+        Traits {
+            pure: pure_view(props, children),
+            movable: !props.on_layout,
+            skippable: !props.on_hover,
+        }
+    }
+
     fn and(self, other: Traits) -> Traits {
         Traits {
             pure: self.pure && other.pure,
@@ -90,7 +100,7 @@ pub(crate) struct Boundaries {
     synced: u64,
     /// What each id'd view's subtree was at the last sync it was walked in
     /// (its traits, nodes): a patch walks only what changed.
-    walks: HashMap<String, (Traits, usize)>,
+    walks: HashMap<String, CachedWalk>,
     /// How many of those were left the last time the ones no longer in the
     /// tree went (`prune_walks`).
     walks_kept: usize,
@@ -98,6 +108,15 @@ pub(crate) struct Boundaries {
 
 /// The fewest walks kept before any that left the tree are looked for.
 const WALKS_PRUNED_PAST: usize = 1024;
+
+/// Keep the view's own contribution separate from the combined subtree value.
+/// A change to this view can be masked by an impure or immovable descendant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CachedWalk {
+    own: Traits,
+    combined: Traits,
+    nodes: usize,
+}
 
 /// What a subtree is, as far as keeping it goes.
 struct Walk {
@@ -174,8 +193,8 @@ impl Boundaries {
         let NodeSpec::View { props, children } = node else {
             return Walk {
                 traits: Traits {
-                    // A field keeps its text; an embed draws its producer's pictures, which
-                    // arrive without the tree changing and wake the window, not a boundary.
+                    // A field owns its text. An embed's producer can wake the
+                    // window with a new picture without changing the tree.
                     pure: !matches!(node, NodeSpec::Input { .. } | NodeSpec::Embed { .. }),
                     movable: true,
                     skippable: true,
@@ -209,22 +228,19 @@ impl Boundaries {
         let id = props.id.as_deref();
         if let Some((id, changed)) = id.zip(changed) {
             if !changed(id) {
-                if let Some(&(traits, nodes)) = self.walks.get(id) {
+                if let Some(cached) = self.walks.get(id) {
                     // Unchanged since the last sync: as it was then.
                     return Walk {
-                        traits,
-                        nodes,
+                        traits: cached.combined,
+                        nodes: cached.nodes,
                         same: true,
                     };
                 }
             }
         }
+        let own = Traits::of_view(props, children);
         let mut walk = Walk {
-            traits: Traits {
-                pure: pure_view(props, children),
-                movable: !props.on_layout,
-                skippable: !props.on_hover,
-            },
+            traits: own,
             nodes: 1,
             same: by_index && old_view.is_some_and(|(old_props, _)| old_props == props),
         };
@@ -242,10 +258,15 @@ impl Boundaries {
             walk.same &= child_walk.same;
         }
         if let Some(id) = id {
+            let cached = CachedWalk {
+                own,
+                combined: walk.traits,
+                nodes: walk.nodes,
+            };
             match self.walks.get_mut(id) {
-                Some(entry) => *entry = (walk.traits, walk.nodes),
+                Some(entry) => *entry = cached,
                 None => {
-                    self.walks.insert(id.to_owned(), (walk.traits, walk.nodes));
+                    self.walks.insert(id.to_owned(), cached);
                 }
             }
         }

@@ -1,3 +1,6 @@
+// mirin: bounded reuse across attributed strings.
+mod sizes;
+
 use anyhow::anyhow;
 use collections::{HashMap, HashSet};
 use core_foundation::{
@@ -73,6 +76,8 @@ struct AppleTextSystemState {
     memory_source: MemSource,
     system_source: SystemSource,
     fonts: Vec<FontKitFont>,
+    // mirin: font ids are stable even when two configurations share a name.
+    sized_fonts: sizes::SizedFonts,
     font_selections: HashMap<Font, FontId>,
     font_ids_by_postscript_name: HashMap<String, FontId>,
     font_ids_by_font_key: HashMap<FontKey, SmallVec<[FontId; 4]>>,
@@ -86,6 +91,7 @@ impl AppleTextSystem {
             memory_source: MemSource::empty(),
             system_source: SystemSource::new(),
             fonts: Vec::new(),
+            sized_fonts: sizes::SizedFonts::default(),
             font_selections: HashMap::default(),
             font_ids_by_postscript_name: HashMap::default(),
             font_ids_by_font_key: HashMap::default(),
@@ -278,6 +284,8 @@ impl AppleTextSystemState {
             })
             .collect::<Result<Vec<_>>>()?;
         self.memory_source.add_fonts(fonts.into_iter())?;
+        // mirin: forget previously sized faces after font registration.
+        self.sized_fonts = sizes::SizedFonts::default();
         Ok(())
     }
 
@@ -538,59 +546,57 @@ impl AppleTextSystemState {
     }
 
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
-        // Construct the attributed string, converting UTF8 ranges to UTF16 ranges.
+        // mirin: convert an entire paragraph once. Core Foundation can discard
+        // a leading BOM at the start of *each* insertion, so preserve the old
+        // insertion boundaries if a BOM occurs anywhere in the paragraph.
+        let bulk = font_runs.len() > 1
+            && !text.contains('\u{feff}')
+            && font_runs.iter().map(|run| run.len).sum::<usize>() == text.len();
         let mut string = CFMutableAttributedString::new();
+        if bulk {
+            string.replace_str(&CFString::new(text), CFRange::init(0, 0));
+        }
         let mut max_ascent = 0.0f32;
         let mut max_descent = 0.0f32;
-
-        {
-            let mut text = text;
-            // CoreText merges adjacent runs that end up in equal fonts, including runs of
-            // different fonts that fall back to the same one, so every other run that inserts
-            // text is set a hair larger to keep ligatures from forming across them. The first
-            // run keeps its exact size: SF tracks by its exact point size, and a nudged size
-            // draws wider or narrower than AppKit sets the same text.
-            let mut break_ligature = false;
-            for run in font_runs {
-                let text_run;
-                (text_run, text) = text.split_at(run.len);
-
-                let utf16_start = string.char_len(); // insert at end of string
-                // note: replace_str may silently ignore codepoints it dislikes (e.g., BOM at start of string)
-                string.replace_str(&CFString::new(text_run), CFRange::init(utf16_start, 0));
-                let utf16_end = string.char_len();
-
-                let length = utf16_end - utf16_start;
-                let cf_range = CFRange::init(utf16_start, length);
-                let font = &self.fonts[run.font_id.0];
-
-                let font_metrics = font.metrics();
-                let font_scale = f32::from(font_size) / font_metrics.units_per_em as f32;
-                max_ascent = max_ascent.max(font_metrics.ascent * font_scale);
-                max_descent = max_descent.max(-font_metrics.descent * font_scale);
-
-                let font_size = if break_ligature {
-                    px(f32::from(font_size).next_up())
+        let mut utf16_start = 0;
+        let mut tail = text;
+        let mut alternate = false;
+        for run in font_runs {
+            let chunk;
+            (chunk, tail) = tail.split_at(run.len);
+            let utf16_end = if bulk {
+                let length = if chunk.is_ascii() {
+                    chunk.len()
                 } else {
-                    font_size
+                    chunk.encode_utf16().count()
                 };
-                unsafe {
-                    string.set_attribute(
-                        cf_range,
-                        kCTFontAttributeName,
-                        &font.native_font().clone_with_font_size(font_size.into()),
-                    );
-                }
-                if length > 0 {
-                    break_ligature = !break_ligature;
-                }
+                utf16_start + length as isize
+            } else {
+                string.replace_str(&CFString::new(chunk), CFRange::init(utf16_start, 0));
+                string.char_len()
+            };
+            let length = utf16_end - utf16_start;
+            let face = self
+                .sized_fonts
+                .get(&self.fonts, run.font_id, font_size, alternate);
+            max_ascent = max_ascent.max(face.ascent);
+            max_descent = max_descent.max(face.descent);
+            if length > 0 {
+                let range = CFRange::init(utf16_start, length);
+                // SAFETY: the inserted text covers exactly this UTF-16 range.
+                unsafe { string.set_attribute(range, kCTFontAttributeName, &face.font) };
+                alternate = !alternate;
             }
+            utf16_start = utf16_end;
         }
         // Retrieve the glyphs from the shaped line, converting UTF16 offsets to UTF8 offsets.
         let line = CTLine::new_with_attributed_string(string.as_concrete_TypeRef());
         let glyph_runs = line.glyph_runs();
         let mut runs = <Vec<ShapedRun>>::with_capacity(glyph_runs.len() as usize);
         let mut ix_converter = StringIndexConverter::new(text);
+        // mirin: the line keeps the fonts alive. Repeated runs can use the
+        // resolved id without reallocating their PostScript names.
+        let mut seen = SmallVec::<[(CTFont, FontId); 4]>::new();
         for run in glyph_runs.into_iter() {
             let attributes = run.attributes().unwrap();
             let font = unsafe {
@@ -599,7 +605,19 @@ impl AppleTextSystemState {
                     .downcast::<CTFont>()
                     .unwrap()
             };
-            let font_id = self.id_for_native_font(font);
+            let font_id = if let Some((_, id)) = seen
+                .iter()
+                .find(|(known, _)| known.as_concrete_TypeRef() == font.as_concrete_TypeRef())
+            {
+                *id
+            } else {
+                let id = self.id_for_native_font(font.clone());
+                if seen.len() < 8 {
+                    seen.push((font, id));
+                }
+                id
+            };
+            let is_emoji = self.is_emoji(font_id);
 
             let glyphs = match runs.last_mut() {
                 Some(run) if run.font_id == font_id => &mut run.glyphs,
@@ -627,7 +645,7 @@ impl AppleTextSystemState {
                     id: GlyphId(glyph_id as u32),
                     position: point(position.x as f32, position.y as f32).map(px),
                     index: ix_converter.utf8_ix,
-                    is_emoji: self.is_emoji(font_id),
+                    is_emoji,
                 });
             }
         }

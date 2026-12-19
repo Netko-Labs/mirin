@@ -1,7 +1,8 @@
 //! Where each node of the retained tree is (by id), how to reach it, and
 //! when it last changed.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::Cell;
+use std::collections::HashMap;
 
 use super::error::{error, PatchError};
 use crate::tree::NodeSpec;
@@ -11,6 +12,8 @@ use crate::tree::NodeSpec;
 #[derive(Debug, Clone)]
 pub(super) struct Entry {
     pub(super) parent: Option<String>,
+    // Structural edits can shift siblings. Verify this hint against the ID on every read.
+    pub(super) offset: Cell<usize>,
     /// The update its own props, text, or list of children last changed in.
     pub(super) own: u64,
     /// The update anything in its subtree (itself included) last changed in.
@@ -26,59 +29,40 @@ pub(super) fn build_index(root: &NodeSpec, generation: u64) -> Result<Index, Pat
         return Err(error("the root has no id"));
     }
     let mut index = Index::new();
-    add_subtree(&mut index, root, None, generation)?;
+    add_subtree(&mut index, root, None, generation, 0)?;
     Ok(index)
 }
 
-/// Index `node` and its subtree under `parent`, as changed in `generation`;
-/// an id already indexed is an error (nothing is added then).
+/// Build and check in one walk. A duplicate stops the commit before the tree
+/// changes. The caller discards the partial index on every error.
 pub(super) fn add_subtree(
     index: &mut Index,
     node: &NodeSpec,
     parent: Option<&str>,
     generation: u64,
+    offset: usize,
 ) -> Result<(), PatchError> {
-    let mut seen = HashSet::new();
-    check_new(index, node, &mut seen)?;
-    insert_entries(index, node, parent, generation);
-    Ok(())
-}
-
-fn check_new<'a>(
-    index: &Index,
-    node: &'a NodeSpec,
-    seen: &mut HashSet<&'a str>,
-) -> Result<(), PatchError> {
-    if let Some(key) = node.key() {
-        if index.contains_key(key) || !seen.insert(key) {
-            return Err(error(format!("id {key:?} is already in the tree")));
-        }
-    }
-    if let NodeSpec::View { children, .. } = node {
-        for child in children {
-            check_new(index, child, seen)?;
-        }
-    }
-    Ok(())
-}
-
-fn insert_entries(index: &mut Index, node: &NodeSpec, parent: Option<&str>, generation: u64) {
     let key = node.key();
     if let Some(key) = key {
-        index.insert(
+        let old = index.insert(
             key.to_owned(),
             Entry {
                 parent: parent.map(str::to_owned),
+                offset: Cell::new(offset),
                 own: generation,
                 subtree: generation,
             },
         );
-    }
-    if let NodeSpec::View { children, .. } = node {
-        for child in children {
-            insert_entries(index, child, key, generation);
+        if old.is_some() {
+            return Err(error(format!("id {key:?} is already in the tree")));
         }
     }
+    if let NodeSpec::View { children, .. } = node {
+        for (at, child) in children.iter().enumerate() {
+            add_subtree(index, child, key, generation, at)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn remove_entries(index: &mut Index, node: &NodeSpec) {
@@ -93,7 +77,7 @@ pub(super) fn remove_entries(index: &mut Index, node: &NodeSpec) {
 }
 
 /// The ids from the root's child down to `id` (empty for the root).
-pub(super) fn path(index: &Index, id: &str) -> Result<Vec<String>, PatchError> {
+pub(super) fn path<'a>(index: &'a Index, id: &'a str) -> Result<Vec<&'a str>, PatchError> {
     let mut path = Vec::new();
     let mut current = id;
     loop {
@@ -102,7 +86,7 @@ pub(super) fn path(index: &Index, id: &str) -> Result<Vec<String>, PatchError> {
             .ok_or_else(|| error(format!("no node {current:?}")))?;
         match &entry.parent {
             Some(parent) => {
-                path.push(current.to_owned());
+                path.push(current);
                 current = parent;
             }
             None => break,
@@ -113,6 +97,18 @@ pub(super) fn path(index: &Index, id: &str) -> Result<Vec<String>, PatchError> {
     }
     path.reverse();
     Ok(path)
+}
+
+/// A stale position costs one scan. Never use a hint to choose the wrong sibling.
+pub(super) fn child_offset(children: &[NodeSpec], index: &Index, id: &str) -> Option<usize> {
+    let hint = &index.get(id)?.offset;
+    let at = hint.get();
+    if children.get(at).and_then(NodeSpec::key) == Some(id) {
+        return Some(at);
+    }
+    let at = children.iter().position(|child| child.key() == Some(id))?;
+    hint.set(at);
+    Some(at)
 }
 
 /// Where the node `id` is: the index of each node on the way down from the
@@ -130,9 +126,7 @@ pub(super) fn slot(root: &NodeSpec, index: &Index, id: &str) -> Result<Vec<usize
                 "node {key:?} is under a node that isn't a view"
             )));
         };
-        let at = children
-            .iter()
-            .position(|child| child.key() == Some(key.as_str()))
+        let at = child_offset(children, index, key)
             .ok_or_else(|| error(format!("node {key:?} is not where the index has it")))?;
         slot.push(at);
         node = &children[at];
@@ -186,9 +180,7 @@ pub(super) fn position(
     let under = index
         .get(before)
         .is_some_and(|entry| entry.parent.as_deref() == Some(parent));
-    children
-        .iter()
-        .position(|child| child.key() == Some(before))
+    child_offset(children, index, before)
         .filter(|_| under)
         .ok_or_else(|| error(format!("{before:?} is not a child of {parent:?}")))
 }

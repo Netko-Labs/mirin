@@ -7,34 +7,78 @@
 //! glyph keeps its column's exact place across, as text does, so the letters
 //! stay evenly apart.
 
+mod advances;
 mod lines;
+#[cfg(target_os = "macos")]
+mod menlo;
+mod positions;
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use sumi::{
-    font, point, px, Bounds, FontStyle, FontWeight, Hsla, LineLayout, Pixels, Point, TextRun,
-    Window,
+    font, point, px, Bounds, FontId, FontRun, FontStyle, FontWeight, Pixels, Point, Window,
 };
 
 use super::row::Row;
 use crate::render::mono_family;
 
 /// A cell's size and its text's, in px.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Cell {
     pub width: f32,
     pub height: f32,
     pub size: f32,
 }
 
-pub(super) fn paint(rows: &[Row], cell: Cell, origin: Point<Pixels>, window: &mut Window) {
-    let pen = Pen::new(cell, origin, window);
-    window.paint_layer(|window| {
-        for (line, row) in rows.iter().enumerate() {
-            for fill in &row.fills {
-                let bounds = pen.cells(line, fill.x, fill.width);
-                window.paint_quad(sumi::fill(bounds, fill.color));
+/// The canvases built together own the pen until the last one paints.
+/// A frame without any grids allocates nothing.
+#[derive(Default)]
+pub(crate) struct Frame(Weak<RefCell<Option<Pen>>>);
+
+pub(super) struct Painter(Rc<RefCell<Option<Pen>>>);
+
+impl Frame {
+    pub(super) fn painter(&mut self) -> Painter {
+        let shared = self.0.upgrade().unwrap_or_else(|| {
+            let pen = Rc::default();
+            self.0 = Rc::downgrade(&pen);
+            pen
+        });
+        Painter(shared)
+    }
+}
+
+impl Painter {
+    pub(super) fn paint(
+        self,
+        rows: &[Row],
+        cell: Cell,
+        origin: Point<Pixels>,
+        window: &mut Window,
+    ) {
+        let mut pen = self
+            .0
+            .take()
+            .filter(|pen| pen.cell == cell && pen.scale == window.scale_factor())
+            .unwrap_or_else(|| Pen::new(cell, origin, window));
+        pen.origin = origin;
+        paint(rows, &mut pen, window);
+        self.0.replace(Some(pen));
+    }
+}
+
+fn paint(rows: &[Row], pen: &mut Pen, window: &mut Window) {
+    if rows.iter().any(|row| !row.fills.is_empty()) {
+        window.paint_layer(|window| {
+            for (line, row) in rows.iter().enumerate() {
+                for fill in &row.fills {
+                    let bounds = pen.cells(line, fill.x, fill.width);
+                    window.paint_quad(sumi::fill(bounds, fill.color));
+                }
             }
-        }
-    });
+        });
+    }
     window.paint_layer(|window| {
         for (line, row) in rows.iter().enumerate() {
             for run in &row.shapes {
@@ -53,6 +97,12 @@ struct Pen {
     cell: Cell,
     origin: Point<Pixels>,
     scale: f32,
+    faces: [Option<FontId>; 4],
+    runs: Vec<FontRun>,
+    last_shape: Option<lines::LastShape>,
+    positions: positions::Positions,
+    #[cfg(target_os = "macos")]
+    menlo: menlo::Menlo,
     /// A light line, in device pixels.
     light: i32,
     /// From a row's top to its text's baseline, and to the two lines a rule draws.
@@ -75,6 +125,12 @@ impl Pen {
             cell,
             origin,
             scale,
+            faces: [Some(mono), None, None, None],
+            runs: Vec::new(),
+            last_shape: None,
+            positions: positions::Positions::default(),
+            #[cfg(target_os = "macos")]
+            menlo: menlo::Menlo::default(),
             light: ((cell.size * scale / 15.0).round() as i32).max(1),
             baseline,
             under: baseline + descent * 0.5,
@@ -102,83 +158,78 @@ impl Pen {
         self.bounds(
             self.column(x),
             self.row(line),
-            self.column(x + width),
+            self.column(x.saturating_add(width)),
             self.row(line + 1),
         )
     }
 
-    fn glyphs(&self, line: usize, row: &Row, window: &mut Window) {
+    fn glyphs(&mut self, line: usize, row: &Row, window: &mut Window) {
         if row.clusters.is_empty() {
             return;
         }
-        let layout = shaped(row, self.cell.size, window);
+        resolve(row, &mut self.faces, &mut self.runs, window);
+        let text = window.text_system();
+        let size = px(self.cell.size);
+        #[cfg(target_os = "macos")]
+        let template = self.menlo.template(&row.text, size, &self.runs, text);
+        #[cfg(target_os = "macos")]
+        let substitute = template.is_some();
+        let original = || text.layout_grid_line(&row.text, size, &self.runs);
+        #[cfg(target_os = "macos")]
+        let layout = template.unwrap_or_else(original);
+        #[cfg(not(target_os = "macos"))]
+        let layout = original();
         let top = f32::from(self.origin.y) + line as f32 * self.cell.height;
         let baseline = window.pixel_snap(px(top + self.baseline));
-        // The cluster the last glyph was in, and how far the line's own
-        // place for it is from its column's.
-        let mut last: Option<(usize, Pixels)> = None;
-        for run in &layout.runs {
-            for glyph in &run.glyphs {
-                let Some(index) = row.cluster_at(glyph.index) else {
-                    continue;
-                };
-                let cluster = &row.clusters[index];
-                let shift = match last {
-                    Some((was, shift)) if was == index => shift,
-                    _ => {
-                        let mut column = px(cluster.x as f32 * self.cell.width);
-                        if cluster.is_centred {
-                            let cells = px(cluster.width as f32 * self.cell.width);
-                            column += (cells - advance(&layout, cluster.start, cluster.end)) / 2.0;
-                        }
-                        column - glyph.position.x
-                    }
-                };
-                last = Some((index, shift));
-                let at = point(
-                    self.origin.x + shift + glyph.position.x,
-                    baseline + glyph.position.y,
-                );
-                // A glyph that can't be rasterised is left out, as text does.
-                let _ = if glyph.is_emoji {
-                    window.paint_emoji(at, run.font_id, glyph.id, layout.font_size)
-                } else {
-                    window.paint_glyph(at, run.font_id, glyph.id, layout.font_size, cluster.color)
-                };
-            }
-        }
+        let positions = self
+            .positions
+            .line(row, &layout, self.cell.width, self.origin.x);
+        let glyphs = positions.iter().map(|glyph| {
+            let at = point(glyph.x, baseline + glyph.y);
+            let id = glyph.id;
+            #[cfg(target_os = "macos")]
+            let id = if substitute {
+                self.menlo
+                    .alphabet(glyph.face)
+                    .map_or(id, |bank| bank.lookup(&row.text, glyph.index, id))
+            } else {
+                id
+            };
+            (
+                at,
+                glyph.face,
+                id,
+                row.clusters[glyph.cluster].color,
+                glyph.emoji,
+            )
+        });
+        window.paint_grid_run(layout.font_size, glyphs);
     }
 }
 
-/// How wide the line shaped the text from `start` to `end`.
-fn advance(layout: &LineLayout, start: usize, end: usize) -> Pixels {
-    (layout.x_for_index(end) - layout.x_for_index(start)).abs()
-}
-
-fn shaped(row: &Row, text_size: f32, window: &Window) -> std::sync::Arc<LineLayout> {
-    let family = mono_family();
-    let runs: Vec<TextRun> = row
-        .fonts
-        .iter()
-        .map(|run| {
-            let mut font = font(family.clone());
+fn resolve(row: &Row, faces: &mut [Option<FontId>; 4], runs: &mut Vec<FontRun>, window: &Window) {
+    let text = window.text_system();
+    runs.clear();
+    for run in &row.fonts {
+        let slot = usize::from(run.bold) + 2 * usize::from(run.italic);
+        let font_id = *faces[slot].get_or_insert_with(|| {
+            let mut face = font(mono_family());
             if run.bold {
-                font.weight = FontWeight::BOLD;
+                face.weight = FontWeight::BOLD;
             }
             if run.italic {
-                font.style = FontStyle::Italic;
+                face.style = FontStyle::Italic;
             }
-            TextRun {
+            text.resolve_font(&face)
+        });
+        // Adjacent styles may resolve to the same face on this machine.
+        if let Some(last) = runs.last_mut().filter(|last| last.font_id == font_id) {
+            last.len += run.len;
+        } else {
+            runs.push(FontRun {
                 len: run.len,
-                font,
-                color: Hsla::default(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            }
-        })
-        .collect();
-    window
-        .text_system()
-        .layout_line(row.text.as_str(), px(text_size), &runs, None)
+                font_id,
+            });
+        }
+    }
 }

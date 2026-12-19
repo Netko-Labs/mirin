@@ -4,12 +4,20 @@
 //! Without this, every frame lays out every row, so a list's cost grows with
 //! its length rather than with the window.
 //!
-//! Row heights stay cached across tree updates; `sync` compares each list's
-//! old and new children and invalidates only the rows that changed.
+//! Row heights stay cached across tree updates. Small patches supply the paths
+//! to changed rows. Structural updates compare each list's old and new children.
 //!
 //! The rows are drawn in a group of the layout map (`layout.rs`), the
 //! list's content, whose top left is where the list paints it: a scroll
 //! moves that group alone, as it does a scroll view's content.
+
+mod patch;
+mod rows;
+
+use rows::{find_rows, Spacing};
+pub(crate) use rows::{might_wrap_rows, virtualizes, MAX_WRAPPERS};
+
+pub(crate) use patch::sync_patch;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -18,11 +26,8 @@ use std::rc::Rc;
 use sumi::{div, list, prelude::*, px, AnyElement, Context, Div, ListAlignment, ListState};
 
 use crate::render::{node_id, record_child_bounds, render_node, watches_layout};
-use crate::tree::{Align, Direction, NodeSpec, ViewProps};
+use crate::tree::{NodeSpec, ViewProps};
 use crate::window::RootView;
-
-/// Lists shorter than this render as plain scroll views.
-const MIN_ROWS: usize = 64;
 
 /// How far beyond the viewport rows are laid out, so fast scrolls stay filled.
 const OVERDRAW: f32 = 400.0;
@@ -112,131 +117,6 @@ impl VirtualList {
     }
 }
 
-/// Padding around the rows (summed over the container and any wrappers) and
-/// the gap between them.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct Spacing {
-    gap: f32,
-    left: f32,
-    right: f32,
-    top: f32,
-    bottom: f32,
-}
-
-impl Spacing {
-    /// Add a view's padding; per side wins over axis, axis over all, as in
-    /// `render.rs`.
-    fn add_padding(&mut self, props: &ViewProps) {
-        self.left += props
-            .padding_left
-            .or(props.padding_x)
-            .unwrap_or(props.padding);
-        self.right += props
-            .padding_right
-            .or(props.padding_x)
-            .unwrap_or(props.padding);
-        self.top += props
-            .padding_top
-            .or(props.padding_y)
-            .unwrap_or(props.padding);
-        self.bottom += props
-            .padding_bottom
-            .or(props.padding_y)
-            .unwrap_or(props.padding);
-    }
-}
-
-/// How deep to look through layout-only wrappers for the rows
-/// (`ScrollArea` viewport → app wrapper → rows).
-const MAX_WRAPPERS: usize = 4;
-
-/// The rows a view would virtualize, if it qualifies. Only vertical scroll
-/// views whose rows are a plain stack (full-width rows, top to bottom, no
-/// wrapping or cross-axis alignment) qualify, so the list lays rows out as
-/// the view would. Rows may sit inside layout-only wrappers, like
-/// `<ScrollArea><div className="p-4">{rows}</div></ScrollArea>`.
-fn find_rows<'a>(props: &ViewProps, children: &'a [NodeSpec]) -> Option<(&'a [NodeSpec], Spacing)> {
-    if !props.scroll
-        || props.scroll_x
-        || props.id.is_none()
-        || props.on_press
-        || props.on_hover
-        || props.on_pointer
-        || props.on_context_menu
-        || props.on_key_down
-        || props.on_wheel
-        || props.drag_files.is_some()
-        || props.hover_background.is_some()
-    {
-        return None;
-    }
-    let mut spacing = Spacing::default();
-    spacing.add_padding(props);
-    let mut level = props;
-    let mut rows = children;
-    for _ in 0..=MAX_WRAPPERS {
-        if !stacks_rows(level) {
-            return None;
-        }
-        spacing.gap = level.gap;
-        if rows.len() >= MIN_ROWS {
-            return Some((rows, spacing));
-        }
-        let [NodeSpec::View {
-            props: wrapper,
-            children,
-        }] = rows
-        else {
-            return None;
-        };
-        if !layout_only(wrapper) {
-            return None;
-        }
-        spacing.add_padding(wrapper);
-        level = wrapper;
-        rows = children;
-    }
-    None
-}
-
-/// Whether a view lays its children out as a plain top-to-bottom stack.
-fn stacks_rows(props: &ViewProps) -> bool {
-    props.direction == Direction::Column
-        && !props.wrap
-        && !props.center
-        && props.justify.is_none()
-        && matches!(props.align, None | Some(Align::Stretch))
-}
-
-/// A wrapper that only arranges its children: no appearance, size, or
-/// interaction of its own, so dropping its element changes nothing visible.
-fn layout_only(props: &ViewProps) -> bool {
-    if props.on_layout || !stacks_rows(props) {
-        return false;
-    }
-    let bare = ViewProps {
-        id: None,
-        gap: 0.0,
-        padding: 0.0,
-        padding_x: None,
-        padding_y: None,
-        padding_top: None,
-        padding_bottom: None,
-        padding_left: None,
-        padding_right: None,
-        flex: 0.0,
-        grow: 0.0,
-        shrink: None,
-        ..props.clone()
-    };
-    bare == ViewProps::default()
-}
-
-/// Whether a view renders as a virtualized list.
-pub(crate) fn virtualizes(props: &ViewProps, children: &[NodeSpec]) -> bool {
-    find_rows(props, children).is_some()
-}
-
 /// Bring list state in line with a new tree: create state for new lists,
 /// invalidate changed rows, and drop lists that left the tree.
 pub(crate) fn sync(lists: &mut HashMap<String, VirtualList>, tree: &NodeSpec) {
@@ -294,7 +174,8 @@ type Found<'a> = (&'a str, &'a [NodeSpec], Spacing, bool);
 
 fn collect<'a>(node: &'a NodeSpec, out: &mut Vec<Found<'a>>) {
     if let NodeSpec::View { props, children } = node {
-        if let (Some(id), Some((rows, spacing))) = (props.id.as_deref(), find_rows(props, children))
+        if let (Some(id), Some((rows, spacing, _))) =
+            (props.id.as_deref(), find_rows(props, children))
         {
             out.push((id, rows, spacing, props.on_scroll));
             // Rows render through the list; nested lists inside rows are found
@@ -478,182 +359,4 @@ pub(crate) fn render_list(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text(value: &str) -> NodeSpec {
-        NodeSpec::Text {
-            props: Default::default(),
-            children: vec![value.to_string()],
-        }
-    }
-
-    fn rows(values: &[&str]) -> Vec<NodeSpec> {
-        values.iter().map(|value| text(value)).collect()
-    }
-
-    fn view(props: ViewProps, children: Vec<NodeSpec>) -> NodeSpec {
-        NodeSpec::View {
-            props: Box::new(props),
-            children,
-        }
-    }
-
-    fn scroll_view() -> ViewProps {
-        ViewProps {
-            id: Some("list".into()),
-            scroll: true,
-            padding: 4.0,
-            ..ViewProps::default()
-        }
-    }
-
-    #[test]
-    fn finds_rows_through_layout_only_wrappers() {
-        let many: Vec<NodeSpec> = (0..80).map(|i| text(&i.to_string())).collect();
-        let wrapper = ViewProps {
-            padding: 16.0,
-            gap: 2.0,
-            ..ViewProps::default()
-        };
-        let children = vec![view(wrapper, many.clone())];
-        let props = scroll_view();
-        let (rows, spacing) = find_rows(&props, &children).expect("virtualizes");
-        assert_eq!(rows.len(), 80);
-        assert_eq!((spacing.left, spacing.top, spacing.gap), (20.0, 20.0, 2.0));
-    }
-
-    #[test]
-    fn a_styled_wrapper_or_a_short_list_does_not_virtualize() {
-        let many: Vec<NodeSpec> = (0..80).map(|i| text(&i.to_string())).collect();
-        let styled = ViewProps {
-            background: Some("#ffffff".into()),
-            ..ViewProps::default()
-        };
-        let children = vec![view(styled, many)];
-        assert!(find_rows(&scroll_view(), &children).is_none());
-        let few: Vec<NodeSpec> = (0..10).map(|i| text(&i.to_string())).collect();
-        assert!(find_rows(&scroll_view(), &few).is_none());
-    }
-
-    #[test]
-    fn unchanged_rows_keep_their_state() {
-        let state = ListState::new(3, ListAlignment::Top, px(0.0));
-        invalidate_changed(
-            &state,
-            &rows(&["a", "b", "c"]),
-            &rows(&["a", "b", "c"]),
-            false,
-        );
-        assert_eq!(state.item_count(), 3);
-    }
-
-    #[test]
-    fn appended_and_removed_rows_change_the_count() {
-        let state = ListState::new(3, ListAlignment::Top, px(0.0));
-        invalidate_changed(
-            &state,
-            &rows(&["a", "b", "c"]),
-            &rows(&["a", "b", "c", "d"]),
-            false,
-        );
-        assert_eq!(state.item_count(), 4);
-        invalidate_changed(
-            &state,
-            &rows(&["a", "b", "c", "d"]),
-            &rows(&["b", "c", "d"]),
-            false,
-        );
-        assert_eq!(state.item_count(), 3);
-        invalidate_changed(
-            &state,
-            &rows(&["b", "c", "d"]),
-            &rows(&["b", "x", "d"]),
-            false,
-        );
-        assert_eq!(state.item_count(), 3);
-    }
-
-    #[test]
-    fn a_list_holds_the_trees_rows_however_they_changed() {
-        let tree = |names: &[String]| {
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            view(scroll_view(), rows(&names))
-        };
-        let names = |range: std::ops::Range<usize>| -> Vec<String> {
-            range.map(|index| format!("row {index}")).collect()
-        };
-        let mut lists = HashMap::new();
-        let first = names(0..100);
-        sync(&mut lists, &tree(&first));
-        // A row in the middle changes, rows come at the end, rows leave the
-        // start, and everything changes at once.
-        let mut changed = first.clone();
-        changed[40] = "another".into();
-        let grown = [changed.clone(), names(100..130)].concat();
-        let shrunk = grown[20..].to_vec();
-        let other = names(500..570);
-        for now in [changed, grown, shrunk, other] {
-            sync(&mut lists, &tree(&now));
-            let list = &lists["list"];
-            let wanted: Vec<&str> = now.iter().map(String::as_str).collect();
-            assert_eq!(*list.rows, rows(&wanted));
-            assert_eq!(list.state.item_count(), now.len());
-        }
-    }
-
-    /// What a selection change costs a long list (`cargo test --release
-    /// --lib list::tests::what_a_changed_row_costs -- --ignored --nocapture`).
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    fn what_a_changed_row_costs_a_long_list() {
-        const ROWS: usize = 5000;
-        let row = |index: usize, lit: bool| {
-            let props = ViewProps {
-                id: Some(format!("row{index}")),
-                height: Some(26.0),
-                background: lit.then(|| "#1e3a8a".to_string()),
-                ..ViewProps::default()
-            };
-            view(props, vec![text(&format!("note-{index}.txt"))])
-        };
-        let plain: Vec<NodeSpec> = (0..ROWS).map(|index| row(index, false)).collect();
-        let one: Vec<NodeSpec> = (0..ROWS).map(|index| row(index, index == 2500)).collect();
-        let all: Vec<NodeSpec> = (0..ROWS).map(|index| row(index, true)).collect();
-        let state = ListState::new(ROWS, ListAlignment::Top, px(OVERDRAW));
-        let _ = state.clone().with_uniform_item_height(px(26.0));
-        let time = |what: &str, run: &dyn Fn()| {
-            let rounds = 200;
-            let started = std::time::Instant::now();
-            for _ in 0..rounds {
-                run();
-            }
-            let micros = started.elapsed().as_secs_f64() * 1e6 / f64::from(rounds);
-            println!("{what}: {micros:.1} us");
-        };
-        time("compare 5000 rows, one changed (as before this)", &|| {
-            let prefix = plain.iter().zip(&one).take_while(|(a, b)| a == b).count();
-            std::hint::black_box(prefix);
-        });
-        time("one row changed: its height kept", &|| {
-            invalidate_changed(&state, &plain, &one, true);
-        });
-        time("one row changed: spliced, as a list nobody reads", &|| {
-            invalidate_changed(&state, &plain, &one, false);
-        });
-        time("every row changed: heights kept", &|| {
-            invalidate_changed(&state, &plain, &all, true);
-        });
-        time("every row counted again (a pass over all)", &|| {
-            let _ = state.clone().with_uniform_item_height(px(26.0));
-        });
-        time("every row copied for the list (as before this)", &|| {
-            std::hint::black_box(Rc::new(one.to_vec()));
-        });
-        let kept = std::cell::RefCell::new(Rc::new(plain.clone()));
-        time("the changed row copied into the list's rows", &|| {
-            Rc::make_mut(&mut kept.borrow_mut())
-                .splice(2500..2501, one[2500..2501].iter().cloned());
-        });
-    }
-}
+mod tests;

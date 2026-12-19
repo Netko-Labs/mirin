@@ -18,11 +18,11 @@
 //! second, and nothing should blink past 5 s with no way to stop it (WCAG
 //! 2.2.2).
 //!
-//! The host draws the fades at the display's rate (`Next::Frame`) and
-//! nothing between them: the shown and hidden stretches are one frame each,
-//! a timer away (`Next::At`). Under Reduce Motion (`pulse::reduced`) there
-//! is no fade: the caret blinks twice as a hard on and off at the same
-//! rhythm, then stays. With the host's caret blink off (`{"caretBlink":
+//! Sumi presents a fading quad at the display rate (`Next::FadeUntil`).
+//! Only transitions between fades and holds wake the view on a timer.
+//! Under Reduce Motion (`pulse::reduced`) there is no fade. The caret
+//! blinks twice as a hard on and off at the same rhythm, then stays.
+//! With the host's caret blink off (`{"caretBlink":
 //! false}` from the driver, or `MIRIN_METAL_CARET_BLINK=0` as it starts),
 //! while an input method composes, and under a check (whose frames must
 //! settle), the caret is steady. A host that does this says
@@ -65,8 +65,8 @@ pub(crate) enum Mode {
 /// What the caret needs next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Next {
-    /// The display's next frame: it is fading.
-    Frame,
+    /// Present the scene until this offset, then draw the hold once.
+    FadeUntil(Duration),
     /// A frame this far after the restart point: it holds until then.
     At(Duration),
     /// Nothing: it is steady until something happens.
@@ -98,6 +98,7 @@ pub(crate) fn opacity(elapsed: Duration, mode: Mode) -> (f32, Next) {
     };
     let next = match next {
         Next::At(point) => Next::At(start + point),
+        Next::FadeUntil(point) => Next::FadeUntil(start + point),
         next => next,
     };
     (opacity, next)
@@ -123,11 +124,14 @@ fn fade(within: Duration) -> (f32, Next) {
     if within < out {
         (1.0, Next::At(out))
     } else if within < gone {
-        (1.0 - ease(between(within, out, gone)), Next::Frame)
+        (
+            1.0 - ease(between(within, out, gone)),
+            Next::FadeUntil(gone),
+        )
     } else if within < back {
         (0.0, Next::At(back))
     } else {
-        (ease(between(within, back, PERIOD)), Next::Frame)
+        (ease(between(within, back, PERIOD)), Next::FadeUntil(PERIOD))
     }
 }
 
@@ -188,6 +192,13 @@ pub(crate) struct Place {
     pub(crate) composing: Option<usize>,
 }
 
+/// Only an active fade carries the clock origin into Sumi's presentation loop.
+#[derive(Clone, Copy)]
+pub(crate) struct Ink {
+    pub(crate) alpha: f32,
+    pub(crate) fading_since: Option<Instant>,
+}
+
 /// A window's caret: where it was drawn, and since when it blinks.
 #[derive(Debug, Default)]
 pub(crate) struct Blink {
@@ -215,7 +226,7 @@ impl Blink {
 
     /// The caret is drawn at `place` this frame: its opacity, restarting
     /// when it is new or has moved (a field took the keyboard, the text changed).
-    pub(crate) fn caret(&mut self, place: Place, now: Instant, mode: Mode) -> f32 {
+    pub(crate) fn caret(&mut self, place: Place, now: Instant, mode: Mode) -> Ink {
         if self.drawn != Some(place) {
             self.since = Some(now);
         }
@@ -224,12 +235,18 @@ impl Blink {
         let (opacity, next) = opacity(now.saturating_duration_since(since), mode);
         self.next = Some(match next {
             Next::At(after) => Next::At((since + after).saturating_duration_since(now)),
-            next => next,
+            Next::FadeUntil(after) => {
+                Next::FadeUntil((since + after).saturating_duration_since(now))
+            }
+            Next::Rest => Next::Rest,
         });
-        opacity
+        Ink {
+            alpha: opacity,
+            fading_since: matches!(next, Next::FadeUntil(_)).then_some(since),
+        }
     }
 
-    /// The frame is built: what the caret needs next (`Next::At` from now).
+    /// The frame is built: what the caret needs next (delays from now).
     /// A frame that drew no caret forgets it: the next one shown restarts.
     pub(crate) fn end(&mut self) -> Next {
         self.drawn = self.this_frame;

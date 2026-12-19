@@ -302,18 +302,18 @@ fn typing_is_not_the_pointer_leaving(cx: &mut TestAppContext) {
 
 /// Two pages side by side, and a field: the driver moves the keyboard
 /// between the embeds as a press would, and back to the window.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const PANES: &str = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
   {"type":"input","props":{"id":"name","value":""}},
   {"type":"embed","props":{"id":"left","socket":"/nonexistent/mirin-test-left","width":100,"height":100}},
   {"type":"embed","props":{"id":"right","socket":"/nonexistent/mirin-test-right","width":100,"height":100}}]}"##;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn embed_with_keys(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|window, cx| view.read(cx).embeds.focused(window).map(str::to_owned))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[sumi::test]
 fn the_driver_gives_an_embed_the_keyboard(cx: &mut TestAppContext) {
     let (view, cx, _rx) = open(cx, PANES);
@@ -337,7 +337,7 @@ fn the_driver_gives_an_embed_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(focused(&view, cx).as_deref(), Some("name"));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn told_focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|_, cx| {
         view.read(cx)
@@ -349,7 +349,7 @@ fn told_focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Vec<Stri
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[sumi::test]
 fn an_embed_is_told_when_a_field_takes_its_keyboard(cx: &mut TestAppContext) {
     let (view, cx, _rx) = open(cx, PANES);
@@ -363,7 +363,7 @@ fn an_embed_is_told_when_a_field_takes_its_keyboard(cx: &mut TestAppContext) {
     assert!(told_focused(&view, cx).is_empty());
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[sumi::test]
 fn an_embed_behind_a_trap_keeps_no_keyboard(cx: &mut TestAppContext) {
     let tree = r##"{"type":"view","props":{"id":"root","fill":true},"children":[
@@ -377,7 +377,7 @@ fn an_embed_behind_a_trap_keeps_no_keyboard(cx: &mut TestAppContext) {
 
 /// A page under its tab's name, which the driver draws again each time the
 /// page renames itself (a chat's unread count in its title).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn titled(title: &str) -> crate::tree::NodeSpec {
     parse_tree(&format!(
         r##"{{"type":"view","props":{{"id":"root","fill":true}},"children":[
@@ -389,7 +389,7 @@ fn titled(title: &str) -> crate::tree::NodeSpec {
 }
 
 /// A new tree from the driver, applied as its loop applies one (`drive.rs`).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn new_tree(view: &Entity<RootView>, cx: &mut VisualTestContext, tree: crate::tree::NodeSpec) {
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
@@ -400,7 +400,7 @@ fn new_tree(view: &Entity<RootView>, cx: &mut VisualTestContext, tree: crate::tr
     draw(cx);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[sumi::test]
 fn an_embed_keeps_the_keyboard_when_the_tree_changes_around_it(cx: &mut TestAppContext) {
     let (view, cx, _rx) = open(cx, r##"{"type":"view","props":{"id":"root","fill":true}}"##);
@@ -419,7 +419,7 @@ fn an_embed_keeps_the_keyboard_when_the_tree_changes_around_it(cx: &mut TestAppC
     assert_eq!(focused(&view, cx).as_deref(), Some("name"));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[sumi::test]
 fn a_trap_appearing_still_takes_the_keyboard_from_an_embed(cx: &mut TestAppContext) {
     let (view, cx, _rx) = open(cx, r##"{"type":"view","props":{"id":"root","fill":true}}"##);

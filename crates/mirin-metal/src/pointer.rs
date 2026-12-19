@@ -138,7 +138,6 @@ pub(crate) fn capture_root(content: AnyElement, cx: &mut Context<RootView>) -> A
                     match event.button {
                         MouseButton::Left => {
                             view.drag_released();
-                            view.press_claimed = false;
                             view.claims.begin_left();
                         }
                         MouseButton::Right => view.claims.begin_right(),

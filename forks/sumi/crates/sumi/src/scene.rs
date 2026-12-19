@@ -1,6 +1,9 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+mod caret; // mirin: finite fades on a single non-retained quad.
+mod grid; // mirin: one retained operation per visible run in a layer.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +49,26 @@ struct Layer {
     max_shared_kind: PrimitiveKind,
 }
 
+// mirin: fresh glyphs and replayed primitives join the same paint ranges.
+impl Layer {
+    #[inline]
+    fn append(&mut self, index: usize, clipped_bounds: Bounds<ScaledPixels>, kind: PrimitiveKind) {
+        // mirin: both callers have discarded empty intersections.
+        debug_assert!(!clipped_bounds.is_empty());
+        self.bounds = if self.primitives.is_empty() {
+            clipped_bounds
+        } else {
+            self.bounds.union(&clipped_bounds)
+        };
+        self.max_kind = self.max_kind.max(kind);
+        self.max_shared_kind = self.max_shared_kind.min(kind.max_shared_kind());
+        match self.primitives.last_mut() {
+            Some(range) if range.end == index => range.end += 1,
+            _ => self.primitives.push(index..index + 1),
+        }
+    }
+}
+
 #[derive(Default)]
 #[expect(missing_docs)]
 pub struct Scene {
@@ -66,6 +89,8 @@ pub struct Scene {
     /// and a drawing copied from an earlier frame copies none.
     pub glass: Vec<crate::GlassPane>,
     animations: Vec<SpriteAnimation>,
+    // mirin: one focused input per window.
+    caret: Option<caret::CaretFade>,
     /// mirin: while a retained subtree is drawn anew, how far what it puts
     /// in the scene reaches (`elements::retained`).
     pub(crate) reach: Option<SceneReach>,
@@ -126,9 +151,21 @@ impl SceneReach {
         if let Some(strip) = strip {
             bounds = bounds.intersect(&strip.bounds);
         }
+        self.unmasked(bounds)
+    }
+
+    // mirin: the part inside masks belonging to this drawing, before
+    // clipping to the parent it is being painted into.
+    fn unmasked(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         match self.own {
             Some(own) => bounds.intersect(&own),
             None => bounds,
+        }
+    }
+
+    fn include(&mut self, bounds: Bounds<ScaledPixels>) {
+        if !bounds.is_empty() {
+            union(&mut self.extent, bounds);
         }
     }
 
@@ -163,9 +200,7 @@ impl SceneReach {
             }
             bounds
         };
-        if !bounds.is_empty() {
-            union(&mut self.extent, bounds);
-        }
+        self.include(bounds);
         self.pinned |= match primitive {
             Primitive::Path(_) | Primitive::Surface(_) => true,
             // An animation moves its sprite about a center of its own.
@@ -208,7 +243,7 @@ impl Placing<'_> {
         let Some(by) = self.by else {
             return (strip, id);
         };
-        let mask = self.map.cover(mask_id).clone();
+        let mask = *self.map.cover(mask_id);
         let strip = match strip {
             Some(strip) => {
                 let strip = Strip {
@@ -265,6 +300,7 @@ impl Scene {
         self.surfaces.clear();
         self.glass.clear();
         self.animations.clear();
+        self.caret = None; // mirin: indices belong to one scene.
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
@@ -303,6 +339,9 @@ impl Scene {
     /// its animations need a frame: `None` when nothing in it animates, and
     /// zero when an animation wants every frame.
     pub(crate) fn animation_frame_interval(&self) -> Option<Duration> {
+        if self.caret.is_some() {
+            return Some(Duration::ZERO);
+        }
         self.animations
             .iter()
             .map(|animation| {
@@ -360,11 +399,66 @@ impl Scene {
             self.primitive_bounds
                 .insert(layer.bounds, layer.max_kind, layer.max_shared_kind);
         for index in layer.primitives.into_iter().flatten() {
+            // mirin: all glyphs from this grid row take this layer's order.
+            if let PaintOperation::Glyphs(run, _) = &mut self.paint_operations[index] {
+                run.order = order;
+                run.batch(&mut self.monochrome_sprites);
+                continue;
+            }
+            // mirin: a glyph can take its order and join the batch in one visit.
+            if let PaintOperation::Primitive(Primitive::MonochromeSprite(sprite), _) =
+                &mut self.paint_operations[index]
+            {
+                sprite.order = order;
+                self.monochrome_sprites.push(*sprite);
+                continue;
+            }
             // mirin: a quad's strip too, and the operation keeps the order.
             if let Some(primitive) = self.paint_operations[index].primitive_mut() {
                 primitive.set_order(order);
+                // mirin: a layered caret first reaches its batch here.
+                if let Some(fade) = &mut self.caret
+                    && fade.operation == index
+                {
+                    fade.quad = Some(self.quads.len());
+                }
                 self.push_primitive(index);
             }
+        }
+    }
+
+    // mirin: grid rows put thousands of fresh glyphs in a layer. Write each
+    // visible glyph straight to its operation, without moving a general
+    // primitive through clipping, ordering and replay. A hidden glyph can
+    // still matter to a retained drawing, so use the full path for those.
+    pub(crate) fn insert_glyph(
+        &mut self,
+        bounds: Bounds<ScaledPixels>,
+        content_mask: ContentMask<ScaledPixels>,
+        tile: AtlasTile,
+        color: Hsla,
+        variant: u8,
+    ) {
+        let glyph = MonochromeSprite::glyph(bounds, content_mask, tile, color, variant);
+        let clipped = bounds.intersect(&content_mask.bounds);
+        if !clipped.is_empty()
+            && let Some(&id) = self.layer_stack.last()
+            && let Some(layer) = self.layers.get_mut(id)
+        {
+            if let Some(reach) = &mut self.reach {
+                reach.include(reach.unmasked(bounds));
+            }
+            layer.append(
+                self.paint_operations.len(),
+                clipped,
+                PrimitiveKind::MonochromeSprite,
+            );
+            self.paint_operations.push(PaintOperation::Primitive(
+                Primitive::MonochromeSprite(glyph),
+                self.mask_id,
+            ));
+        } else {
+            self.insert_primitive(glyph);
         }
     }
 
@@ -444,13 +538,7 @@ impl Scene {
         if let Some(&layer) = self.layer_stack.last()
             && let Some(layer) = self.layers.get_mut(layer)
         {
-            layer.bounds = layer.bounds.join(&clipped_bounds);
-            layer.max_kind = layer.max_kind.max(kind);
-            layer.max_shared_kind = layer.max_shared_kind.min(kind.max_shared_kind());
-            match layer.primitives.last_mut() {
-                Some(range) if range.end == index => range.end += 1,
-                _ => layer.primitives.push(index..index + 1),
-            }
+            layer.append(index, clipped_bounds, kind);
             self.paint_operations
                 .push(PaintOperation::of(primitive, strip, mask_id));
         } else {
@@ -470,6 +558,11 @@ impl Scene {
     /// so it is copied once into its list: a frame that copies most of a
     /// window puts every primitive through here.
     fn push_primitive(&mut self, index: usize) {
+        // mirin: a nested layer can contain entire grid rows.
+        if let PaintOperation::Glyphs(run, _) = &self.paint_operations[index] {
+            run.batch(&mut self.monochrome_sprites);
+            return;
+        }
         let Some(primitive) = self.paint_operations[index].primitive() else {
             return;
         };
@@ -518,6 +611,8 @@ impl Scene {
                         self.insert_op(primitive, strip, mask_id, true);
                     }
                 }
+                // mirin: translation can change individual glyph visibility.
+                PaintOperation::Glyphs(run, mask) => self.replay_grid_glyphs(run, *mask, placing),
                 PaintOperation::StartLayer => self.push_layer(),
                 PaintOperation::EndLayer => self.pop_layer(),
             }
@@ -575,33 +670,42 @@ impl Scene {
         // mirin: where it was, each shows as it did.
         let moved = placing.by.is_some();
         for operation in operations {
-            let (primitive, mask_id) = match operation {
+            // mirin: stationary runs keep their entire visible extent. A
+            // moved run takes the individual clipping path.
+            let (now, order, kind) = match operation {
+                PaintOperation::Glyphs(run, _) if !moved && !run.bounds.is_empty() => {
+                    (run.bounds, run.order, PrimitiveKind::MonochromeSprite)
+                }
+                PaintOperation::Glyphs(..) => {
+                    self.replay_shown = shown;
+                    return false;
+                }
                 PaintOperation::Primitive(primitive, mask_id)
-                | PaintOperation::Strip(primitive, _, mask_id) => (primitive, *mask_id),
+                | PaintOperation::Strip(primitive, _, mask_id) => {
+                    if let Primitive::MonochromeSprite(sprite) = primitive
+                        && prev_scene.animation(sprite).is_some()
+                    {
+                        self.replay_shown = shown;
+                        return false;
+                    }
+                    let was = primitive.clipped_bounds();
+                    let now = if moved {
+                        placing.shown(primitive, operation.strip(), *mask_id)
+                    } else {
+                        was
+                    };
+                    if was.is_empty() != now.is_empty() {
+                        self.replay_shown = shown;
+                        return false;
+                    }
+                    shown.push(!now.is_empty());
+                    if now.is_empty() {
+                        continue;
+                    }
+                    (now, primitive.order(), primitive.kind())
+                }
                 PaintOperation::StartLayer | PaintOperation::EndLayer => continue,
             };
-            // An animation is the scene's, not the sprite's: the long way.
-            if let Primitive::MonochromeSprite(sprite) = primitive
-                && prev_scene.animation(sprite).is_some()
-            {
-                self.replay_shown = shown;
-                return false;
-            }
-            let was = primitive.clipped_bounds();
-            let now = if moved {
-                placing.shown(primitive, operation.strip(), mask_id)
-            } else {
-                was
-            };
-            if was.is_empty() != now.is_empty() {
-                self.replay_shown = shown;
-                return false;
-            }
-            shown.push(!now.is_empty());
-            if now.is_empty() {
-                continue;
-            }
-            let (order, kind) = (primitive.order(), primitive.kind());
             let share = kind.max_shared_kind();
             match &mut unit {
                 Some(unit) => {
@@ -697,6 +801,26 @@ impl Scene {
                         Primitive::Surface(surface) => self.surfaces.push(surface.clone()),
                     }
                 }
+                // mirin: all visible members share one paint order.
+                PaintOperation::Glyphs(run, mask) => {
+                    let mut run = run.clone();
+                    if let Some(reach) = self.reach.as_mut().filter(|_| !placing.absorbed) {
+                        run.record_copy(reach);
+                    }
+                    if let Some((base, first)) = rebase {
+                        run.order = base + (run.order - first);
+                    }
+                    if depth > 1 {
+                        nested.push((
+                            open.last().copied().unwrap_or(0),
+                            self.paint_operations.len(),
+                        ));
+                    } else {
+                        run.batch(&mut self.monochrome_sprites);
+                    }
+                    self.paint_operations
+                        .push(PaintOperation::Glyphs(run, placing.map.id(*mask)));
+                }
                 PaintOperation::StartLayer => {
                     // Its primitives carry its order already.
                     depth += 1;
@@ -791,6 +915,7 @@ impl Scene {
         debug_assert!(self.layer_stack.is_empty(), "unbalanced scene layers");
         let keys = &mut Vec::new();
         sort_in_place(&mut self.shadows, keys, |shadow| (shadow.order, 0));
+        self.locate_caret(); // mirin: follow its draw order through the sort.
         sort_in_place(&mut self.quads, keys, |quad| (quad.order, 0));
         self.paths.sort_by_key(|path| path.order);
         sort_in_place(&mut self.underlines, keys, |underline| (underline.order, 0));
@@ -919,12 +1044,19 @@ pub(crate) enum PrimitiveKind {
 impl Scene {
     /// Every primitive that shows (inside its content mask), described.
     pub(crate) fn describe(&self) -> Vec<String> {
-        self.paint_operations
-            .iter()
-            .filter_map(PaintOperation::primitive)
-            .filter(|primitive| !primitive.clipped_bounds().is_empty())
-            .map(Primitive::describe)
-            .collect()
+        // mirin: expand grid runs so the description still accounts for
+        // each sprite, including its colour, bounds and raster variant.
+        let mut output = Vec::new();
+        for operation in &self.paint_operations {
+            if let PaintOperation::Glyphs(run, _) = operation {
+                run.describe(&mut output);
+            } else if let Some(primitive) = operation.primitive()
+                && !primitive.clipped_bounds().is_empty()
+            {
+                output.push(primitive.describe());
+            }
+        }
+        output
     }
 }
 
@@ -953,6 +1085,8 @@ pub(crate) enum PaintOperation {
     // mirin: a quad's strip, with the strip and the mask it was drawn
     // under (`Scene::insert_strip`).
     Strip(Primitive, Strip, MaskId),
+    // mirin: monochrome glyphs in one layer, under one clip.
+    Glyphs(grid::GlyphRun, MaskId),
     StartLayer,
     EndLayer,
 }
@@ -994,7 +1128,10 @@ impl PaintOperation {
     /// mirin: the mask it was drawn under (`MaskNode`), to renumber.
     pub(crate) fn mask_id_mut(&mut self) -> Option<&mut MaskId> {
         match self {
-            Self::Primitive(_, mask_id) | Self::Strip(_, _, mask_id) => Some(mask_id),
+            // mirin: parked runs move with the same mask as single glyphs.
+            Self::Primitive(_, mask_id) | Self::Strip(_, _, mask_id) | Self::Glyphs(_, mask_id) => {
+                Some(mask_id)
+            }
             Self::StartLayer | Self::EndLayer => None,
         }
     }
@@ -1014,7 +1151,8 @@ impl PaintOperation {
                 }
                 *mask_id = id;
             }
-            Self::StartLayer | Self::EndLayer => {}
+            // mirin: runs have their own replay path.
+            Self::Glyphs(..) | Self::StartLayer | Self::EndLayer => {}
         }
     }
 
@@ -1742,6 +1880,29 @@ pub struct MonochromeSprite {
     pub transformation: TransformationMatrix,
 }
 
+// mirin: individual and batched glyphs have identical sprite fields.
+impl MonochromeSprite {
+    #[inline]
+    pub(crate) fn glyph(
+        bounds: Bounds<ScaledPixels>,
+        content_mask: ContentMask<ScaledPixels>,
+        tile: AtlasTile,
+        color: Hsla,
+        variant: u8,
+    ) -> Self {
+        Self {
+            order: 0,
+            // mirin: the subpixel variant where upstream has no pad left.
+            animation: SpriteAnimationId::glyph_variant(variant),
+            bounds,
+            content_mask,
+            color,
+            tile,
+            transformation: TransformationMatrix::unit(),
+        }
+    }
+}
+
 /// Refers to an animation of the scene a sprite is inserted into.
 ///
 /// A single `u32` so it fits the sprite's existing padding and leaves the
@@ -1847,6 +2008,14 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
+/// mirin: a producer may recycle a shared surface only when its last
+/// retained scene and Metal command buffer have both finished with it.
+#[cfg(target_os = "macos")]
+pub trait SurfaceLease: std::fmt::Debug + Send + Sync {
+    /// The device could not import the shared texture.
+    fn import_failed(&self);
+}
+
 #[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct PaintSurface {
@@ -1854,7 +2023,15 @@ pub struct PaintSurface {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(target_os = "macos")]
-    pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    /// mirin: None exposes a native layer below the Metal drawable.
+    pub image_buffer: Option<objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>>,
+    // mirin: clip shared textures exactly like image sprites.
+    #[cfg(target_os = "macos")]
+    pub corner_radii: Corners<ScaledPixels>,
+    #[cfg(target_os = "macos")]
+    pub lease: Option<std::sync::Arc<dyn SurfaceLease>>,
+    #[cfg(target_os = "macos")]
+    pub opacity: f32,
 }
 
 impl From<PaintSurface> for Primitive {
@@ -2001,6 +2178,74 @@ mod tests {
     fn batch_labels(scene: &mut Scene) -> Vec<String> {
         scene.finish();
         scene.batches().map(|batch| batch.label()).collect()
+    }
+
+    // mirin: preserve the operation even for a retained glyph that a
+    // parent currently clips. Check the order assigned to the sprite too.
+    #[test]
+    fn layered_glyphs_match_the_full_path() {
+        let mask = ContentMask { bounds: square(0.) };
+        let tile = AtlasTile {
+            texture_id: AtlasTextureId {
+                index: 1,
+                kind: crate::AtlasTextureKind::Monochrome,
+            },
+            tile_id: crate::TileId(7),
+            padding: 0,
+            bounds: Bounds::default(),
+        };
+        for own in [None, Some(square(4.))] {
+            let draw = |fast: bool| {
+                let mut scene = Scene::default();
+                let mut reach = SceneReach::new(mask, square(11.));
+                reach.own = own;
+                scene.reach = Some(reach);
+                scene.insert_primitive(quad(2.));
+                for layered in [false, true] {
+                    if layered {
+                        scene.push_layer();
+                    }
+                    scene.insert_primitive(underline(2.));
+                    for x in [1., 12., 5., 30.] {
+                        let bounds = square(x);
+                        let color = Hsla::default();
+                        if fast {
+                            scene.insert_glyph(bounds, mask, tile, color, 2);
+                        } else {
+                            scene.insert_primitive(MonochromeSprite {
+                                order: 0,
+                                animation: SpriteAnimationId::glyph_variant(2),
+                                bounds,
+                                content_mask: mask,
+                                tile,
+                                color,
+                                transformation: TransformationMatrix::unit(),
+                            });
+                        }
+                    }
+                    if layered {
+                        scene.pop_layer();
+                    }
+                }
+                let batches = batch_labels(&mut scene);
+                let reach = scene.reach.as_ref().unwrap();
+                let orders = scene
+                    .monochrome_sprites
+                    .iter()
+                    .map(|s| (s.order, s.animation, s.bounds, s.tile))
+                    .collect::<Vec<_>>();
+                (
+                    scene.describe(),
+                    batches,
+                    scene.len(),
+                    reach.extent,
+                    reach.left_out,
+                    reach.pinned,
+                    orders,
+                )
+            };
+            assert_eq!(draw(true), draw(false));
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The embed on Linux: its connection, its paint, and the input it sends.
+//! The embed on Linux and macOS: its connection, its paint, and the input it sends.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,34 +9,60 @@ use std::sync::Arc;
 use futures::StreamExt as _;
 use sumi::{
     canvas, point, prelude::*, px, size, AnyElement, App, Bounds, ContentMask, Context, Corners,
-    CursorStyle, Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
-    Modifiers, ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
+    CursorStyle, Div, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
+#[cfg(target_os = "linux")]
 use super::clipboard::{self, Request};
 use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
-use super::link::{FrameImage, Link};
+use super::link::Link;
+#[cfg(target_os = "linux")]
+use super::protocol::{clipboard_flags, selection_state, ModifierList, MODIFIERS_PER_MESSAGE};
 use super::protocol::{
-    clipboard_flags, modifiers, selection_state, KeyAction, KeyValue, ModifierList, Pointer,
-    PointerAction, ToProducer, MODIFIERS_PER_MESSAGE,
+    modifiers, FrameInfo, KeyAction, KeyValue, Pointer, PointerAction, ToProducer,
 };
 use super::EmbedProps;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
+#[cfg(target_os = "linux")]
+use sumi::DmaBufImage;
+
+/// The newest frame a producer sent.
+#[derive(Clone)]
+pub(crate) struct Frame {
+    pub(crate) info: FrameInfo,
+    pub(crate) image: FrameImage,
+}
+
+#[derive(Clone)]
+pub(crate) enum FrameImage {
+    #[cfg(target_os = "linux")]
+    Gpu(Arc<DmaBufImage>),
+    #[cfg(target_os = "macos")]
+    Shared(super::iosurface::Surface),
+    #[cfg(target_os = "macos")]
+    Layer(u32),
+    Software(Arc<sumi::RenderImage>),
+}
 
 /// The embeds of a window, by id.
 #[derive(Default)]
 pub(crate) struct Embeds {
     embeds: HashMap<String, Rc<Embed>>,
     next_serial: u32,
+    #[cfg(target_os = "linux")]
     /// The embed whose offer each selection is, while it is (`clipboard.rs`).
     raw_owner: HashMap<sumi::SelectionKind, String>,
+    #[cfg(target_os = "linux")]
     /// Whether the desktop's selections are watched for the embeds.
     watching: bool,
 }
 
 struct Embed {
+    #[cfg(target_os = "macos")]
+    layer: RefCell<Option<super::layer::Layer>>,
     link: Link,
     /// The keyboard: a press on the embed takes it, and keys go to the
     /// producer while it has it.
@@ -66,19 +92,30 @@ struct Embed {
 }
 
 impl Embeds {
+    /// A patch is applied before paint retires old connections. Only the
+    /// same page on the same socket may keep the keyboard.
+    pub(crate) fn holds_focus(&self, window: &Window, tree: &crate::patch::Document) -> bool {
+        let Some((id, embed)) = self.embeds.iter().find(|(_, e)| e.focus.is_focused(window)) else {
+            return false;
+        };
+        matches!(tree.find(id), Some(NodeSpec::Embed { props }) if props.socket == embed.link.path)
+    }
+
     fn get_or_open(&mut self, props: &EmbedProps, cx: &mut Context<RootView>) -> Rc<Embed> {
         if let Some(embed) = self.embeds.get(&props.id) {
             if embed.link.path == props.socket {
                 return Rc::clone(embed);
             }
         }
+        #[cfg(target_os = "linux")]
         self.watch_selections(cx);
         let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
         cx.spawn(async move |this, cx| {
             while wake_rx.next().await.is_some() {
                 // The window may be gone: nothing left to paint.
-                let served = this.update(cx, |view, cx| {
-                    view.embeds.serve_clipboard(cx);
+                let served = this.update(cx, |_view, cx| {
+                    #[cfg(target_os = "linux")]
+                    _view.embeds.serve_clipboard(cx);
                     cx.notify();
                 });
                 if served.is_err() {
@@ -102,6 +139,8 @@ impl Embeds {
             bounds: Cell::new(Bounds::default()),
             painted: Cell::new(None),
             releasing: Cell::new(None),
+            #[cfg(target_os = "macos")]
+            layer: RefCell::new(None),
             software: RefCell::new(None),
             refused: Cell::new(false),
             said: RefCell::new(None),
@@ -114,6 +153,7 @@ impl Embeds {
         embed
     }
 
+    #[cfg(target_os = "linux")]
     /// Tells every embed when a selection changes hands, once per window.
     fn watch_selections(&mut self, cx: &mut Context<RootView>) {
         if std::mem::replace(&mut self.watching, true) {
@@ -135,6 +175,7 @@ impl Embeds {
         .detach();
     }
 
+    #[cfg(target_os = "linux")]
     /// `selection` changed: its owner embed is told its offer is out, every
     /// other that another program's is.
     fn selection_changed(&mut self, selection: sumi::SelectionKind, ours: bool) {
@@ -155,6 +196,7 @@ impl Embeds {
         }
     }
 
+    #[cfg(target_os = "linux")]
     /// Serves what the embeds asked of the clipboard (`clipboard.rs`).
     fn serve_clipboard(&mut self, cx: &mut App) {
         for (id, embed) in &self.embeds {
@@ -217,13 +259,6 @@ impl Embeds {
         }
     }
 
-    /// Whether one of the embeds has the keyboard.
-    pub(crate) fn has_keyboard(&self, window: &Window) -> bool {
-        self.embeds
-            .values()
-            .any(|embed| embed.focus.is_focused(window))
-    }
-
     /// The embeds whose producers were last told they have the keyboard.
     #[cfg(test)]
     pub(crate) fn told_focused(&self) -> Vec<&str> {
@@ -246,9 +281,8 @@ impl Embeds {
             .map(|(id, _)| id.as_str())
     }
 
-    /// Closes the connections of embeds no longer in `tree`. By the tree,
-    /// not by what a frame rendered: a retained subtree (`retain.rs`) isn't
-    /// rendered again, and its embeds are still there.
+    /// Closes connections only when their embeds leave the tree. A frame
+    /// may omit an embed that is temporarily out of view.
     pub(crate) fn keep(&mut self, tree: &NodeSpec) {
         if self.embeds.is_empty() {
             return;
@@ -412,6 +446,7 @@ impl Embed {
 
     /// Tells the producer the buffer layouts (DRM format modifiers) the
     /// renderer imports, for each format it draws.
+    #[cfg(target_os = "linux")]
     fn announce_modifiers(&self, window: &Window) {
         for fourcc in [DmaBufImage::ARGB8888, DmaBufImage::ABGR8888] {
             let modifiers = window.dmabuf_modifiers(fourcc);
@@ -428,6 +463,7 @@ impl Embed {
         }
     }
 
+    #[cfg(target_os = "linux")]
     /// Tells the producer which of the desktop's selections it may use
     /// (`clipboard.rs`); a host on a platform without them says nothing.
     fn announce_clipboard(&self, cx: &App) {
@@ -456,7 +492,13 @@ impl Embed {
             (f32::from(bounds.size.height) * scale).round() as u32,
             scale.to_bits(),
         );
+        #[cfg(target_os = "macos")]
+        if self.link.new_peer() {
+            self.told.set(None);
+            self.painted.set(None);
+        }
         if self.link.is_connected() && self.told.get() != Some(size) {
+            #[cfg(target_os = "linux")]
             if self.told.get().is_none() {
                 // A new connection: the layouts first, so the producer's
                 // first buffers can use them, and the selections it may use.
@@ -476,7 +518,15 @@ impl Embed {
             crate::trace::log(format_args!("embed: buffer {buffer} released"));
             self.link.send(&ToProducer::Release { buffer });
         }
+        #[cfg(target_os = "linux")]
         let (frame, gone) = self.link.take();
+        #[cfg(target_os = "macos")]
+        let frame = self.link.take();
+        #[cfg(target_os = "macos")]
+        if !matches!(frame.as_ref().map(|f| &f.image), Some(FrameImage::Layer(_))) {
+            self.layer.borrow_mut().take();
+        }
+        #[cfg(target_os = "linux")]
         for id in gone {
             window.release_dmabuf(id);
         }
@@ -501,7 +551,29 @@ impl Embed {
         let draw = frame_bounds(bounds, scale, frame.info.width, frame.info.height);
         let corners = Corners::all(px(radius));
         let paint = |window: &mut Window| match &frame.image {
+            #[cfg(target_os = "linux")]
             FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
+            #[cfg(target_os = "macos")]
+            FrameImage::Layer(context) => {
+                if super::layer::Layer::show(
+                    &mut self.layer.borrow_mut(),
+                    window,
+                    bounds,
+                    radius,
+                    *context,
+                )
+                .is_none()
+                {
+                    return Ok(false);
+                }
+                window.paint_page_underlay(bounds, corners);
+                Ok(true)
+            }
+            #[cfg(target_os = "macos")]
+            FrameImage::Shared(image) => {
+                image.paint(window, draw, corners);
+                Ok(true)
+            }
             FrameImage::Software(image) => window
                 .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
                 .map(|()| true),
@@ -542,6 +614,12 @@ impl Embed {
                 interval_ns,
             });
         }
+        // Shared macOS frames return a Mach right after GPU completion.
+        #[cfg(target_os = "macos")]
+        if !previous_was_software {
+            self.painted.set(Some(buffer));
+            return;
+        }
         match self.painted.replace(Some(buffer)) {
             Some(previous) if previous != buffer && previous_was_software => {
                 // The host owns a snapshot. No GPU submission reads the
@@ -568,6 +646,20 @@ fn frame_bounds(bounds: Bounds<Pixels>, scale: f32, width: u32, height: u32) -> 
     let fits = |wanted: f32, got: u32| (wanted - got as f32).abs() <= 1.0;
     if fits(wanted(bounds.size.width), width) && fits(wanted(bounds.size.height), height) {
         return bounds;
+    }
+    // A Mac stream can be capped below Retina resolution.
+    // Scale it up only when it has the viewport's aspect ratio (allow
+    // rounding to even dimensions). A stale short frame stays short.
+    #[cfg(target_os = "macos")]
+    {
+        let w = f32::from(bounds.size.width);
+        let h = f32::from(bounds.size.height);
+        if w > 0.0 && h > 0.0 {
+            let ratio = (width as f32 / w).min(height as f32 / h);
+            if (w * ratio - width as f32).abs() <= 2.0 && (h * ratio - height as f32).abs() <= 2.0 {
+                return bounds;
+            }
+        }
     }
     Bounds::new(
         bounds.origin,
@@ -646,15 +738,22 @@ pub(super) fn render(
                 0,
             );
         })
-        .on_scroll(move |event, _, _| {
+        .on_scroll(move |event, _window, _| {
             let delta = event.delta.pixel_delta(px(40.0));
             let (x, y) = wheel.local(event.position);
+            let modifiers = modifier_bits(&event.modifiers);
+            #[cfg(target_os = "macos")]
+            let modifiers = if event.delta.precise() && wheel.layer.borrow().is_some() {
+                modifiers | super::scroll::precise_flags(_window)
+            } else {
+                modifiers
+            };
             wheel.link.send(&ToProducer::Scroll {
                 x,
                 y,
                 dx: -f32::from(delta.x),
                 dy: -f32::from(delta.y),
-                modifiers: modifier_bits(&event.modifiers),
+                modifiers,
             });
         })
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
@@ -845,8 +944,17 @@ fn cursor_style(cursor: u32) -> CursorStyle {
     }
 }
 
+// A monotonic presentation timestamp relative to the first frame.
+#[cfg(target_os = "macos")]
+fn monotonic_ns() -> u64 {
+    use std::time::Instant;
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
 /// Now on `CLOCK_MONOTONIC`, the clock producers time frames on (Chromium's
 /// `base::TimeTicks` on Linux).
+#[cfg(target_os = "linux")]
 fn monotonic_ns() -> u64 {
     let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
@@ -856,6 +964,14 @@ fn monotonic_ns() -> u64 {
 mod frame_tests {
     use super::frame_bounds;
     use sumi::{point, px, size, Bounds};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_capped_stream_fills_the_viewport_while_a_short_startup_frame_does_not() {
+        let bounds = Bounds::new(point(px(250.0), px(8.0)), size(px(1022.0), px(804.0)));
+        assert_eq!(frame_bounds(bounds, 2.0, 1022, 804), bounds);
+        assert_eq!(frame_bounds(bounds, 2.0, 2044, 691).size.height, px(345.5));
+    }
 
     #[test]
     fn a_frame_is_never_stretched() {

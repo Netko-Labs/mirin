@@ -14,11 +14,10 @@
  * (`useWindowControlsOrigin({ x, y })`, the top-left of their area in window
  * pixels; `null` puts them back). The host hears a
  * `{"windowControlsOrigin": {"x": …, "y": …}}` line (or `null`), only when
- * its `protocol` line says `windowControlsOrigin`. Only Dashi places them
- * (dashi-chrome-v1 version 6), and then the `chrome` event says `movable`
- * (`useWindowChrome().movable`) and reports `controls` at the new place;
- * elsewhere (an older Dashi, macOS, other platforms) nothing moves, and an
- * app keeps its layout around them.
+ * its `protocol` line says `windowControlsOrigin`. AppKit and Dashi
+ * (dashi-chrome-v1 version 6) report `movable` in the `chrome` event
+ * and update `controls` when the buttons move. Other platforms keep
+ * their original layout.
  */
 
 import { createContext, createElement, type ReactNode, useContext, useEffect, useRef } from "react";
@@ -147,8 +146,8 @@ export function useHideWindowControls(hidden: boolean): void {
  * area, in window pixels (`null`: where the platform puts them). The
  * compositor draws them and takes their presses there, and
  * `useWindowChrome().controls` then reports them there. Only where
- * `useWindowChrome().movable` is true (Dashi's dashi-chrome-v1 v6, on a host
- * that takes it); elsewhere they stay put. When several mounted components
+ * `useWindowChrome().movable` is true (macOS and Dashi's dashi-chrome-v1
+ * v6). Elsewhere they stay put. When several mounted components
  * place them, the one placed last wins; unmounted, its word goes.
  */
 export function useWindowControlsOrigin(origin: ControlsOrigin | null): void {
