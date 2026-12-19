@@ -2380,6 +2380,21 @@ impl super::Instance {
             if driver.conformance_version.major == 0 {
                 if driver.driver_id == vk::DriverId::MOLTENVK {
                     log::debug!("Adapter is not Vulkan compliant, but is MoltenVK, continuing");
+                } else if driver.driver_id == vk::DriverId::MESA_AGXV
+                    || info.driver == "Borealis"
+                {
+                    // mirin: Apple silicon's Vulkan driver: Honeykrisp
+                    // (Asahi's; ash's MESA_AGXV, id 26), or Borealis, the
+                    // Aurora remix's Honeykrisp derivative (its own id, 35,
+                    // not registered, so it is known by its name; Honeykrisp's
+                    // when driconf's hk_report_honeykrisp_driver_id says so).
+                    // Borealis reports a conformance version of 0. Hidden,
+                    // the host fell back to GL, which can't import dmabufs:
+                    // an embedded browser's page stayed blank (forks/wgpu/MIRIN.md).
+                    log::debug!(
+                        "Adapter reports no conformance, but is Apple silicon's ({}), continuing",
+                        info.driver
+                    );
                 } else if self
                     .shared
                     .flags
@@ -2387,9 +2402,12 @@ impl super::Instance {
                 {
                     log::debug!("Adapter is not Vulkan compliant: {}", info.name);
                 } else {
+                    // mirin: which driver, to tell one like Honeykrisp's.
                     log::debug!(
-                        "Adapter is not Vulkan compliant, hiding adapter: {}",
-                        info.name
+                        "Adapter is not Vulkan compliant, hiding adapter: {} (driver {:?}, {})",
+                        info.name,
+                        driver.driver_id,
+                        info.driver
                     );
                     return None;
                 }
