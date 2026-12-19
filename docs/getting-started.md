@@ -8,7 +8,7 @@ for checks that need a physical desktop.
 
 ## Prerequisites
 
-Install Git, Bun, a recent stable Rust toolchain and a C/C++ compiler.
+Install Git, Bun 1.5.0, a recent stable Rust toolchain and a C/C++ compiler.
 On Linux, install the development libraries for fonts, windowing and Vulkan.
 The [quickstart](../packages/docs/content/docs/quickstart.mdx) includes
 Ubuntu and Fedora package lists.
