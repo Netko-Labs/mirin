@@ -78,6 +78,36 @@ on both macOS and Linux ARM64. The timings here come from the Mac.
   walks forward once, restarting if a reordered glyph asks for an earlier
   byte.
 
+### Frame construction with Bun 1.5 (2026-12-19)
+
+We compared `350d7b01` with `10d9d709` on the same M3 Pro. Latty sent
+one 172 × 43 recording to both release hosts in alternating order.
+These are medians of four runs of 60 frames per workload. Each entry
+gives median / p95 CPU frame construction time in ms.
+
+| Grid change | Earlier host | Updated host |
+| --- | ---: | ---: |
+| Cursor | 0.340 / 0.405 | 0.340 / 0.410 |
+| One row | 0.520 / 0.790 | 0.445 / 0.835 |
+| Two alternating screens | 2.170 / 2.365 | 1.620 / 1.940 |
+| New values on every row | 1.945 / 2.380 | 1.840 / 2.305 |
+
+Each platform matched all 240 previous glyph-inclusive scenes, including
+the wide character and coloured shapes in the fixture. The Linux ARM64
+run used software rendering under a nested Wayland compositor. It checks
+correctness. The times above come from macOS.
+
+The reader runs separately. In the release parser test, a 70,728-byte
+batch took 292 / 341 µs with the general decoder and 184 / 211 µs with
+the typed path. From `crates/mirin-metal` run
+`cargo test --locked --release --lib patch::ops -- --include-ignored --nocapture --test-threads=1`.
+The test compares the decoded operations first, alternates order for
+220 iterations and excludes the first 20.
+
+See the [Latty replay procedure](../../../latty/docs/performance.md)
+and [process measurements](../../../latty/docs/benchmarks/resources.md)
+in the adjacent checkout for the complete application.
+
 The [driver](../../packages/mirin-metal/src/lib/text-grid-node.ts) sizes
 each output row once and fills it with validated span properties.
 The common full redraw is a batch of existing `set` operations. The host

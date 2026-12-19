@@ -2508,7 +2508,9 @@ Run `bun bench/store.tsx` from `packages/mirin-metal` for driver timings and
 wire equality. The [native scene check](metal/store.html#decision) covers
 settled output and recovery after a rejected patch. [Latty](metal/latty.html)
 adds a PTY workload with real styled output, a moving cursor, one changed
-row, repeating screens and unique redraws.
+row, repeating screens and unique redraws. The [Bun 1.5 replay](metal/engine.md#frame-construction-with-bun-15-2026-12-19)
+compares the two release hosts on the same commands and reports parsing
+separately from scene construction. No new host capability is required.
 
 For prop-only commits the driver skips move planning. The host keeps a
 checked child offset in the ID index, falls back to an ID scan after a

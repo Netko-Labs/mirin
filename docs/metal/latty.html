@@ -391,6 +391,7 @@ footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-
     </div>
   </div>
   <div class="benchmark page-only" id="validation">
+    <p class="caption">19 December follow-up · With the same 172 × 43 recording, <a href="engine.md#frame-construction-with-bun-15-2026-12-19">the next pair of hosts</a> built alternating screens in 2.17 and 1.62 ms at the median. For whole-app CPU, memory and observed updates, open the <a href="../../../latty/docs/benchmarks/resources.html">120 Hz study</a> in the sibling Latty checkout. The chart above keeps the earlier runs.</p>
     <details open>
       <summary>How the comparison works</summary>
       <p>Latty launched a deterministic program in a real PTY. Each row has 28 styled runs, a wide character and a closing line glyph. The driver captured two 172 × 43 screens, then replayed a moving caret, last-row edits, alternating screens and a stream of unique values. Every driver run produced the same input digest. The first grid rollout reduced the initial tree from 480,700 to 84,056 bytes.</p>
@@ -437,7 +438,7 @@ bun scripts/bench/smoke.tsx "$HOST"</code></pre>
   <div class="layout">
     <article>
       <h3><span class="step">01</span>Read the dirty rows</h3>
-      <p>Latty’s engine resolves selection once per row, groups cells by style and delays colour resolution until it emits a run. A stack buffer handles short graphemes and falls back to a larger allocation when needed. A complete frame still resets the visible screen.</p>
+      <p>Latty reads simple rows in bulk and caches styles for one row. Graphemes and cells with separate colour data use the library’s cell iterator. Rows with matching styles can reuse a complete row’s layout within the same frame. Each new frame stands alone.</p>
     </article>
     <article>
       <h3><span class="step">02</span>Subscribe by session</h3>
@@ -477,7 +478,7 @@ bun scripts/bench/smoke.tsx "$HOST"</code></pre>
 <section id="sources" aria-labelledby="references-heading">
   <div class="section-title">
     <div><div class="eyebrow">04 &nbsp;/&nbsp; Field notes</div><h2 id="references-heading">What we borrowed</h2></div>
-    <p>These projects informed the decisions below. This page measures work inside Latty. A separate desktop study in Latty’s <code>docs/terminals.html</code> compares the foreground response of Latty, Alacritty, Ghostty, Rio and WezTerm.</p>
+    <p>These projects informed the decisions below. This page measures work inside Latty. The <a href="../../../latty/docs/benchmarks/resources.html">desktop comparison</a> in the sibling Latty checkout measures Latty, Alacritty, Ghostty, Rio and WezTerm on two grid sizes.</p>
   </div>
   <dl class="refs">
     <div><dt><a href="https://github.com/anomalyco/rune">Rune UI</a><a href="https://rune.build/blog/rune-is-now-open-source">Rune editor</a></dt>
@@ -495,7 +496,7 @@ bun scripts/bench/smoke.tsx "$HOST"</code></pre>
     <div><dt><a href="https://docs.warp.dev/terminal/blocks/">Warp</a><a href="https://iterm2.com/3.6/documentation-shell-integration.html">iTerm2</a><a href="https://ghostty.org/docs/vt/osc/9">Ghostty</a></dt>
       <dd>Command boundaries make output reusable. Latty uses tracked prompt and output marks to copy the last command. Notices from terminal programs use plain text and stay in the activity panel.</dd></div>
   </dl>
-  <p class="caption">Further work includes split panes, link handling, inline graphics and direct input-to-presentation measurements. The demo above uses sample text. The actual app uses a local PTY and native Mirin views.</p>
+  <p class="caption">Further work includes split panes, link handling, inline graphics and measuring the time between a physical key press and panel scanout. The demo above uses sample text. The actual app uses a local PTY and native Mirin views.</p>
 </section>
 <footer class="row spread">
   <div class="row"><a href="store.html">Store study</a><a href="../metal.md">Metal protocol</a><a href="engine.md">Sumi</a></div>
