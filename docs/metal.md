@@ -415,8 +415,7 @@ patches change it in place, in order (section "Patches").
   lines opacity />`, its spans with `backgroundColor`.
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
-  `fill`, `cornerRadius`, `opacity`. Linux only; see "Embedded surfaces
-  (Linux)". `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
+  `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces" for Linux and Windows. `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
   borderRadius, opacity }} />`, named by its instance, so the connection
   lasts while it stays mounted.
 - `input`: `id` (required), `value`, `placeholder`, `multiline`, `secure`
@@ -1626,7 +1625,7 @@ swash (rasterising), in `forks/sumi/crates/sumi-wgpu`.
   with small fonts cut from Noto Sans, Noto Sans Symbols and Noto Color
   Emoji (`tests/fonts/`).
 
-### Unified title bar (Dashi)
+### Unified title bar (Dashi and Windows)
 
 Apps such as macOS Notes put their own toolbar in the title bar: the sidebar and
 toolbar run to the top edge and the window controls float over the content.
@@ -1663,6 +1662,17 @@ places them (below).
   (`window.zoom_window()`). A descendant with `onPress`, `onPointer`, or a
   `TextInput` keeps its clicks: those handlers run first and mark the press
   taken, and the region ignores a taken press.
+- **Windows.** A unified window keeps Win32's resize frame. Metal draws
+  minimize, maximize or restore, and close over the toolbar and gives sumi
+  their native non-client hit areas. Hovering over maximize can open Snap
+  Layouts. The movable area is 99 × 48 logical pixels with 14 pixels before
+  the buttons and 10 after them. It starts at the top left. The host reports
+  its position through `chrome` and honors both visibility and placement
+  requests. When the cursor leaves the window, a `pointerHover` view
+  receives its final position in window coordinates, even when it left
+  directly from a caption button. Moving between the toolbar and a button
+  keeps the pointer in the window. A drag region starts a system move. A double click and
+  `desktop.toggleZoom()` switch between maximized and restored bounds.
 - **Fallback.** On a compositor without the protocol (KDE, GNOME) the window
   keeps the standard server-side title bar, `titleBar` reports `"standard"`,
   and `controls` is `null`. The same holds if Dashi does not honor the style
@@ -1703,7 +1713,7 @@ places them (below).
   `controls` at the new place. Then the `chrome` event carries
   `"movable": true` and `useWindowChrome().movable` is true, so an app lays
   out for lights it places and keeps its old layout where it can't (an older
-  Dashi, macOS, other platforms: nothing moves). macOS is a no-op for now:
+  Dashi or macOS). macOS is a no-op for now:
   the host reports no controls' area there for an app to place them by
   (sumi's `set_traffic_light_position` would move the native buttons once it
   does). A resident host keeps the place across `hide()` and `open()`.
@@ -2146,11 +2156,9 @@ updates described below apply to Linux.
   a label's text as runs, tables, a value's step (`numeric_value_step`), and
   scrolling a node into view on request.
 
-### Embedded surfaces (Linux)
+### Embedded surfaces
 
-An `embed` node shows what another process draws (a browser engine's web
-page, first: Dashi's browser) as GPU buffers the renderer samples without a
-copy. Metal draws everything around and over it in the same frame, so the
+An `embed` node shows what another process draws, such as a browser engine's web page. Metal draws everything around and over it in the same frame, so the
 page gets corner radii, clipping, opacity and overlap like any image.
 
 ```json
@@ -2160,8 +2168,7 @@ page gets corner radii, clipping, opacity and overlap like any image.
 Props: `id` (the connection is kept by it across frames), `socket` (the
 producer's absolute socket path), `width`, `height`, `fill`, `cornerRadius`,
 `opacity`. A host that takes it names `MIRIN_METAL_EMBED` and says
-`"embed": true` in its `protocol` line. Linux only; elsewhere the box stays
-empty. In React:
+`"embed": true` in its `protocol` line. The box stays empty on platforms other than Linux and Windows. In React:
 
 ```tsx
 import { Embed } from "@mirinjs/metal";
@@ -2169,7 +2176,21 @@ import { Embed } from "@mirinjs/metal";
 <Embed socket="/run/user/1000/page.sock" style={{ flex: 1, borderRadius: 10 }} />
 ```
 
-**How it's drawn.** `crates/mirin-metal/src/embed/` connects (and connects
+**Windows software frames.** The driver listens on a local byte-mode named pipe.
+The `socket` value is `\\.\pipe\mirin-embed-<id>#<token>`, with an independent
+random 32-hex-digit id and token. Only the part before `#` names the pipe.
+The host writes the 32 ASCII token bytes first. The driver must verify them
+before accepting input or sending frames. Each direction prefixes each
+payload with its length in bytes as a little-endian `u32`.
+
+The driver sends one JPEG per payload (up to 16 MiB, dimensions up to
+8192 pixels per axis, subject to decoder memory limits). The host keeps
+the newest decoded frame, uploads it as a software image and sends the
+`configure`, `pointer`, `scroll`, `focus` and `key` messages defined below.
+There are no GPU buffer, selection or presentation messages on this transport.
+An embed invalidates its containing view independently of tree updates.
+
+**Linux GPU frames.** `crates/mirin-metal/src/embed/` connects (and connects
 again whenever the producer goes), and `Window::paint_dmabuf` in sumi
 imports each buffer once through wgpu-hal's Vulkan
 `texture_from_dmabuf_fd` and draws it as a polychrome sprite
@@ -2179,7 +2200,7 @@ adapter has it. A frame is never stretched: one made for the box's size (to
 a device pixel) fills the box, and one made for another size (the frames
 sent before the producer has heard of a resize or a slide) is drawn at its
 own size from the box's top left, clipped to the box
-(`embed::linux::frame_bounds`).
+(`embed::surface::frame_bounds`).
 
 **Protocol, version 1.** The producer listens on a `SOCK_SEQPACKET` Unix
 socket. One message per packet, little-endian, a `u32` kind first and the
@@ -4042,7 +4063,7 @@ Both roles accept an output name in `output` and an `opaque` flag. With
 (see "Text on Linux" in section 4).
 
 `MIRIN_METAL_TITLEBAR=unified`
-(`titleBar`) puts the app's toolbar in the title bar on Dashi (section 4,
+(`titleBar`) puts the app's toolbar in the title bar on Dashi and Windows (section 4,
 "Unified title bar"). `MIRIN_METAL_APP_ID` (`appId`)
 names the app to the compositor, which docks and taskbars group windows by;
 `MIRIN_METAL_APP_NAME` (`appName`) names it to screen readers (section 4,

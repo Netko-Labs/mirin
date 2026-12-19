@@ -14,8 +14,8 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 
 use sumi::{
-    point, prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions,
+    prelude::*, px, size, App, AsyncApp, Bounds, TitlebarOptions, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowOptions,
 };
 
 use crate::access::Accessibility;
@@ -393,9 +393,20 @@ fn open_window(
         view.access = tree_access;
         view.apply_pending_focus(window, cx);
     });
-    // Report the chrome whenever the compositor shows, moves or drops
-    // its window controls (on Dashi, as the window opens; elsewhere never,
-    // and the driver keeps the standard style).
+    // Windows supplies its controls in the host. Other platforms report
+    // the area when the window system shows, moves or drops its controls.
+    #[cfg(target_os = "windows")]
+    if unified {
+        let _ = window.update(cx, |view, _, cx| {
+            let caption = crate::titlebar::windows::Caption {
+                visible: true,
+                origin: None,
+            };
+            view.events.chrome(caption.chrome());
+            view.caption = Some(caption);
+            cx.notify();
+        });
+    }
     let requested = if unified {
         TitleBar::Unified
     } else {
@@ -926,8 +937,8 @@ impl Drive {
                     // The host's, kept across hides: the next window opens so.
                     self.controls_visible = visible;
                     if let Some(window) = self.window {
-                        let _ = window.update(cx, |_view, window, _cx| {
-                            window.set_window_controls_visible(visible);
+                        let _ = window.update(cx, |view, window, _| {
+                            view.show_controls(window, visible);
                         });
                     }
                 }
@@ -935,10 +946,8 @@ impl Drive {
                     // The host's, kept across hides: the next window opens so.
                     self.controls_origin = origin;
                     if let Some(window) = self.window {
-                        let _ = window.update(cx, |_view, window, _cx| {
-                            window.set_window_controls_origin(
-                                origin.map(|(x, y)| point(px(x), px(y))),
-                            );
+                        let _ = window.update(cx, |view, window, _| {
+                            view.place_controls(window, origin);
                         });
                     }
                 }
@@ -1258,14 +1267,14 @@ impl Drive {
                 let focus = self.held_focus.take();
                 // Controls the driver hid stay hidden in the new window.
                 if !self.controls_visible {
-                    let _ = window.update(cx, |_view, window, _cx| {
-                        window.set_window_controls_visible(false);
+                    let _ = window.update(cx, |view, window, _| {
+                        view.show_controls(window, false);
                     });
                 }
                 // And controls it placed stay placed.
                 if let Some((x, y)) = self.controls_origin {
-                    let _ = window.update(cx, |_view, window, _cx| {
-                        window.set_window_controls_origin(Some(point(px(x), px(y))));
+                    let _ = window.update(cx, |view, window, _| {
+                        view.place_controls(window, Some((x, y)));
                     });
                 }
                 if !scrolls.is_empty() || focus.is_some() {

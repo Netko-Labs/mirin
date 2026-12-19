@@ -339,7 +339,7 @@ pub(crate) fn perform(
         SimAction::AccessAction(id, action) => events.access_action(&id, action),
         SimAction::Zoom => {
             crate::trace::log(format_args!("zoom requested"));
-            window.zoom_window();
+            crate::titlebar::zoom(window);
         }
         SimAction::Minimize => window.minimize_window(),
         SimAction::Activate(active) => window.simulate_active_status(active, cx),

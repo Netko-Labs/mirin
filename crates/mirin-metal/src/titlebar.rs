@@ -2,8 +2,44 @@
 //! `MIRIN_METAL_TITLEBAR`). `unified` asks a compositor that supports it
 //! (Dashi's `dashi-chrome-v1`) to drop its title bar and draw only the window
 //! controls over the app's own toolbar; the compositor then reports the area
-//! the controls cover. Any other compositor keeps the standard title bar and
-//! reports no area.
+//! the controls cover. On Windows the host provides the movable buttons.
+//! Compositors without unified chrome keep the standard title bar.
+
+#[cfg(target_os = "windows")]
+pub(crate) mod windows;
+
+pub(crate) fn zoom(window: &sumi::Window) {
+    #[cfg(target_os = "windows")]
+    windows::zoom(window);
+    #[cfg(not(target_os = "windows"))]
+    window.zoom_window();
+}
+
+impl crate::window::RootView {
+    pub(crate) fn show_controls(&mut self, window: &mut sumi::Window, visible: bool) {
+        #[cfg(target_os = "windows")]
+        if let Some(caption) = &mut self.caption {
+            caption.visible = visible;
+            window.refresh();
+            return;
+        }
+        window.set_window_controls_visible(visible);
+    }
+
+    pub(crate) fn place_controls(&mut self, window: &mut sumi::Window, origin: Option<(f32, f32)>) {
+        #[cfg(target_os = "windows")]
+        if let Some(caption) = &mut self.caption {
+            if caption.origin != origin {
+                caption.origin = origin;
+                self.events.chrome(caption.chrome());
+                window.refresh();
+            }
+            return;
+        }
+        window
+            .set_window_controls_origin(origin.map(|(x, y)| sumi::point(sumi::px(x), sumi::px(y))));
+    }
+}
 
 /// The title bar style an app asks for, or the one a window effectively has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
