@@ -1,4 +1,4 @@
-//! The embed on Linux: its connection, its paint, and the input it sends.
+//! The embed on Linux and Windows: its connection, its paint, and the input it sends.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,21 +9,23 @@ use std::sync::Arc;
 use futures::StreamExt as _;
 use sumi::{
     canvas, point, prelude::*, px, size, AnyElement, App, Bounds, ContentMask, Context, Corners,
-    CursorStyle, Div, DmaBufImage, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
-    Modifiers, ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
+    CursorStyle, Div, FocusHandle, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, Pixels, Point, Stateful, UTF16Selection, Window,
 };
 
+#[cfg(target_os = "linux")]
 use super::clipboard::{self, Request};
 use super::compose::Composition;
 use super::keys::{key_value, modifier_keys, passes, typed_characters};
 use super::link::{FrameImage, Link};
-use super::protocol::{
-    clipboard_flags, modifiers, selection_state, KeyAction, KeyValue, ModifierList, Pointer,
-    PointerAction, ToProducer, MODIFIERS_PER_MESSAGE,
-};
+#[cfg(target_os = "linux")]
+use super::protocol::{clipboard_flags, selection_state, ModifierList, MODIFIERS_PER_MESSAGE};
+use super::protocol::{modifiers, KeyAction, KeyValue, Pointer, PointerAction, ToProducer};
 use super::EmbedProps;
 use crate::tree::NodeSpec;
 use crate::window::RootView;
+#[cfg(target_os = "linux")]
+use sumi::DmaBufImage;
 
 /// The embeds of a window, by id.
 #[derive(Default)]
@@ -31,8 +33,10 @@ pub(crate) struct Embeds {
     embeds: HashMap<String, Rc<Embed>>,
     next_serial: u32,
     /// The embed whose offer each selection is, while it is (`clipboard.rs`).
+    #[cfg(target_os = "linux")]
     raw_owner: HashMap<sumi::SelectionKind, String>,
     /// Whether the desktop's selections are watched for the embeds.
+    #[cfg(target_os = "linux")]
     watching: bool,
 }
 
@@ -72,13 +76,15 @@ impl Embeds {
                 return Rc::clone(embed);
             }
         }
+        #[cfg(target_os = "linux")]
         self.watch_selections(cx);
         let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
         cx.spawn(async move |this, cx| {
             while wake_rx.next().await.is_some() {
                 // The window may be gone: nothing left to paint.
-                let served = this.update(cx, |view, cx| {
-                    view.embeds.serve_clipboard(cx);
+                let served = this.update(cx, |_view, cx| {
+                    #[cfg(target_os = "linux")]
+                    _view.embeds.serve_clipboard(cx);
                     cx.notify();
                 });
                 if served.is_err() {
@@ -115,6 +121,7 @@ impl Embeds {
     }
 
     /// Tells every embed when a selection changes hands, once per window.
+    #[cfg(target_os = "linux")]
     fn watch_selections(&mut self, cx: &mut Context<RootView>) {
         if std::mem::replace(&mut self.watching, true) {
             return;
@@ -137,6 +144,7 @@ impl Embeds {
 
     /// `selection` changed: its owner embed is told its offer is out, every
     /// other that another program's is.
+    #[cfg(target_os = "linux")]
     fn selection_changed(&mut self, selection: sumi::SelectionKind, ours: bool) {
         if !ours {
             self.raw_owner.remove(&selection);
@@ -156,6 +164,7 @@ impl Embeds {
     }
 
     /// Serves what the embeds asked of the clipboard (`clipboard.rs`).
+    #[cfg(target_os = "linux")]
     fn serve_clipboard(&mut self, cx: &mut App) {
         for (id, embed) in &self.embeds {
             for request in embed.link.take_clipboard() {
@@ -339,7 +348,10 @@ impl Embed {
     fn say_once(&self, message: String) {
         let mut said = self.said.borrow_mut();
         if said.as_deref() != Some(message.as_str()) {
+            #[cfg(target_os = "linux")]
             eprintln!("[mirin-metal] embed {}: {message}", self.link.path);
+            #[cfg(target_os = "windows")]
+            eprintln!("[mirin-metal] embed: {message}");
             *said = Some(message);
         }
     }
@@ -412,6 +424,7 @@ impl Embed {
 
     /// Tells the producer the buffer layouts (DRM format modifiers) the
     /// renderer imports, for each format it draws.
+    #[cfg(target_os = "linux")]
     fn announce_modifiers(&self, window: &Window) {
         for fourcc in [DmaBufImage::ARGB8888, DmaBufImage::ABGR8888] {
             let modifiers = window.dmabuf_modifiers(fourcc);
@@ -430,6 +443,7 @@ impl Embed {
 
     /// Tells the producer which of the desktop's selections it may use
     /// (`clipboard.rs`); a host on a platform without them says nothing.
+    #[cfg(target_os = "linux")]
     fn announce_clipboard(&self, cx: &App) {
         let selections = cx.raw_selections();
         let flags = if selections.clipboard {
@@ -457,6 +471,7 @@ impl Embed {
             scale.to_bits(),
         );
         if self.link.is_connected() && self.told.get() != Some(size) {
+            #[cfg(target_os = "linux")]
             if self.told.get().is_none() {
                 // A new connection: the layouts first, so the producer's
                 // first buffers can use them, and the selections it may use.
@@ -476,8 +491,9 @@ impl Embed {
             crate::trace::log(format_args!("embed: buffer {buffer} released"));
             self.link.send(&ToProducer::Release { buffer });
         }
-        let (frame, gone) = self.link.take();
-        for id in gone {
+        let (frame, _gone) = self.link.take();
+        #[cfg(target_os = "linux")]
+        for id in _gone {
             window.release_dmabuf(id);
         }
         let next = match frame.as_ref().map(|f| &f.image) {
@@ -501,6 +517,7 @@ impl Embed {
         let draw = frame_bounds(bounds, scale, frame.info.width, frame.info.height);
         let corners = Corners::all(px(radius));
         let paint = |window: &mut Window| match &frame.image {
+            #[cfg(target_os = "linux")]
             FrameImage::Gpu(image) => window.paint_dmabuf(draw, corners, image),
             FrameImage::Software(image) => window
                 .paint_image(draw, draw, corners, Arc::clone(image), 0, false)
@@ -845,8 +862,17 @@ fn cursor_style(cursor: u32) -> CursorStyle {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn monotonic_ns() -> u64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
 /// Now on `CLOCK_MONOTONIC`, the clock producers time frames on (Chromium's
 /// `base::TimeTicks` on Linux).
+#[cfg(target_os = "linux")]
 fn monotonic_ns() -> u64 {
     let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)

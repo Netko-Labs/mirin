@@ -150,6 +150,9 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
               {{"type":"view","props":{{"id":"form"}},"children":[
                 {{"type":"input","props":{{"id":"name","value":"{value}"}}}},
                 {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}}]}},
+              {{"type":"view","props":{{"id":"page"}},"children":[
+                {{"type":"embed","props":{{"id":"live","socket":"/page"}}}},
+                {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}}]}},
               {{"type":"view","props":{{"id":"list","scroll":true}},"children":[
                 {{"type":"text","children":["a"]}},{{"type":"text","children":["b"]}},
                 {{"type":"text","children":["c"]}}]}},
@@ -163,9 +166,9 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
     cx.update(|cx| {
         let mut boundaries = Boundaries::default();
         boundaries.sync(None, &Document::new(tree("x")), false, cx);
-        // A field and a scroll view keep state of their own; `small` is too
+        // A field, an embed and a scroll view change on their own; `small` is too
         // small to be worth it. The root holds the field.
-        let kept: Vec<&str> = ["root", "form", "list", "small", "card"]
+        let kept: Vec<&str> = ["root", "form", "page", "list", "small", "card"]
             .into_iter()
             .filter(|id| boundaries.get(id).is_some())
             .collect();

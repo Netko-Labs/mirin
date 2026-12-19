@@ -170,7 +170,9 @@ impl Boundaries {
         let NodeSpec::View { props, children } = node else {
             return Walk {
                 traits: Traits {
-                    pure: !matches!(node, NodeSpec::Input { .. }),
+                    // Embed frames arrive independently of the tree. Their
+                    // wake notifies the root, not a retained subtree entity.
+                    pure: !matches!(node, NodeSpec::Input { .. } | NodeSpec::Embed { .. }),
                     movable: true,
                     skippable: true,
                 },
