@@ -22,17 +22,7 @@ use windows::Win32::{
 };
 
 use super::protocol::{self, FrameInfo, TextInput, ToProducer};
-
-#[derive(Clone)]
-pub(crate) enum FrameImage {
-    Native(Arc<Lease>),
-}
-
-#[derive(Clone)]
-pub(crate) struct Frame {
-    pub(crate) image: FrameImage,
-    pub(crate) info: FrameInfo,
-}
+use super::surface::{Frame, FrameImage};
 
 #[derive(Default)]
 struct State {
@@ -99,8 +89,8 @@ impl Link {
     pub(crate) fn is_connected(&self) -> bool {
         self.state.lock().unwrap().connected
     }
-    pub(crate) fn take(&self) -> (Option<Frame>, Vec<u64>) {
-        (self.state.lock().unwrap().frame.clone(), Vec::new())
+    pub(crate) fn take(&self) -> Option<Frame> {
+        self.state.lock().unwrap().frame.clone()
     }
     pub(crate) fn cursor(&self) -> u32 {
         0

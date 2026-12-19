@@ -13,7 +13,7 @@ use super::shapes::is_shape;
 use super::{GridSpan, Underline};
 use crate::tree::parse_color;
 
-/// One character, or one cluster, and the columns it is drawn in.
+/// One grapheme or a run of ASCII cells sharing a colour and byte stride.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Cluster {
     /// Its bytes in the row's text.
@@ -24,6 +24,17 @@ pub(super) struct Cluster {
     /// Centred in its columns, not set from the first.
     pub is_centred: bool,
     pub color: Hsla,
+}
+
+impl Cluster {
+    /// A non-centred run wider than one cell is printable ASCII.
+    pub(super) fn column(&self, byte: usize) -> u32 {
+        if self.is_centred || self.width == 1 {
+            self.x
+        } else {
+            self.x + (byte - self.start) as u32
+        }
+    }
 }
 
 /// The same box-drawing or block character in columns beside each other.
@@ -71,7 +82,13 @@ pub(super) struct Row {
 
 impl Row {
     pub(super) fn new(spans: &[GridSpan], color: u32) -> Self {
-        let mut row = Row::default();
+        // Reserve from received text, never from an untrusted column count.
+        let bytes = spans.iter().map(|span| span.text.len()).sum();
+        let mut row = Row {
+            text: String::with_capacity(bytes),
+            clusters: Vec::with_capacity(spans.len().min(bytes).min(512)),
+            ..Row::default()
+        };
         for span in spans {
             row.add(span, color);
         }
@@ -94,8 +111,10 @@ impl Row {
         if let Some(background) = parsed(&span.background) {
             let fill = rgba(background).into();
             match self.fills.last_mut() {
-                Some(last) if last.color == fill && last.x + last.width == span.x => {
-                    last.width += span.width;
+                Some(last)
+                    if last.color == fill && last.x.checked_add(last.width) == Some(span.x) =>
+                {
+                    last.width = last.width.saturating_add(span.width);
                 }
                 _ => self.fills.push(Stretch {
                     x: span.x,
@@ -117,27 +136,57 @@ impl Row {
 
     fn add_text(&mut self, span: &GridSpan, color: Hsla) {
         let start = self.text.len();
-        if span.text.chars().count() == span.width as usize {
-            for (character, x) in span.text.chars().zip(span.x..) {
+        // Only two scalars in two cells can be ambiguous. A single Han
+        // character already takes the centred path without segmentation.
+        if span.text.chars().count() == span.width as usize
+            && !(span.width == 2 && !span.text.is_ascii() && sumi::is_single_grapheme(&span.text))
+        {
+            let mut ascii = None;
+            for (character, x) in span.text.chars().zip(span.x..=u32::MAX) {
+                if character.is_ascii_graphic() {
+                    ascii.get_or_insert((self.text.len(), x));
+                    self.text.push(character);
+                    continue;
+                }
+                if let Some((begin, first)) = ascii.take() {
+                    self.push_ascii(begin, first, color);
+                }
                 if is_shape(character) {
                     self.add_shape(character, x, color);
                 } else if !character.is_whitespace() && !character.is_control() {
-                    self.add_cluster(&[character], x, 1, false, color);
+                    self.add_cluster([character], x, 1, false, color);
                     continue;
                 }
                 // It keeps the characters around it apart when they are shaped.
                 self.text.push(' ');
             }
+            if let Some((begin, first)) = ascii {
+                self.push_ascii(begin, first, color);
+            }
         } else if !span.text.trim().is_empty() {
-            let characters: Vec<char> = span.text.chars().filter(|c| !c.is_control()).collect();
-            self.add_cluster(&characters, span.x, span.width, true, color);
+            let characters = span.text.chars().filter(|c| !c.is_control());
+            self.add_cluster(characters, span.x, span.width, true, color);
         }
         self.add_font(self.text.len() - start, span);
     }
 
+    // Every byte in this run is a graphic ASCII cell. Blanks, shape
+    // placeholders and controls stay in the shaping string as separators.
+    fn push_ascii(&mut self, start: usize, x: u32, color: Hsla) {
+        let end = self.text.len();
+        self.clusters.push(Cluster {
+            start,
+            end,
+            x,
+            width: (end - start) as u32,
+            is_centred: false,
+            color,
+        });
+    }
+
     fn add_cluster(
         &mut self,
-        characters: &[char],
+        characters: impl IntoIterator<Item = char>,
         x: u32,
         width: u32,
         is_centred: bool,
@@ -160,7 +209,7 @@ impl Row {
             Some(last)
                 if last.character == character
                     && last.color == color
-                    && last.x + last.count == x =>
+                    && last.x.checked_add(last.count) == Some(x) =>
             {
                 last.count += 1;
             }
@@ -182,6 +231,31 @@ impl Row {
             Some(last) if last.bold == bold && last.italic == italic => last.len += len,
             _ => self.fonts.push(FontRun { len, bold, italic }),
         }
+    }
+
+    /// Most glyphs continue at the next cluster, some share the previous
+    /// cluster. A fallback face, a space or a reordered run can skip either.
+    pub(super) fn glyph_cluster(&self, byte: usize, last: Option<usize>) -> Option<usize> {
+        let next = last.map_or(0, |index| index + 1);
+        let covers = |index: usize| {
+            self.clusters
+                .get(index)
+                .is_some_and(|cluster| cluster.start <= byte && byte < cluster.end)
+        };
+        if last.is_some_and(covers) {
+            return last;
+        }
+        if covers(next) {
+            return Some(next);
+        }
+        // A space is usually between these two runs. Search only for
+        // reordered glyphs or jumps over one or more runs.
+        if self.clusters.get(next).is_none_or(|c| byte < c.start)
+            && last.is_none_or(|i| self.clusters.get(i).is_some_and(|c| byte >= c.end))
+        {
+            return None;
+        }
+        self.cluster_at(byte)
     }
 
     /// The cluster the byte at `index` is in.

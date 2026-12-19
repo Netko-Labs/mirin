@@ -7,7 +7,7 @@
  *
  *   bun bench/stress.tsx [host-binary] [--rows=100] [--cols=25] [--visible] [--json] [--trace=<path>]
  *     [--only=scroll,grow] [--step=40] [--scroll-steps=24] [--shadow] [--memo]
- *     [--low] [--start=scroll] [--selects=20] [--types=20] [--grows=12] [--sc-grows=12] [--sc-selects=12] (how many of each: more for a profile)
+ *     [--low] [--start=scroll] [--selects=20] [--types=20] [--hovers=20] [--grows=12] [--sc-grows=12] [--sc-selects=12] (how many of each: more for a profile)
  *
  * Scenarios, each timed from the driver's action to the host's next painted
  * frame (`MIRIN_METAL_TRACE` log). `parse` is the host reading the line
@@ -31,7 +31,9 @@
  *   step waits for its frame, so the nested compositor's pace doesn't merge them.
  * - grow (scroll), select (scroll): as above, with the rows in the scroll view.
  * - resize: the window's width changes (`setSize`, back and forth by `--resize-by` px,
- *   `--resizes` times), with the rows in the scroll view; each frame at the new size.
+ *   `--resizes` times), with the rows in the scroll view. Time the first frame at
+ *   each new size. Also count every render and its total time, including the
+ *   300 ms after each resize when a focused field's caret may be fading.
  * Then the same cards in columns of twelve, side by side in a view that
  * scrolls across (`overflow: "scroll-x"`):
  * - hscroll: one step (`--step` px) across per frame, right and back left,
@@ -58,6 +60,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { render, spawnNativeHost, startHeadlessDisplay } from "../src/index.ts";
 import { Dashboard } from "./lib/dashboard.tsx";
+import { hostRssMiB, hostTicks } from "./lib/host-usage.ts";
 
 const target = new URL("../../../crates/mirin-metal/target/", import.meta.url).pathname;
 const args = Bun.argv.slice(2);
@@ -249,13 +252,11 @@ const cardId = (index: number): string => {
 const visible = Math.min(rows * cols, cols * 12);
 
 // Host CPU (user + system, every thread) in clock ticks of 10 ms.
-const ticks = () => {
-  const fields = readFileSync(`/proc/${hostPid}/stat`, "utf8").split(") ")[1]?.split(" ") ?? [];
-  return Number(fields[11]) + Number(fields[12]);
-};
+const ticks = () => hostTicks(hostPid);
 // The same for the accessibility adapter's thread alone (named `accesskit`
 // by mirin's fork of the adapter; 0 for a host whose thread has no name).
 const adapterTicks = (): number => {
+  if (process.platform !== "linux") return 0;
   const tasks = `/proc/${hostPid}/task`;
   let total = 0;
   try {
@@ -316,8 +317,9 @@ await scenario("type", types, async () => {
 });
 
 const hover: Sample[] = [];
-await scenario("hover", 20, async () => {
-  for (let index = 0; index < 20; index += 1) {
+const hovers = option("hovers", 20);
+await scenario("hover", hovers, async () => {
+  for (let index = 0; index < hovers; index += 1) {
     const id = cardId((index * 53) % visible);
     const on = index % 2 === 0;
     // A real pointer move (sim `move`): onto the card, then off the grid.
@@ -336,8 +338,7 @@ await scenario("grow", grows, async () => {
 });
 
 // Idle: host CPU over 3 s with nothing changing, and resident memory.
-const rss = () =>
-  Number(readFileSync(`/proc/${hostPid}/status`, "utf8").match(/VmRSS:\s+(\d+)/)?.[1] ?? 0) / 1024;
+const rss = () => hostRssMiB(hostPid);
 await Bun.sleep(500);
 const idleFrom = ticks();
 const idleFramesFrom = Date.now();
@@ -414,6 +415,7 @@ const resizeAccess: number[] = [];
 const resizePublished: number[] = [];
 const rssBeforeResize = runs("resize") ? rss() : 0;
 const rssAfter: number[] = [];
+const resizeTraceStart = trace.length;
 await scenario("resize", resizes, async () => {
   for (let index = 0; index < resizes; index += 1) {
     const width = index % 2 === 0 ? 1280 - resizeBy : 1280;
@@ -437,6 +439,16 @@ await scenario("resize", resizes, async () => {
     rssAfter.push(rss());
   }
 });
+// The first frame and the work between resizes measure different things.
+// A presentation using an existing scene adds no render trace.
+// Start when the host receives the first resize. Reading OS counters before
+// that request can leave a few earlier caret frames queued in the pipe.
+const resizeTrace = trace.slice(resizeTraceStart);
+const firstResize = resizeTrace.findIndex((line) => line.message.startsWith("line parsed"));
+const resizeRenders = resizeTrace
+  .slice(firstResize < 0 ? resizeTrace.length : firstResize)
+  .filter((line) => line.message.startsWith("render "));
+const resizeFrameMs = sum(resizeRenders.map(frameMs));
 // Resident memory after everything above: with what scrolling put aside
 // (the drawings of rows that left the view).
 const memoryAtEnd = rss();
@@ -519,6 +531,7 @@ const result = {
     cpu: cpu["select/sc"] ?? 0,
     adapterCpu: adapterCpu["select/sc"] ?? 0,
   },
+  adapterCpuAvailable: process.platform === "linux",
   adapterAtStartMs: adapterAtStart,
   adapterAtSwitchMs: adapterAtSwitch,
   accessAtSwitchMs: accessAtSwitch.ms,
@@ -533,6 +546,8 @@ Object.assign(result, {
     n: resize.length,
     frame: median(resize),
     frameP95: p95(resize),
+    renders: resizeRenders.length,
+    totalFrameMs: Math.round(resizeFrameMs * 100) / 100,
     cpu: cpu.resize ?? 0,
     adapterCpu: adapterCpu.resize ?? 0,
     access: median(resizeAccess),
@@ -556,6 +571,7 @@ if (args.includes("--json")) {
   console.log(
     "scenario  n   driver  parse   apply   frame  frame95  total      KB  access     cpu  a11y built/published  adapter cpu",
   );
+  if (process.platform !== "linux") console.log("Adapter CPU is unavailable and shown as zero.");
   const labels = {
     select: "select",
     type: "type",
@@ -594,6 +610,9 @@ if (args.includes("--json")) {
     `resize   ${String(resize.length).padStart(2)} frames of ${resizes} widths ${resizeBy} px apart: frame ${median(resize).toFixed(1)} ms, p95 ${p95(resize).toFixed(1)} ms, cpu ${(cpu.resize ?? 0).toFixed(1)} ms (adapter ${(adapterCpu.resize ?? 0).toFixed(1)}); RSS at the end ${memoryAtEnd.toFixed(0)} MB`,
   );
   if (resize.length > 0) {
+    console.log(
+      `resize   ${resizeRenders.length} renders in ${resizeFrameMs.toFixed(1)} ms including the intervals between widths`,
+    );
     console.log(
       `resize   access ${median(resizeAccess).toFixed(1)} ms, ${median(resizePublished)} handed over a resize; RSS before ${rssBeforeResize.toFixed(0)} MB, after each ${rssAfter.map((mb) => mb.toFixed(0)).join(" ")}`,
     );

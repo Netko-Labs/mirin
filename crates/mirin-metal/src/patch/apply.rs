@@ -4,7 +4,8 @@
 use super::document::Applied;
 use super::error::{error, PatchError};
 use super::index::{
-    add_subtree, at_slot, children_of, path, position, remove_entries, slot, touch, Index,
+    add_subtree, at_slot, child_offset, children_of, path, position, remove_entries, slot, touch,
+    Index,
 };
 use super::undo::Undo;
 use super::{PatchOp, Touched};
@@ -22,33 +23,27 @@ pub(super) struct Changes {
 
 /// How far up from a node whose children change a scroll view may make a
 /// list of them (`list.rs` looks through up to four wrappers).
-const LIST_DEPTH: usize = 5;
+const LIST_DEPTH: usize = crate::list::MAX_WRAPPERS + 1;
 
 /// Whether `id` or one of its nearest ancestors scrolls: its children may
 /// make (or stop making) a virtualized list.
 fn near_scroll(root: &NodeSpec, index: &Index, id: &str) -> Result<bool, PatchError> {
     let path = path(index, id)?;
     let mut node = root;
-    let mut found = Vec::with_capacity(path.len() + 1);
-    found.push(scrolls(node));
-    for key in &path {
+    let mut nearest = scrolls(node).then_some(0);
+    for (depth, key) in path.iter().enumerate() {
         let NodeSpec::View { children, .. } = node else {
             break;
         };
-        let Some(child) = children
-            .iter()
-            .find(|child| child.key() == Some(key.as_str()))
-        else {
+        let Some(at) = child_offset(children, index, key) else {
             break;
         };
-        node = child;
-        found.push(scrolls(node));
+        node = &children[at];
+        if scrolls(node) {
+            nearest = Some(depth + 1);
+        }
     }
-    Ok(found
-        .iter()
-        .rev()
-        .take(LIST_DEPTH + 1)
-        .any(|&scroll| scroll))
+    Ok(nearest.is_some_and(|depth| path.len() - depth <= LIST_DEPTH))
 }
 
 fn scrolls(node: &NodeSpec) -> bool {
@@ -76,7 +71,7 @@ pub(super) fn apply_op(
             let parent_slot = slot(root, index, &parent)?;
             let children = children_of(root, index, &parent)?;
             let at = position(children, index, &parent, before.as_deref())?;
-            add_subtree(index, &node, Some(&parent), generation)?;
+            add_subtree(index, &node, Some(&parent), generation, at)?;
             children.insert(at, *node);
             changes.undo.push(Undo::Take {
                 parent: parent_slot,
@@ -116,7 +111,9 @@ pub(super) fn apply_op(
                 .parent
                 .clone()
                 .ok_or_else(|| error(format!("{id:?} has no parent to leave")))?;
-            if before.as_deref() == Some(id.as_str()) || path(index, &parent)?.contains(&id) {
+            if before.as_deref() == Some(id.as_str())
+                || path(index, &parent)?.contains(&id.as_str())
+            {
                 return Err(error(format!("{id:?} can't go inside or before itself")));
             }
             // Checked before anything changes: `before` is under the new parent.
@@ -150,6 +147,7 @@ pub(super) fn apply_op(
             });
             if let Some(entry) = index.get_mut(&id) {
                 entry.parent = Some(parent.clone());
+                entry.offset.set(to);
             }
             touch(index, &from, generation);
             touch(index, &parent, generation);
@@ -164,6 +162,11 @@ pub(super) fn apply_op(
                 return Err(error(format!("set {id:?}: a view's children are not set")));
             }
             let target_slot = slot(root, index, &id)?;
+            if matches!(&*node, NodeSpec::View { .. })
+                && crate::list::might_wrap_rows(root, &target_slot)
+            {
+                changes.applied.touched |= Touched::LISTS;
+            }
             let target = at_slot(root, &target_slot)
                 .ok_or_else(|| error(format!("node {id:?} is not where the index has it")))?;
             if std::mem::discriminant(target) != std::mem::discriminant(&*node) {

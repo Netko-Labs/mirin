@@ -1,5 +1,5 @@
 //! An input method composing in an embed: what the window's input method
-//! does (`InputHandler`, `linux.rs`) as the messages the producer is sent.
+//! does (`InputHandler`, `surface.rs`) as the messages the producer is sent.
 //! The producer keeps its own text and draws the composition in it, so the
 //! host keeps only the composition, to end or type it.
 

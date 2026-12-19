@@ -210,7 +210,7 @@ patches change it in place, in order (section "Patches").
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
   below), `transitionMs` (offsets and opacity eased to new ones, "Motion"
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
-  draws, "Glass (Dashi)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
+  draws, "Glass (Dashi)" and "Glass (macOS)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
   every node.
 - Looks for a state (`src/render/looks.rs`), drawn by the host with no round
@@ -262,18 +262,18 @@ patches change it in place, in order (section "Patches").
   window becoming active restarts it so. After about 10 s with nothing new
   it stops, shown, at the end of the cycle it is in (10.5 s), and asks for
   nothing more: no frame, no timer, until the next key or change (battery,
-  and WCAG 2.2.2). The fades are drawn on the display's frames
-  (`request_animation_frame`, 40% of each cycle); the shown and hidden
-  stretches are one frame each, a timer away. A frame renders the root
-  view and reuses every retained subtree (`retain.rs`); sumi presents the
-  whole surface, so the caret's rect is not a damage region of its own
-  yet. No caret is drawn while the window is not the active one, while the
-  field has no keyboard, or over a selection; it comes back at its place,
-  from the cycle's start. While an input method composes the caret is
-  steady until the text is committed. Under Reduce Motion (the
-  `reduceMotion` line above) it blinks twice as a hard on and off at the
-  same rhythm (off at each fade's middle), with no display frames, then
-  stays. The host's blink is on unless the driver says otherwise: a
+  and WCAG 2.2.2). Sumi presents the fade at display cadence (40% of
+  each cycle). During a fade it updates the alpha of a single quad in
+  the existing scene. The view wakes on a timer for the next phase.
+  The shown and hidden holds each need one draw. The whole surface is
+  still presented. The [dashboard measurements](metal/store.html#caret)
+  count view renders and process CPU, independent of display frames.
+  The caret disappears in an inactive window, in a field without focus
+  or when text is selected. It returns at the start of the cycle. While an
+  input method composes the caret is steady until the text is committed.
+  Under Reduce Motion (the `reduceMotion` line above) it blinks twice as
+  a hard on and off at the same rhythm (off at each fade's middle),
+  with no display frames, then stays. The host's blink is on unless the driver says otherwise: a
   `{"caretBlink":false}` stdin line (`true` to turn it on again;
   `setCaretBlink()` on the transport), or `MIRIN_METAL_CARET_BLINK=0` as
   the host starts (`caretBlink: false` in `spawnNativeHost`'s options); it
@@ -361,7 +361,9 @@ patches change it in place, in order (section "Patches").
   registered it (`fonts`) or fontconfig has it (Dashi's session names
   Inter), else fontconfig's `sans-serif`; a family fontconfig lacks is
   passed over, said on stderr, since the text system would draw it in a
-  fallback face without weights (`src/fonts.rs`). The text system finds the face nearest the
+  fallback face without weights (`src/fonts.rs`). On macOS, `font: ".SystemUIFont"`
+  selects the native UI family directly, even when a separate fontconfig
+  installation supplies a different default. The text system finds the face nearest the
   weight and draws a variable face at any weight on its axis (sumi's
   `cosmic_text_system.rs`); until 2026-11-17 the protocol took only `normal`
   to `bold`, so Inter Light or Thin was never asked for and a light number
@@ -397,25 +399,40 @@ patches change it in place, in order (section "Patches").
   `bold`, `italic`, `underline` (`single`, `double`, `curly`, `dotted` or
   `dashed`), `underlineColor`, `lineThrough` and `opacity` (not its
   background's). The node is `columns` by `lines` cells whatever the spans
-  say. A span with one character a column has each in its own column,
-  whatever the font's advance; any other text is one cluster centred in the
-  span's columns (a wide character, an emoji, a letter with its marks).
+  say. A span with one scalar per column puts each in its own column,
+  independent of the font's advance. One grapheme occupying two cells
+  stays together even when made of two scalars, such as a flag. Other
+  spans with unequal scalar and cell counts are centred as one cluster.
   Box-drawing and block characters (U+2500 to U+259F) are shapes that fill
   their cells, not glyphs: lines join from row to row at any cell height. Text is
   in the `mono` family. A screen reader hears a grid as one text, a line a
   row. A patch sets a whole node, and a view holding a grid is a retained
   subtree, so a screen whose rows change apart is a view and a grid a row:
-  one row typed in is one small patch and one row built. A 172 × 43 screen
+  one row typed in is one small patch and one row built. For a batch of
+  numeric-ID grid sets in the renderer's exact format, the Rust reader parses
+  each payload straight into the same strict `TextGridProps` type. This
+  avoids buffering every span through two tagged enums. A mixed batch,
+  different spelling or invalid payload goes through the full patch parser.
+  Nothing changes on the wire or in rollback and resync.
+  A 172 × 43 screen
   of four-character spans, all of it new 60 times a second, took 4.2 ms a
   frame and 32% of a core against 10 ms and 70% as a view and a text a span;
   one row of it, 1.3 ms (M-series Mac, 2×, 2026-12-17). A host that draws it
   says `"textGrid":true` in its `protocol` line (names
   `MIRIN_METAL_TEXT_GRID`); one from before refuses a tree with it.
   `@mirinjs/metal`: `<TextGrid columns cellWidth cellHeight fontSize color
-  lines opacity />`, its spans with `backgroundColor`.
+  lines opacity />`, its spans with `backgroundColor`. See the
+  [Latty replay](metal/latty.html#measure) and
+  [Sumi cache limits](metal/engine.md#terminal-rendering-2026-12-18).
+  The host now walks glyph positions once for successive wide characters.
+  On macOS, a system Menlo row can reuse its shaped layout as letters and
+  digits change. The host paints the current glyph IDs, styles and colours.
+  [Window presentation](metal/engine.md#presenting-a-changed-window-on-macos)
+  is measured separately from CPU frame construction.
 - `embed`: what another process draws, such as a web page: `id`
   (required; the connection is kept by it), `socket`, `width`, `height`,
-  `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces" for Linux and Windows. `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
+  `fill`, `cornerRadius`, `opacity`. See "Embedded surfaces" for macOS, Linux and Windows.
+  `@mirinjs/metal`: `<Embed socket style={{ width, height, flex,
   borderRadius, opacity }} />`, named by its instance, so the connection
   lasts while it stays mounted.
 - `input`: `id` (required), `value`, `placeholder`, `multiline`, `secure`
@@ -1625,7 +1642,7 @@ swash (rasterising), in `forks/sumi/crates/sumi-wgpu`.
   with small fonts cut from Noto Sans, Noto Sans Symbols and Noto Color
   Emoji (`tests/fonts/`).
 
-### Unified title bar (Dashi and Windows)
+### Unified title bar (Dashi, macOS and Windows)
 
 Apps such as macOS Notes put their own toolbar in the title bar: the sidebar and
 toolbar run to the top edge and the window controls float over the content.
@@ -1651,17 +1668,20 @@ places them (below).
   press on a light goes to the compositor, everything else to the app. The
   app moves the window with `xdg_toplevel.move` and zooms it with
   `set_maximized` / `unset_maximized`.
-- **The controls area.** `controls` is the rectangle (window coordinates) the
-  lights occupy, with margins; the app keeps it empty. The host sends it as a
+- **The controls area.** The app keeps the `controls` rectangle empty. Dashi
+  includes the margins. On macOS the host measures AppKit's button frames in
+  logical points from the top left of the content view, without margins.
+  The host sends it as a
   `chrome` event, `{"type":"chrome","nodeId":"root","titleBar":"unified",
   "controls":{"x":0,"y":0,"width":80,"height":28}}`, when the window opens and
   on every change; `useWindowChrome()` returns `{ titleBar, controls }` and
   re-renders on it.
-- **Drag regions.** `<View dragRegion>`: a press there starts a compositor move
-  (`window.start_window_move()`), a double click zooms
-  (`window.zoom_window()`). A descendant with `onPress`, `onPointer`, or a
-  `TextInput` keeps its clicks: those handlers run first and mark the press
-  taken, and the region ignores a taken press.
+- **Drag regions.** A press on a `<View dragRegion>` starts a window move.
+  Only the innermost eligible region handles each press. Buttons, pointer
+  handlers and text fields keep their clicks. On macOS, unified windows
+  handle their own title-bar gestures, including along the top edge.
+  Double-clicking a drag region follows the macOS title-bar setting
+  (zoom, fill, minimize or do nothing). Other platforms use window zoom.
 - **Windows.** A unified window keeps Win32's resize frame. Metal draws
   minimize, maximize or restore, and close over the toolbar and gives sumi
   their native non-client hit areas. Hovering over maximize can open Snap
@@ -1694,8 +1714,7 @@ places them (below).
   lights out (about 140 ms) and gives presses there to the window; an older
   Dashi keeps showing them, with no error. On macOS the native title bar's
   traffic lights are hidden, only on a window whose title bar appears
-  transparent (`titleBar: "unified"`); a standard title bar stays whole (not
-  yet checked on a Mac). `controls` keeps reporting their area while they are
+  transparent (`titleBar: "unified"`). A standard title bar stays whole. `controls` keeps reporting their area while they are
   hidden, so an app can lay out for their return. A resident host keeps the
   word across `hide()` and `open()`.
 - **Placing the controls.** An app whose sidebar holds the controls in its
@@ -1712,11 +1731,28 @@ places them (below).
   and takes their presses there at once (not on the next commit) and reports
   `controls` at the new place. Then the `chrome` event carries
   `"movable": true` and `useWindowChrome().movable` is true, so an app lays
-  out for lights it places and keeps its old layout where it can't (an older
-  Dashi or macOS). macOS is a no-op for now:
-  the host reports no controls' area there for an app to place them by
-  (sumi's `set_traffic_light_position` would move the native buttons once it
-  does). A resident host keeps the place across `hide()` and `open()`.
+  out for lights it places. On macOS a unified window reports `movable`
+  when the host can measure the native buttons. The host uses sumi's
+  `set_traffic_light_position`, keeping the row and its symmetric vertical
+  padding inside the window. Passing `null` restores the original AppKit
+  position. A resident host keeps the place across `hide()` and `open()`.
+
+### Glass (macOS)
+
+A root `View` with `material` requests a blurred window background. The host
+switches sumi to `WindowBackgroundAppearance::Blurred` on the UI thread.
+AppKit draws an `NSVisualEffectView` behind the Metal layer, with the
+behind-window blending mode. Solid children shield page content and other
+parts of the window. Nested material views keep their fallback fills.
+There is no separate blur of content inside the window.
+
+AppKit controls the blur radius. The root's `backgroundColor` supplies a
+tint at 20, 35, 55, 75 or 90 percent of its alpha for `veil`, `thin`,
+`regular`, `thick` or `paper`. With `materialTint={false}`, the root fill
+is absent while drawing glass, so the app can paint its own tint. The
+`glass` event reports `drawing`, `untinted: true` and a null tone on
+transitions. Removing the material restores an opaque window. When macOS
+Reduce Transparency is enabled, the next render uses the normal solid fill.
 
 ### Glass (Dashi)
 
@@ -2156,7 +2192,76 @@ updates described below apply to Linux.
   a label's text as runs, tables, a value's step (`numeric_value_step`), and
   scrolling a node into view on request.
 
-### Embedded surfaces
+### Embedded surfaces (macOS)
+
+The same `Embed` and input handling work with a macOS stream producer.
+The producer listens on a private Unix `SOCK_STREAM` socket. Every packet
+in either direction begins with a little-endian `u32` byte length excluding
+the length field. The payload starts with the version 1 `u32` kind from
+the Linux table below. The first producer message must be `hello` (1)
+with version 1. Cursor (4) and text input (5) use the same layouts.
+
+| Kind | Payload following the kind |
+| --- | --- |
+| 6 | A little-endian `u64` sequence, then a complete JPEG of the viewport |
+| 7 | No payload. Stop the current stream and clear the previous page |
+| 8 | Start sharing textures. Three little-endian `u32` values (producer PID, physical width and height) and a fresh random 16-byte token |
+| 9 | Remote Core Animation tree. Little-endian nonzero context ID, physical width and height (three `u32`s) followed by a nonzero `u64` sequence |
+
+The host accepts at most 16 MiB per socket packet. JPEG and IOSurface
+frames are limited to 8192 pixels per dimension and 16,777,216 pixels per
+frame. A broken connection is retried.
+An older host closes the connection on kind 8. The producer can reconnect
+with kind 6, which a worker decodes into BGRA for the image atlas.
+
+Kind 9 is a macOS extension for a trusted local producer with a live
+Core Animation context. Send a new descriptor when the context or its
+dimensions change and after reconnecting. The maximum size is 16384
+pixels per dimension and 67,108,864 pixels overall. The host attaches the
+tree on the UI thread and acknowledges the opening with `presented`.
+Subsequent updates reach WindowServer directly. This acknowledgement
+does not track individual video frames. Clear with kind 7 before switching
+pages. The host detaches the layer on clear, disconnect or removal. This
+path requires a matching host and the macOS `CALayerHost` runtime class.
+
+While a kind 9 layer is attached, kind 19 scroll packets also convey
+precise trackpad input. The low four bits of `modifiers` keep their
+keyboard meaning. Bit 4 marks precise deltas. Bits 8–13 and 16–21
+carry the AppKit contact and momentum phase masks respectively
+(began 1, stationary 2, changed 4, ended 8, cancelled 16, may begin 32).
+Zero means no phase information. Preserve zero-distance phase changes.
+Deltas already follow the system scrolling direction and use logical
+pixels at every display scale. Discrete wheels keep the original format.
+
+For kind 8, the host registers a Mach receiver named `dev.netko.toasti.`
+followed by the token in lowercase hex. It replies on the socket with kind
+32, a little-endian `u32` status and the same token. Status 1 means ready,
+0 means sharing failed, 2 means letterboxed and 3 means full frame. The
+last two report transitions so a producer can correct a stale viewport.
+Clear, disconnect and a new request retire the old receiver. A resize
+keeps the last frame clipped to the new bounds until its replacement
+arrives. Send kind 7 before changing pages to clear the old content.
+
+The producer sends a 40-byte complex Mach message with one IOSurface send
+right and a send-once reply right after the GPU finishes writing. Message
+IDs `0x544f4153` and `0x544f4154` designate full and letterboxed frames.
+Only full frames are imported. The receiver checks the PID in the kernel
+audit trailer, port rights, exact dimensions, packed BGRA or RGBA layout,
+stride and allocation. A failed import drops that frame and keeps the cast
+open without reporting a full frame. Metal samples the resulting Core Video texture
+directly. The host drops the reply right when the last scene and GPU
+submission release the frame. Only then may the producer reuse the buffer.
+
+Host messages use the same fields as on Linux. `configure` carries physical
+pixels and the window scale. Input positions and wheel deltas are logical
+pixels. The frame sequence doubles as its buffer id. `presented` acknowledges
+the first paint of a sequence, timed from the first presentation in the
+host process. It paces the JPEG stream. For shared frames, the high word
+of the sequence is the token's first little-endian word with bit 31 set
+and the low word counts frames from one. A producer can use the high word
+to ignore late paint events when switching pages.
+
+### Embedded surfaces (Linux and Windows)
 
 An `embed` node shows what another process draws, such as a browser engine's web page. Metal draws everything around and over it in the same frame, so the
 page gets corner radii, clipping, opacity and overlap like any image.
@@ -2168,13 +2273,18 @@ page gets corner radii, clipping, opacity and overlap like any image.
 Props: `id` (the connection is kept by it across frames), `socket` (the
 producer's absolute socket path), `width`, `height`, `fill`, `cornerRadius`,
 `opacity`. A host that takes it names `MIRIN_METAL_EMBED` and says
-`"embed": true` in its `protocol` line. The box stays empty on platforms other than Linux and Windows. In React:
+`"embed": true` in its `protocol` line. macOS uses the stream above.
+Platforms without a transport show an empty box. In React:
 
 ```tsx
 import { Embed } from "@mirinjs/metal";
 
 <Embed socket="/run/user/1000/page.sock" style={{ flex: 1, borderRadius: 10 }} />
 ```
+
+Frames arrive independently of React updates. The host redraws the path to
+each embed when the producer sends a frame, even if the tree is unchanged.
+Other branches can still reuse their retained drawing.
 
 **Windows native frames.** The driver listens on a local byte-mode named pipe.
 The `socket` value is `\\.\pipe\mirin-embed-<id>#<token>`, with an independent
@@ -2239,11 +2349,11 @@ fields after it in order, no padding.
 | `26` clipboard | host → producer | `u32 flags` (1 clipboard, 2 primary): the selections the host keeps for the producer. Sent as it connects, when it keeps any |
 | `27` selection | host → producer | `u32 selection`, `u32 state`: `0` another program's (or the host app's own copy), `1` the producer's offer was published, `2` it was refused (no window focused or no press yet: the producer keeps its copy to itself) |
 
-A press on an embed gives it the keyboard (and sends `focus`); its keys
-then go to the producer and stop there. It keeps the keyboard while new
-trees and patches change the window around it (a page renaming itself
-redraws its tab as it is typed into), until a press elsewhere, the
-driver, a `focusTrap` appearing or the embed leaving the tree takes it. The key value is the character the
+A press on an embed gives it the keyboard and sends `focus`. An update to
+the surrounding UI, such as a new tab title, preserves that focus while
+the same id and socket remain reachable. A driver focus command, a press outside, a new focus trap
+or a change of producer returns the keyboard to the shell. Keys go to
+the focused producer except for `passKeys`. The key value is the character the
 key types, or the key's W3C name; with control held a key types nothing and
 is named by its character ("c"). `code` is the evdev code sumi's key events
 carry (`KeyDownEvent::key_code`, from Wayland's and X11's keycodes); it is
@@ -2428,6 +2538,51 @@ The remaining milestones describe proposed work in the
   dialogs, clipboard, shortcuts and notifications.
 
 ## 5b. Performance
+
+The [Mirin Store guide](metal/store.html#evidence) compares parent
+state, memoization, selectors and keyed subscriptions on identical trees.
+Run `bun bench/store.tsx` from `packages/mirin-metal` for driver timings and
+wire equality. The [native scene check](metal/store.html#decision) covers
+settled output and recovery after a rejected patch. [Latty](metal/latty.html)
+adds a PTY workload with real styled output, a moving cursor, one changed
+row, repeating screens and unique redraws. The [Bun 1.5 replay](metal/engine.md#frame-construction-with-bun-15-2026-12-19)
+compares the two release hosts on the same commands and reports parsing
+separately from scene construction. No new host capability is required.
+
+For prop-only commits the driver skips move planning. The host keeps a
+checked child offset in the ID index, falls back to an ID scan after a
+shift and drops the index on rollback. A successful batch of at most
+eight sets can reuse the checked paths to find the affected rows of
+every enclosing virtual list. The host validates every path before it
+changes row copies. It keeps the original height invalidation interval.
+A held frame may still require cloning a shared vector. A structural edit,
+a changed scroll view, a possible wrapper change or an invalid path uses
+full synchronization.
+
+The [retained drawing update](../crates/mirin-metal/src/retain/patch.rs)
+can use these same paths. Each cached walk records both a view's own
+retention traits and its subtree's combined traits. For an uninterrupted
+generation of small sets, the host first checks every target's type,
+position and local rules for retention, movement and skipping. Only
+then does it advance the affected versions once per retained ancestor.
+A changed rule, a structural edit or a rollback uses the usual walk.
+
+Both `bench/native.tsx` and `bench/stress.tsx` can sample a visible
+macOS host. They use `ps` for process CPU and resident memory. The
+per-thread adapter CPU counter needs Linux. The stress JSON indicates
+this with `adapterCpuAvailable`. The dashboard's three-second idle
+sample starts while a field may still be blinking. To measure a steady
+field, set `MIRIN_METAL_CARET_BLINK=0` on both hosts. The
+[dashboard comparison](metal/store.html#dashboard) includes the
+larger-tree measurements and the separate resize follow-up.
+
+For a resize, `frame` and `frameP95` describe the first render at the
+new width. `renders` counts all render traces from the first resize
+command through the last 300 ms settling interval. `totalFrameMs` is
+their combined duration. Repeated presentations of an existing scene
+do not add render traces. `cpu` reports process CPU per requested
+resize including activity between widths. Use `--trace=<path>` to
+inspect individual frames and the number of retained drawings moved.
 
 `bun bench/native.tsx` in `packages/mirin-metal` opens `scenes`
 (`bench/scenes/`, a dozen dense screens built from `@mirinjs/metal` alone)
@@ -4084,7 +4239,8 @@ the new title (a terminal's running program and grid size).
 `MIRIN_METAL_MIN_SIZE=274x436` (`minWidth` and `minHeight`, both or neither)
 is the smallest the person can make the window: GPUI's `window_min_size`,
 which Wayland sends as `xdg_toplevel.set_min_size`, so the compositor stops a
-resize there. For an app whose layout stops working below a size (Dashi's
+resize there. On macOS the host uses AppKit's `contentMinSize` and clamps
+driver resize requests to that minimum too. For an app whose layout stops working below a size (Dashi's
 Calculator); anything but `WxH` with both at least 1 is an error, and a
 surface ignores it. A `{"size":{"width":W,"height":H}}` stdin line resizes the
 window afterwards (`setSize()` on the transport), in logical px: an app
@@ -4129,6 +4285,13 @@ answering. The default, `now` (or unset), closes at once as before, and a host
 from before it ignores the variable and closes at once too. Windows only: a
 surface or a deferred host closes as it always has. A hung app stays closable
 by the shell's force path (ending the process), not by the host.
+On macOS a Dock reopen raises the single window after minimization. Closing
+that window ends its host and signals the driver. Sumi drops queued focus
+changes when the window closes. A deferred host continues
+to use its own hide and reopen commands. The native window controls test
+also presses the real close button when `MIRIN_METAL_TEST_AX=1` is set.
+That test needs Swift and a terminal trusted for Accessibility. It targets
+only the host it starts.
 `MIRIN_METAL_CAPABILITIES=shell.toplevels` (`capabilities`) makes the host follow
 every window over wlr-foreign-toplevel-management on a second Wayland connection
 (`src/toplevels.rs`): it writes `{"type":"toplevel","toplevel":{...}}` and
@@ -4181,13 +4344,22 @@ echo '{"type":"view","props":{"fill":true,"center":true,"background":"#3b82f6"},
 ### Validate an engine change
 
 `bench/gates.ts` in `packages/mirin-metal` runs the checks a change to
-the engine (the GPUI fork, retained subtrees, layout, text) has to pass, in
-one command:
+sumi, retained subtrees, layout or text has to pass. Run the full suite
+on a Wayland session with Dashi available.
 
 ```sh
 cd packages/mirin-metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
+
+On a desktop such as macOS, add `--visible` for the portable subset. It
+compares five layouts, scene digests and glyph variants against a recent
+reference host, compares retention on and off at the display’s own scale,
+and checks reopening, scrolling and focus. One check runs at a time by
+default. Only the full suite exercises forced Wayland scales and layer
+surfaces.
+
+The full suite covers
 
 - layouts, `<host>` against the reference: `layout-check.tsx` on `grid`,
   `scenes`, `scroll` and `scroll-fractional`;

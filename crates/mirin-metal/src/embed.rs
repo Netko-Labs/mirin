@@ -1,10 +1,10 @@
 //! Embedded surfaces (`embed`): a box showing what another process draws,
-//! such as a browser engine's web page, as GPU buffers (dmabufs) the
-//! renderer samples without a copy (`Window::paint_dmabuf`). Metal draws
-//! everything around and over it in the same frame: corners, clipping,
-//! opacity, whatever overlaps it.
+//! such as a browser engine's web page, from GPU buffers on Linux or
+//! Core Animation trees, IOSurface textures or compressed frames on macOS.
+//! Metal draws the shell around the page and over it, with rounded corners,
+//! clipping and opacity.
 //!
-//! The producer listens on a Unix socket (`socket`); the embed connects to
+//! On Linux and macOS the producer listens on a Unix socket (`socket`); the embed connects to
 //! it, and again whenever it goes away (`embed/link.rs`). Frames come in with
 //! their buffers. The embed tells the producer its size and scale, the keys,
 //! pointer and the wheel, and when it is done reading a buffer
@@ -24,18 +24,33 @@ use crate::window::RootView;
 
 #[cfg(target_os = "linux")]
 mod clipboard;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
 mod compose;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "macos")]
+mod iosurface;
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
 mod keys;
+#[cfg(target_os = "macos")]
+mod layer;
 #[cfg(target_os = "linux")]
+mod link;
+#[cfg(target_os = "macos")]
+#[path = "embed/macos.rs"]
 mod link;
 #[cfg(target_os = "windows")]
 #[path = "embed/windows.rs"]
 mod link;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod protocol;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod scroll;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod surface;
 
 /// In the host binary while it draws `embed` nodes.
@@ -47,7 +62,7 @@ pub const EMBED_MARKER: &str = "MIRIN_METAL_EMBED";
 pub struct EmbedProps {
     /// Stable identity: the connection is kept by it across frames.
     pub id: String,
-    /// The producer's socket (an absolute path).
+    /// The producer's absolute socket path or authenticated Windows pipe name.
     pub socket: String,
     pub width: Option<f32>,
     pub height: Option<f32>,
@@ -60,15 +75,15 @@ pub struct EmbedProps {
 }
 
 /// The embeds of a window, by id, with their connections.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) use surface::Embeds;
 
 /// Elsewhere there is nothing to connect: an embed is an empty box.
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 #[derive(Default)]
 pub(crate) struct Embeds {}
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 impl Embeds {
     pub(crate) fn keep(&mut self, _tree: &crate::tree::NodeSpec) {}
 
@@ -82,7 +97,11 @@ impl Embeds {
 
     pub(crate) fn lose_keyboard(&self) {}
 
-    pub(crate) fn has_keyboard(&self, _window: &sumi::Window) -> bool {
+    pub(crate) fn holds_focus(
+        &self,
+        _window: &sumi::Window,
+        _tree: &crate::patch::Document,
+    ) -> bool {
         false
     }
 }
@@ -119,11 +138,11 @@ pub(crate) fn render_embed(
     if props.id.is_empty() || props.socket.is_empty() {
         return div().into_any_element();
     }
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     {
         surface::render(props, sized(props), view, cx)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         let _ = (view, cx);
         sized(props).into_any_element()

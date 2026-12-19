@@ -146,7 +146,12 @@ impl Window {
         let hitboxes = prepaint.start.hitboxes_index..prepaint.end.hitboxes_index;
         let operations = paint.start.scene_index..paint.end.scene_index;
         let listeners = paint.start.mouse_listeners_index..paint.end.mouse_listeners_index;
-        let cost = hitboxes.len() + operations.len() + listeners.len();
+        // mirin: a single operation may own a whole row of glyphs.
+        let drawings = self.rendered_frame.scene.paint_operations[operations.clone()]
+            .iter()
+            .map(PaintOperation::parking_cost)
+            .sum::<usize>();
+        let cost = hitboxes.len() + drawings + listeners.len();
         if cost > BUDGET / 2 {
             return None;
         }
@@ -192,7 +197,7 @@ impl Window {
             .push_back((Rc::downgrade(record), parking.next));
         let parked = Box::new(Parked {
             bounds: drawn.bounds,
-            mask: drawn.mask.clone(),
+            mask: drawn.mask,
             place: drawn.place,
             recorded: drawn.recorded,
             epoch: drawn.epoch,
@@ -283,7 +288,7 @@ impl Window {
             dispatch_tree_index: frame.dispatch_tree.len(),
             accessed_element_states_index: frame.accessed_element_states.len(),
             line_layout_index: prepaint_lines.end,
-            ..prepaint.clone()
+            ..prepaint
         };
 
         // What paint made.
@@ -326,7 +331,7 @@ impl Window {
             cursor_styles_index: frame.cursor_styles.len(),
             accessed_element_states_index: frame.accessed_element_states.len(),
             line_layout_index: paint_lines.end,
-            ..paint.clone()
+            ..paint
         };
 
         // The drawings inside it are where they were in it, unless the

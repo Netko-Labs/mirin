@@ -148,6 +148,10 @@ fn parses_colors_strictly() {
     assert_eq!(parse_color("#12345680"), Some(0x12345680));
     assert_eq!(parse_color("#12345"), None);
     assert_eq!(parse_color("#gggggg"), None);
+    assert_eq!(parse_color("#+ff"), None);
+    assert_eq!(parse_color("#+01234"), None);
+    assert_eq!(parse_color("#+ffeecc0"), None);
+    assert_eq!(parse_color("#Ｆff0"), None);
     assert_eq!(parse_color("123456"), None);
 }
 

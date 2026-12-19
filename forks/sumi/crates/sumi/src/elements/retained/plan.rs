@@ -273,7 +273,7 @@ impl Drawn {
         }
         if let Some(mask) = &mut self.mask {
             *mask = if mask == masks.0 {
-                masks.1.clone()
+                *masks.1
             } else {
                 ContentMask {
                     bounds: grid.moved_bounds(mask.bounds, by),

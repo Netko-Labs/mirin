@@ -739,7 +739,8 @@ pub fn parse_tree(json: &str) -> Result<NodeSpec, serde_json::Error> {
 /// lenient parsing).
 pub(crate) fn parse_color(value: &str) -> Option<u32> {
     let hex = value.strip_prefix('#')?;
-    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+    // from_str_radix already checks every digit but accepts a leading +.
+    if hex.starts_with('+') {
         return None;
     }
     match hex.len() {

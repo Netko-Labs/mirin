@@ -66,6 +66,9 @@ use sumi_util::{ResultExt, measure};
 use uuid::Uuid;
 
 pub(crate) mod a11y;
+// mirin: share atlas and raster bounds lookups within a draw.
+mod glyph_tiles;
+mod grid_glyphs; // mirin: paint a fixed-cell run with one clip and baseline.
 mod prompts;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -1317,6 +1320,8 @@ pub struct Window {
     is_minimizable: bool,
     last_window_bounds: WindowBounds,
     sprite_atlas: Arc<dyn PlatformAtlas>,
+    // mirin: this draw only.
+    glyph_tiles: glyph_tiles::GlyphTiles,
     text_system: Rc<WindowTextSystem>,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
     rem_size: Pixels,
@@ -2645,6 +2650,7 @@ impl Window {
             is_minimizable,
             last_window_bounds: window_bounds,
             sprite_atlas,
+            glyph_tiles: glyph_tiles::GlyphTiles::default(), // mirin: per draw.
             text_system,
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
@@ -3483,8 +3489,14 @@ impl Window {
     }
 
     pub(crate) fn advance_scene_animations(&mut self, cx: &App) {
-        let elapsed = cx.background_executor().now() - cx.synced_animation_epoch;
-        self.rendered_frame.scene.advance_animations(elapsed);
+        let now = cx.background_executor().now();
+        let scene = &mut self.rendered_frame.scene;
+        scene.advance_animations(now - cx.synced_animation_epoch);
+        // mirin: stop continuous presentation at the end of this fade.
+        if scene.advance_caret(now) {
+            self.scene_animation_interval
+                .set(scene.animation_frame_interval());
+        }
     }
 
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
@@ -4163,8 +4175,16 @@ impl Window {
 
     #[inline]
     fn snapped_content_mask(&self) -> ContentMask<ScaledPixels> {
-        ContentMask {
-            bounds: self.cover_bounds(self.content_mask().bounds),
+        // mirin: consecutive glyphs often share a clip. Every retained
+        // recording must still account for its own rounding of that clip.
+        let mask = self.content_mask();
+        let snap = || ContentMask {
+            bounds: self.cover_bounds(mask.bounds),
+        };
+        if let Some(recording) = self.retained_recordings.last() {
+            recording.clip.snap(mask, self.scale_factor(), snap)
+        } else {
+            snap()
         }
     }
 
@@ -4271,6 +4291,7 @@ impl Window {
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);
 
+        self.glyph_tiles.begin_draw(); // mirin: no tile crosses a frame boundary.
         if self.platform_window.prepare_frame() {
             self.refresh();
         }
@@ -4996,7 +5017,7 @@ impl Window {
             let grid = crate::elements::Grid::new(self.scale_factor());
             for (hitbox, id) in self.next_frame.hitboxes[start..].iter_mut().zip(masks) {
                 hitbox.bounds = grid.moved_bounds(hitbox.bounds, by);
-                hitbox.content_mask = map.clip(*id).clone();
+                hitbox.content_mask = *map.clip(*id);
             }
         }
         self.next_frame.tooltip_requests.extend(
@@ -5827,6 +5848,24 @@ impl Window {
         self.insert_quad(quad);
     }
 
+    /// mirin: the focused input's solid caret. Input views cannot be retained.
+    /// The callback supplies opacity and whether another present is needed.
+    #[doc(hidden)]
+    pub fn paint_fading_caret(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        color: Hsla,
+        alpha: f32,
+        opacity: impl Fn(Instant) -> (f32, bool) + Send + Sync + 'static,
+    ) {
+        let operation = self.next_frame.scene.len();
+        let quad = self.next_frame.scene.quads.len();
+        self.paint_quad(fill(bounds, color));
+        self.next_frame
+            .scene
+            .start_caret_fade(operation, quad, alpha, opacity);
+    }
+
     fn insert_quad(&mut self, quad: Quad) {
         let has_background = !quad.background.is_transparent();
         let has_border =
@@ -6012,18 +6051,8 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
-        // mirin: what a retained subtree being drawn anew rounds.
-        self.retained_round_half(
-            0,
-            glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32,
-            SUBPIXEL_VARIANTS_X as f32,
-        );
-        let quantized_x = round_half_toward_zero(glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32)
-            / SUBPIXEL_VARIANTS_X as f32;
-        let x = PlacedGlyphX {
-            pixel: ScaledPixels(quantized_x.trunc()),
-            variant: (quantized_x.fract() * SUBPIXEL_VARIANTS_X as f32) as u8,
-        };
+        // mirin: share placement and retained rounding with cell-grid runs.
+        let x = self.grid_glyph_x(glyph_origin.x);
         self.paint_placed_glyph(x, glyph_origin.y, font_id, glyph_id, font_size, color)
     }
 
@@ -6090,7 +6119,10 @@ impl Window {
         );
         let integer_origin = point(x.pixel, ScaledPixels(quantized_y.trunc()));
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size);
-        let dilation = self.text_system().glyph_dilation_for_color(color);
+        // mirin: foreground colour usually stays the same across a run.
+        let dilation = self.glyph_tiles.dilation(color, |color| {
+            self.text_system.glyph_dilation_for_color(color)
+        });
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
@@ -6102,17 +6134,10 @@ impl Window {
             dilation,
         };
 
-        let raster_bounds = self.text_system().raster_bounds(&params)?;
-        if !raster_bounds.is_zero() {
-            let tile = self
-                .sprite_atlas
-                .get_or_insert_with(params.clone().into(), &mut || {
-                    let (size, bytes) = self.text_system().rasterize_glyph(&params)?;
-                    Ok(Some((size, Cow::Owned(bytes))))
-                })?
-                .expect("Callback above only errors or returns Some");
+        // mirin: glyphs and emoji use the same per-draw raster lookup.
+        if let Some((offset, tile)) = self.glyph_tile(params)? {
             let bounds = Bounds {
-                origin: integer_origin + raster_bounds.origin.map(Into::into),
+                origin: integer_origin + offset.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
@@ -6132,19 +6157,37 @@ impl Window {
                     transformation: TransformationMatrix::unit(),
                 });
             } else {
-                self.next_frame.scene.insert_primitive(MonochromeSprite {
-                    order: 0,
-                    // mirin: the variant, where upstream has no `pad` left.
-                    animation: SpriteAnimationId::glyph_variant(subpixel_variant.x),
+                self.next_frame.scene.insert_glyph(
                     bounds,
                     content_mask,
-                    color: color.opacity(element_opacity),
                     tile,
-                    transformation: TransformationMatrix::unit(),
-                });
+                    color.opacity(element_opacity),
+                    subpixel_variant.x,
+                );
             }
         }
         Ok(())
+    }
+
+    // mirin: the same glyph in one draw needs the text and atlas locks once.
+    #[inline]
+    fn glyph_tile(
+        &mut self,
+        params: RenderGlyphParams,
+    ) -> Result<Option<(Point<DevicePixels>, AtlasTile)>> {
+        let text = &self.text_system;
+        let atlas = &self.sprite_atlas;
+        self.glyph_tiles.get_or_build(params, |params| {
+            let bounds = text.raster_bounds(params)?;
+            if bounds.is_zero() {
+                return Ok(None);
+            }
+            let tile = atlas.get_or_insert_with(params.clone().into(), &mut || {
+                let (size, bytes) = text.rasterize_glyph(params)?;
+                Ok(Some((size, Cow::Owned(bytes))))
+            })?;
+            Ok(tile.map(|tile| (bounds.origin, tile)))
+        })
     }
 
     fn should_use_subpixel_rendering(&self, font_id: FontId, font_size: Pixels) -> bool {
@@ -6202,18 +6245,10 @@ impl Window {
             dilation: 0,
         };
 
-        let raster_bounds = self.text_system().raster_bounds(&params)?;
-        if !raster_bounds.is_zero() {
-            let tile = self
-                .sprite_atlas
-                .get_or_insert_with(params.clone().into(), &mut || {
-                    let (size, bytes) = self.text_system().rasterize_glyph(&params)?;
-                    Ok(Some((size, Cow::Owned(bytes))))
-                })?
-                .expect("Callback above only errors or returns Some");
-
+        // mirin: glyphs and emoji use the same per-draw raster lookup.
+        if let Some((offset, tile)) = self.glyph_tile(params)? {
             let bounds = Bounds {
-                origin: integer_origin + raster_bounds.origin.map(Into::into),
+                origin: integer_origin + offset.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
@@ -6438,17 +6473,50 @@ impl Window {
         bounds: Bounds<Pixels>,
         image_buffer: CFRetained<CVPixelBuffer>,
     ) {
-        use crate::PaintSurface;
+        self.paint_shared_surface(bounds, Corners::default(), image_buffer, None);
+    }
 
+    /// mirin: paint a CoreVideo surface with the same mask and radii as an
+    /// image. Retain its optional producer lease through GPU completion.
+    #[cfg(target_os = "macos")]
+    pub fn paint_shared_surface(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        image_buffer: CFRetained<CVPixelBuffer>,
+        lease: Option<std::sync::Arc<dyn crate::SurfaceLease>>,
+    ) {
+        self.paint_surface_or_underlay(bounds, corner_radii, Some(image_buffer), lease);
+    }
+
+    /// mirin: expose a native view through the drawable at this paint order.
+    #[cfg(target_os = "macos")]
+    pub fn paint_page_underlay(&mut self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>) {
+        self.paint_surface_or_underlay(bounds, corner_radii, None, None);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn paint_surface_or_underlay(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        image_buffer: Option<CFRetained<CVPixelBuffer>>,
+        lease: Option<std::sync::Arc<dyn crate::SurfaceLease>>,
+    ) {
         self.invalidator.debug_assert_paint();
-
+        let corner_radii = corner_radii
+            .clamp_radii_for_quad_size(bounds.size)
+            .scale(self.scale_factor());
         let bounds = self.snap_bounds(bounds);
         let content_mask = self.snapped_content_mask();
-        self.next_frame.scene.insert_primitive(PaintSurface {
+        self.next_frame.scene.insert_primitive(crate::PaintSurface {
             order: 0,
             bounds,
             content_mask,
             image_buffer,
+            corner_radii,
+            lease,
+            opacity: self.element_opacity(),
         });
     }
 

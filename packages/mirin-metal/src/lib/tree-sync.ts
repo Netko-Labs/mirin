@@ -295,6 +295,9 @@ export class TreeSync {
   /** The commit as a patch line; "" when it changed nothing sent; null when only a whole tree says it. */
   private patchLine(log: CommitLog): string | null {
     const ops: string[] = [];
+    // Prop and text updates never insert children. Avoid the move index and
+    // both membership sets in this common case (selection, typing, grid rows).
+    if (log.mutations.length === 0) return this.finishPatch(log, ops);
     const fresh = new Set<HostNode>();
     const reordered = this.reordered(log);
     for (const mutation of log.mutations) {
@@ -329,6 +332,11 @@ export class TreeSync {
     for (const parent of reordered) {
       if (!this.reorder(parent, log.before.get(parent), fresh, ops)) return null;
     }
+    return this.finishPatch(log, ops, fresh);
+  }
+
+  /** Only changed heads go out, excluding nodes sent in full by an insert. */
+  private finishPatch(log: CommitLog, ops: string[], fresh?: Set<HostNode>): string | null {
     for (const node of log.dirty) {
       // On a legacy host the fallback changes the node type. A set op
       // cannot replace an input with text or restore an editable field.
@@ -433,8 +441,8 @@ export class TreeSync {
   }
 
   /** A `set` op when the node's head is not what the host has. */
-  private setOp(node: HostNode, fresh: Set<HostNode>, ops: string[]): void {
-    if (!this.holds(node) || fresh.has(node)) return;
+  private setOp(node: HostNode, fresh: Set<HostNode> | undefined, ops: string[]): void {
+    if (!this.holds(node) || fresh?.has(node)) return;
     const parent = node.parent && node.parent.kind !== "root" ? node.parent : null;
     if (node.kind === "input") this.followField(node);
     const wire = headJson(node, parent, this.says(node === this.root, true));

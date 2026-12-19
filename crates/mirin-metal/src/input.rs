@@ -427,7 +427,7 @@ pub(crate) fn render_input(
     element = element.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, event: &MouseDownEvent, window, cx| {
-            view.press_claimed = true;
+            view.claims.prevent_window_drag();
             if let Some(state) = view.inputs.get(&focus_id) {
                 window.focus(&state.focus, cx);
             }
@@ -525,7 +525,7 @@ fn caret_opacity(
     focused: bool,
     window: &Window,
     cx: &Context<RootView>,
-) -> Option<f32> {
+) -> Option<blink::Ink> {
     let field = &view.inputs.get(&props.id)?.field;
     if !focused || !window.is_window_active() || field.has_selection() {
         return None;

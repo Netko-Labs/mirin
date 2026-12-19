@@ -22,21 +22,10 @@ use sumi::{DmaBufImage, RenderImage};
 use super::clipboard::{self, Request};
 use super::protocol::{self, FrameInfo, FromProducer, TextInput, ToProducer, MAX_MESSAGE, VERSION};
 
+use super::surface::{Frame, FrameImage};
+
 /// How long to wait before connecting again to a producer that isn't there.
 const RETRY: Duration = Duration::from_millis(250);
-
-/// The newest frame a producer sent.
-#[derive(Clone)]
-pub(crate) struct Frame {
-    pub(crate) info: FrameInfo,
-    pub(crate) image: FrameImage,
-}
-
-#[derive(Clone)]
-pub(crate) enum FrameImage {
-    Gpu(Arc<DmaBufImage>),
-    Software(Arc<RenderImage>),
-}
 
 enum Buffer {
     Gpu(Arc<DmaBufImage>),
@@ -286,7 +275,7 @@ fn read(socket: &OwnedFd, serial: u32, state: &Weak<Mutex<State>>, wake: &Wake) 
 }
 
 /// Gives `buffer` back to the producer: the window never read it. The window
-/// releases the buffers it painted itself (`linux.rs`), one paint late.
+/// releases the buffers it painted itself (`surface.rs`), one paint late.
 fn release(state: &State, buffer: u64) {
     crate::trace::log(format_args!("embed: buffer {buffer} released (skipped)"));
     if let Some(socket) = &state.socket {

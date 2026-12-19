@@ -1,3 +1,6 @@
+// mirin: short, recurring cell-grid rows.
+mod grid;
+
 use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
 use collections::{FxHashMap, FxHashSet};
 use itertools::Itertools;
@@ -547,6 +550,8 @@ struct WrapScratch {
 struct LineLayoutCacheState {
     previous_frame: FrameCache,
     current_frame: FrameCache,
+    // mirin: reset with both frames on a font change.
+    grid: grid::GridLines,
 }
 
 #[derive(Default)]
@@ -687,6 +692,7 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            .. // mirin: the grid cache belongs to the window.
         } = &mut *state;
 
         for key in &previous_frame.used_lines[range.start.lines_index..range.end.lines_index] {
@@ -724,6 +730,7 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            .. // mirin: the grid cache belongs to the window.
         } = &mut *self.state.borrow_mut();
         std::mem::swap(previous_frame, current_frame);
         current_frame.lines.clear();
@@ -841,6 +848,7 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            .. // mirin: the grid cache belongs to the window.
         } = &mut *state;
         if let Some((key, layout)) = previous_frame.lines.remove_entry(key) {
             current_frame.lines.insert(key.clone(), layout.clone());

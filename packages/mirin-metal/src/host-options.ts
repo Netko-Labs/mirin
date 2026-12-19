@@ -86,9 +86,9 @@ export interface NativeHostOptions {
   height?: number;
   /**
    * The smallest the person can make the window, in px
-   * (`MIRIN_METAL_MIN_SIZE`, `xdg_toplevel.set_min_size`): an app whose layout
-   * stops working below it. Both or neither. Windows only; a host from before
-   * it ignores it.
+   * (`MIRIN_METAL_MIN_SIZE`). Set both dimensions or neither. Applies to
+   * regular windows, including AppKit content on macOS. Layer surfaces
+   * ignore this setting.
    */
   minWidth?: number;
   minHeight?: number;
@@ -97,9 +97,8 @@ export interface NativeHostOptions {
   /**
    * `"unified"` runs the app's content up to the window's top edge, with the
    * compositor's window controls drawn over it (`MIRIN_METAL_TITLEBAR`;
-   * default `"standard"`). Only Dashi's compositor does this; elsewhere it
-   * falls back to the standard title bar. Read the result with
-   * `useWindowChrome()`.
+   * default `"standard"`). Dashi and macOS support this. Other platforms
+   * fall back to the standard title bar. Read the result with `useWindowChrome()`.
    */
   titleBar?: TitleBarStyle;
   /**

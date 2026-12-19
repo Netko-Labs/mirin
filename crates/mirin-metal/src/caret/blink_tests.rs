@@ -28,7 +28,7 @@ fn place(cursor: usize, text: usize) -> Place {
 fn frame(blink: &mut Blink, at: Place, now: Instant, mode: Mode) -> (f32, Next) {
     blink.begin();
     let opacity = blink.caret(at, now, mode);
-    (opacity, blink.end())
+    (opacity.alpha, blink.end())
 }
 
 #[test]
@@ -56,13 +56,13 @@ fn one_cycle_is_shown_eased_out_hidden_eased_in() {
     // The fade out runs on the display's frames, through half at its middle.
     let (start, next) = at(500);
     assert!(near(start, 1.0));
-    assert_eq!(next, Next::Frame);
+    assert_eq!(next, Next::FadeUntil(RESTART + ms(750)));
     assert!(near(at(625).0, 0.5), "{}", at(625).0);
     // Hidden from 60% to 80%: one timer.
     assert_eq!(at(750), (0.0, Next::At(RESTART + ms(1000))));
     assert_eq!(at(999).0, 0.0);
     // Eased back in by the cycle's end.
-    assert_eq!(at(1000).1, Next::Frame);
+    assert_eq!(at(1000).1, Next::FadeUntil(RESTART + PERIOD));
     assert!(near(at(1000).0, 0.0));
     assert!(near(at(1125).0, 0.5));
     // The next cycle starts shown.
@@ -73,7 +73,12 @@ fn one_cycle_is_shown_eased_out_hidden_eased_in() {
 fn only_the_fades_ask_for_frames() {
     // Across a cycle, frames are asked for 40% of it: two fades of 250 ms.
     let framed = (0..1250)
-        .filter(|into| opacity(RESTART + ms(*into), Mode::Fade).1 == Next::Frame)
+        .filter(|into| {
+            matches!(
+                opacity(RESTART + ms(*into), Mode::Fade).1,
+                Next::FadeUntil(_)
+            )
+        })
         .count();
     assert_eq!(framed, 500);
 }
@@ -100,10 +105,14 @@ fn typing_keeps_it_steady_and_it_blinks_500_ms_after_the_last_key() {
     assert_eq!(shown, 1.0);
     assert_eq!(next, Next::At(ms(500)), "the fade is 40% of a cycle away");
     // Halfway through the fade out.
-    assert!(near(
-        frame(&mut blink, at, last + ms(1125), Mode::Fade).0,
-        0.5
-    ));
+    let (alpha, next) = frame(&mut blink, at, last + ms(1125), Mode::Fade);
+    assert!(near(alpha, 0.5));
+    assert_eq!(next, Next::FadeUntil(ms(125)));
+    // A fade-in starts fully transparent and still needs its first presentation.
+    let ink = blink.caret(at, last + ms(1500), Mode::Fade);
+    assert_eq!(ink.alpha, 0.);
+    assert_eq!(ink.fading_since, Some(last));
+    assert_eq!(blink.end(), Next::FadeUntil(ms(250)));
 }
 
 #[test]
@@ -161,7 +170,10 @@ fn it_rests_shown_after_about_ten_seconds_and_asks_for_nothing() {
     // The cycle it is in ends shown, and that is where it stays.
     let rested = RESTART + PERIOD * 8;
     assert!(rested >= REST_AFTER && rested < REST_AFTER + PERIOD);
-    assert_eq!(opacity(rested - ms(1), Mode::Fade).1, Next::Frame);
+    assert_eq!(
+        opacity(rested - ms(1), Mode::Fade).1,
+        Next::FadeUntil(rested)
+    );
     assert!(opacity(rested - ms(1), Mode::Fade).0 > 0.99);
     assert_eq!(
         frame(&mut blink, at, start + rested, Mode::Fade),
@@ -232,7 +244,10 @@ fn reduce_motion_blinks_twice_hard_then_stays() {
     for into in (0..4000).step_by(5) {
         let (shown, next) = opacity(ms(into), Mode::Hard);
         assert!(shown == 0.0 || shown == 1.0, "no fade: {shown}");
-        assert_ne!(next, Next::Frame, "never the display's frames");
+        assert!(
+            !matches!(next, Next::FadeUntil(_)),
+            "never the display's frames"
+        );
         if seen.last() != Some(&shown) {
             seen.push(shown);
         }

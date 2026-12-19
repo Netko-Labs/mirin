@@ -171,10 +171,6 @@ pub(crate) struct RootView {
     pub(crate) layout: LayoutMap,
     /// Node currently capturing the pointer (`onPointer`), until release.
     pub(crate) dragging: Option<String>,
-    /// A descendant of a drag region took the current left press (a button,
-    /// an input), so the region must not start moving the window. Reset on
-    /// every press before it dispatches; deeper nodes handle it first.
-    pub(crate) press_claimed: bool,
     /// The current press landed in a `keepsFocus` view or in the focused
     /// field: whatever has the keyboard keeps it. Set in the capture phase,
     /// before the window's own capture listener reads it (`focus/`).
@@ -203,6 +199,8 @@ pub(crate) struct RootView {
     /// While a view's children are rendered: the group its texts' hover
     /// color follows, when it is theirs (`render/looks.rs`).
     pub(crate) text_group: Option<sumi::SharedString>,
+    /// Font and shape lookups shared by fixed-cell rows built in this frame.
+    pub(crate) grid: crate::text_grid::Frame,
     /// Virtualized long lists, by id (`list.rs`).
     pub(crate) lists: HashMap<String, VirtualList>,
     /// Views that take raw keys (`onKeyDown`), by id.
@@ -221,6 +219,11 @@ pub(crate) struct RootView {
     pub(crate) motions: crate::motion::Motions,
     /// Until this window's first paint, which is reported (`frame`).
     first_frame: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) blurred: bool,
+    /// AppKit's original unified window controls, before the driver moves them.
+    #[cfg(target_os = "macos")]
+    pub(crate) native_controls: Option<crate::titlebar::Controls>,
     #[cfg(target_os = "windows")]
     pub(crate) caption: Option<crate::titlebar::windows::Caption>,
     /// The scale factor last told to the driver (`scale`), so only a new one is said.
@@ -271,7 +274,6 @@ impl RootView {
             inputs: HashMap::new(),
             layout,
             dragging: None,
-            press_claimed: false,
             press_keeps_focus: false,
             claims: crate::press::Claims::default(),
             passing: None,
@@ -284,6 +286,7 @@ impl RootView {
             embeds: crate::embed::Embeds::default(),
             keeps_length: false,
             text_group: None,
+            grid: Default::default(),
             lists: HashMap::new(),
             key_targets: HashMap::new(),
             drag_candidate: None,
@@ -292,6 +295,10 @@ impl RootView {
             heights: Heights::default(),
             motions: crate::motion::Motions::default(),
             first_frame: true,
+            #[cfg(target_os = "macos")]
+            blurred: false,
+            #[cfg(target_os = "macos")]
+            native_controls: None,
             #[cfg(target_os = "windows")]
             caption: None,
             said_scale: None,
@@ -334,8 +341,7 @@ impl RootView {
     }
 
     /// Change the tree in place (`patch/`) and reconcile input state with
-    /// it. On an error the tree is as far as the patch got; the driver is
-    /// to send it whole.
+    /// it. On an error the document rolls back and the driver resends the tree.
     pub(crate) fn apply_patch(
         &mut self,
         ops: Vec<PatchOp>,
@@ -343,7 +349,8 @@ impl RootView {
     ) -> Result<(), PatchError> {
         let applied = self.tree.apply(ops);
         // A patch: the generations say which retained subtrees changed (retain.rs).
-        self.boundaries.sync(None, &self.tree, applied.is_ok(), cx);
+        self.boundaries
+            .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
             Ok(applied) => self.tree_changed(applied, cx),
@@ -382,7 +389,7 @@ impl RootView {
                 .keys()
                 .any(|id| self.tree.subtree_generation(id) == generation)
         {
-            crate::list::sync(&mut self.lists, &self.tree);
+            crate::list::sync_patch(&mut self.lists, &self.tree, applied);
         }
         if touched.contains(Touched::HEIGHTS) {
             self.heights.sync(&self.tree);
@@ -541,16 +548,11 @@ impl RootView {
 }
 
 impl RootView {
-    /// The frame is built: the caret's next change, on the display's next
-    /// frame while it fades, a timer away while it holds, or never at rest.
-    fn schedule_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Sumi presents each fade. Wake the view only at the next phase.
+    fn schedule_caret(&mut self, cx: &mut Context<Self>) {
         use crate::caret::blink::Next;
         match self.caret_blink.end() {
-            Next::Frame => {
-                self.caret_timer = None;
-                window.request_animation_frame();
-            }
-            Next::At(delay) => {
+            Next::At(delay) | Next::FadeUntil(delay) => {
                 // A new timer drops (cancels) the one before it.
                 self.caret_timer = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(delay).await;
@@ -580,12 +582,15 @@ impl Render for RootView {
         }
         let tree = Rc::clone(self.tree.tree());
         self.text_group = None;
+        self.grid = Default::default();
         self.pulses.begin(cx.background_executor().now());
         self.caret_blink.begin();
+        #[cfg(target_os = "macos")]
+        crate::glass::update_backdrop(self, window);
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);
-        self.schedule_caret(window, cx);
+        self.schedule_caret(cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);

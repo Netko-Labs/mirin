@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use super::apply::{apply_op, Changes};
 use super::error::PatchError;
-use super::index::{build_index, path, propagate, Entry, Index};
+use super::index::{build_index, child_offset, path, propagate, Entry, Index};
+use super::undo::Undo;
 use super::{PatchOp, Touched};
 use crate::tree::NodeSpec;
 
@@ -16,6 +17,9 @@ pub(crate) struct Applied {
     pub(crate) touched: Touched,
     /// Fields whose props changed (they stayed where they were).
     pub(crate) fields: Vec<String>,
+    /// Paths already verified during a small, successful patch consisting only of sets.
+    /// Empty means that list synchronization must rediscover rows from the tree.
+    pub(crate) set_slots: Vec<Vec<usize>>,
 }
 
 impl Applied {
@@ -24,6 +28,7 @@ impl Applied {
         Self {
             touched: Touched::ALL,
             fields: Vec::new(),
+            set_slots: Vec::new(),
         }
     }
 }
@@ -138,9 +143,9 @@ impl Document {
         let root = Rc::make_mut(&mut self.tree);
         let mut changes = Changes {
             generation,
-            changed: Vec::new(),
+            changed: Vec::with_capacity(ops.len().min(256)),
             applied: Applied::default(),
-            undo: Vec::new(),
+            undo: Vec::with_capacity(ops.len().min(256)),
         };
         for op in ops {
             if let Err(error) = apply_op(root, &mut index, op, &mut changes) {
@@ -154,6 +159,19 @@ impl Document {
         }
         for id in changes.changed {
             propagate(&mut index, id, generation);
+        }
+        // No insert, move or remove may have shifted a slot since the op was checked.
+        // Don't retain paths for large commits or a possible change in list membership.
+        if changes.undo.len() <= 8 && !changes.applied.touched.contains(Touched::LISTS) {
+            changes.applied.set_slots = changes
+                .undo
+                .into_iter()
+                .map(|step| match step {
+                    Undo::Set { node, .. } => Some(node),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .unwrap_or_default();
         }
         self.index = Some(index);
         Ok(changes.applied)
@@ -180,7 +198,8 @@ impl Document {
     /// `find` in `root`, a share of this tree held apart from the document
     /// (a retained subtree built while the view is borrowed, retain.rs).
     pub(crate) fn find_in<'t>(&self, root: &'t NodeSpec, id: &str) -> Option<&'t NodeSpec> {
-        let path = path(self.index.as_ref()?, id).ok()?;
+        let index = self.index.as_ref()?;
+        let path = path(index, id).ok()?;
         let mut node: &NodeSpec = root;
         if path.is_empty() {
             return (node.key() == Some(id)).then_some(node);
@@ -189,9 +208,7 @@ impl Document {
             let NodeSpec::View { children, .. } = node else {
                 return None;
             };
-            node = children
-                .iter()
-                .find(|child| child.key() == Some(key.as_str()))?;
+            node = &children[child_offset(children, index, key)?];
         }
         Some(node)
     }

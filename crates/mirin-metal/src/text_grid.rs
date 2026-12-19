@@ -24,6 +24,7 @@ use serde::Deserialize;
 use sumi::{div, prelude::*, px, AnyElement};
 
 use crate::tree::parse_color;
+pub(crate) use paint::Frame;
 
 /// In the host binary while it draws `textgrid` nodes.
 pub const TEXT_GRID_MARKER: &str = "MIRIN_METAL_TEXT_GRID";
@@ -107,7 +108,7 @@ impl TextGridProps {
     }
 }
 
-pub(crate) fn render_text_grid(props: &TextGridProps) -> AnyElement {
+pub(crate) fn render_text_grid(props: &TextGridProps, frame: &mut Frame) -> AnyElement {
     thread_local!(static TRACED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
     if !TRACED.with(|traced| traced.replace(true)) {
         crate::trace::log(format_args!(
@@ -125,21 +126,26 @@ pub(crate) fn render_text_grid(props: &TextGridProps) -> AnyElement {
         .iter()
         .map(|line| row::Row::new(line, color.unwrap_or(0xffffffff)))
         .collect();
-    let mut element = div()
-        .w(px(props.columns as f32 * cell.width))
-        .h(px(props.lines.len() as f32 * cell.height))
-        .flex_shrink_0()
-        .child(
-            sumi::canvas(
-                |_, _, _| {},
-                move |bounds, (), window, _| paint::paint(&rows, cell, bounds.origin, window),
-            )
-            .size_full(),
-        );
+    let width = px(props.columns as f32 * cell.width);
+    let height = px(props.lines.len() as f32 * cell.height);
+    let painter = frame.painter();
+    let canvas = sumi::canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| painter.paint(&rows, cell, bounds.origin, window),
+    );
+    // A canvas can own its fixed size. Only a grid with opacity needs
+    // the div that applies inherited opacity to everything painted inside.
     if let Some(opacity) = props.opacity {
-        element = element.opacity(opacity);
+        div()
+            .w(width)
+            .h(height)
+            .flex_shrink_0()
+            .opacity(opacity)
+            .child(canvas.size_full())
+            .into_any_element()
+    } else {
+        canvas.w(width).h(height).flex_shrink_0().into_any_element()
     }
-    element.into_any_element()
 }
 
 #[cfg(test)]

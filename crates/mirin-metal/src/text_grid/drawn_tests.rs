@@ -14,11 +14,21 @@ use crate::window::RootView;
 /// What the window drew of a grid 10 by 20 cells of `lines`, and the size of
 /// the row the grid is in.
 fn drawn(cx: &mut TestAppContext, lines: &str) -> (Vec<String>, (f32, f32)) {
+    let (scene, size, _, _) = draw_with_opacity(cx, lines, "", "");
+    (scene, size)
+}
+
+fn draw_with_opacity(
+    cx: &mut TestAppContext,
+    lines: &str,
+    parent: &str,
+    grid: &str,
+) -> (Vec<String>, (f32, f32), Vec<sumi::Quad>, f32) {
     let tree = format!(
         r##"{{"type":"view","props":{{"id":"1"}},"children":[
-          {{"type":"view","props":{{"id":"2","direction":"row"}},"children":[
+          {{"type":"view","props":{{"id":"2","direction":"row"{parent}}},"children":[
             {{"type":"textgrid","props":{{"id":"3","columns":8,"cellWidth":10,"cellHeight":20,
-              "size":14,"color":"#ffffff","lines":{lines}}}}}]}}]}}"##
+              "size":14,"color":"#ffffff","lines":{lines}{grid}}}}}]}}]}}"##
     );
     let tree = parse_tree(&tree).expect("the grid parses");
     let (tx, _rx) = mpsc::channel();
@@ -29,16 +39,40 @@ fn drawn(cx: &mut TestAppContext, lines: &str) -> (Vec<String>, (f32, f32)) {
         cx.add_window_view(|_, cx| RootView::new(Document::new(tree), false, events, map, cx));
     cx.simulate_resize(size(px(200.0), px(100.0)));
     cx.run_until_parked();
-    let scene = cx.update(|window, cx| {
+    let (scene, quads, scale) = cx.update(|window, cx| {
         let _ = window.draw(cx);
-        window.last_scene_drawn()
+        (
+            window.last_scene_drawn(),
+            window.painted_quads(),
+            window.scale_factor(),
+        )
     });
     let row = layout
         .snapshot()
         .into_iter()
         .find(|node| node.id == "2")
         .expect("the row was laid out");
-    (scene, (row.width, row.height))
+    (scene, (row.width, row.height), quads, scale)
+}
+
+#[sumi::test]
+fn a_fixed_canvas_and_its_wrapper_keep_size_and_multiply_opacity(cx: &mut TestAppContext) {
+    let lines = r##"[[{"x":0,"width":8,"text":"abcdefgh","background":"#abc"}]]"##;
+    let half = r#","opacity":0.5"#;
+    for (parent, grid, alpha) in [
+        ("", "", 1.0),
+        (half, "", 0.5),
+        ("", half, 0.5),
+        (half, half, 0.25),
+    ] {
+        let (_, (_, height), quads, scale) = draw_with_opacity(cx, lines, parent, grid);
+        assert_eq!(height, 20.0);
+        assert_eq!(quads.len(), 1);
+        let fill = &quads[0];
+        assert_eq!(fill.bounds.size.width.0, 80.0 * scale);
+        assert_eq!(fill.bounds.size.height.0, 20.0 * scale);
+        assert_eq!(fill.background.as_solid().unwrap().a, alpha);
+    }
 }
 
 fn quads(scene: &[String]) -> usize {

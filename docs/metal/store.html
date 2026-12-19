@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An opt-in per-window store for Mirin Metal. Compare React work, inspect patches and step through recovery on a Rust host.">
+<title>Mirin Store · React to Rust performance</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: var(--foreground, light-dark(#101521, #eef3fc));
+  --dim: color-mix(in srgb, var(--muted-foreground, light-dark(#627083, #a2b0c3)) 82%, var(--ink));
+  --line: color-mix(in srgb, var(--border, light-dark(#e4e9ef, #283343)) 92%, var(--ink));
+  --panel: var(--card, light-dark(#ffffff, #151d2a));
+  --soft: color-mix(in srgb, var(--secondary, light-dark(#fbfcfe, #182231)) 96%, var(--ink));
+  --sea: color-mix(in srgb, var(--chart-2, light-dark(#006883, #60e4ff)) 62%, var(--ink));
+  --track: var(--chart-2, light-dark(#007b9b, #60e4ff));
+  --plum: var(--chart-4, light-dark(#7754b1, #c1a7ff));
+  --ok: var(--success, light-dark(#15755f, #64d3af));
+  --bad: var(--destructive, light-dark(#b03e54, #ff95a5));
+  --ice: color-mix(in srgb, var(--track) 11%, var(--panel));
+  --curve: var(--radius, 14px);
+  --face: var(--font-sans, "Avenir Next", system-ui, sans-serif);
+  --code: var(--font-mono, "SFMono-Regular", Menlo, Consolas, monospace);
+}
+* {box-sizing:border-box}
+html {scroll-padding-top:1rem; background-color:light-dark(#fff,#101521)}
+.sr-only {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+body {margin:0; color:var(--ink); font:15px/1.58 var(--face); -webkit-font-smoothing:antialiased}
+main {width:min(1050px, 92%); margin:auto; padding-bottom:70px; overflow-wrap:break-word}
+h1,h2,h3,p,ol,ul,figure,pre,dl,dd {margin:0}
+h1,h2,h3,strong,b,summary {font-weight:650}
+h1,h2,h3 {text-wrap:balance; line-height:1.17}
+h1 {font:700 clamp(42px,6.7vw,74px)/1.02 "Avenir Next",var(--face); letter-spacing:-.058em}
+h2 {font-size:clamp(23px,3.4vw,32px); letter-spacing:-.037em}
+h3 {font-size:18px; letter-spacing:-.02em}
+:where(h2,h3)+p {margin-top:9px}
+p+p {margin-top:12px}
+p,li {max-width:78ch; text-wrap:pretty}
+a {color:var(--sea); text-decoration-thickness:1px; text-underline-offset:3px}
+a:hover {text-decoration-thickness:2px}
+code,pre,.mono {font-family:var(--code); font-variant-ligatures:none; font-size:.9em}
+p code,li code,dd code,td code {overflow-wrap:anywhere; color:var(--sea)}
+pre {white-space:pre; overflow:auto; line-height:1.58; tab-size:2; font-size:12.5px}
+pre code {font-size:inherit}
+button,select {font:inherit; color:inherit; cursor:pointer; touch-action:manipulation}
+button {background:transparent; border:0; padding:0}
+button:disabled {cursor:default; opacity:.48}
+button,select,summary,a {-webkit-tap-highlight-color:transparent}
+button:focus-visible,summary:focus-visible,select:focus-visible,a:focus-visible,pre:focus-visible {
+  outline:3px solid var(--ring,var(--sea)); outline-offset:3px; z-index:2; position:relative
+}
+[hidden] {display:none!important}
+svg {display:block; flex:none}
+small,.note,figcaption {color:var(--dim); font-size:13px; line-height:1.5}
+.note {max-width:none}
+.label {font:600 11px/1.5 var(--code); color:var(--dim); text-transform:uppercase; letter-spacing:.07em}
+.flex,.flow,.lineup,.brand,.options,.switch,.mode,.pill,.pager {display:flex; align-items:center; gap:10px}
+.flow,.options {flex-wrap:wrap}
+.lineup {justify-content:space-between; flex-wrap:wrap; gap:12px}
+.top {padding:26px 0 20px; border-bottom:1px solid var(--line)}
+.brand {font-size:16px; font-weight:700; letter-spacing:-.035em}
+.brand svg {width:34px; height:34px}
+.top .label {font-weight:500; letter-spacing:.04em}
+.available {color:var(--plum); display:flex; align-items:center; gap:7px}
+.available::before {content:""; width:7px; height:7px; border-radius:50%; border:1.5px solid currentColor}
+.intro {padding:44px 0 26px}
+.intro .label {color:var(--sea); margin-bottom:13px}
+.intro p {font-size:clamp(17px,2vw,20px); line-height:1.48; letter-spacing:-.015em; max-width:66ch; margin-top:16px}
+nav {display:flex; flex-wrap:wrap; gap:8px 23px; font-size:13.5px; font-weight:600}
+nav a {text-decoration:none; color:var(--dim)}
+nav a:hover {color:var(--sea); text-decoration:underline}
+section {margin-top:52px; padding-top:36px; border-top:1px solid var(--line)}
+section>.label {margin-bottom:9px; color:var(--sea)}
+section>p {color:var(--dim); max-width:82ch}
+section>p strong {color:var(--ink)}
+#trace {margin-top:26px; padding-top:0; border:0}
+.instrument {border:1px solid var(--line); border-radius:var(--curve); background:var(--panel); padding:16px; min-width:0}
+.tools {margin-bottom:16px}
+.tools h2,.tools h3 {font-size:15px; letter-spacing:-.02em}
+.mode {gap:2px; border-radius:10px; background:var(--soft); padding:3px; font-size:13px; font-weight:600}
+.mode button {flex:1 0 auto; border-radius:7px; padding:7px 12px; color:var(--dim); line-height:1.45}
+.mode button[aria-pressed="true"] {background:var(--panel); color:var(--sea); box-shadow:0 1px 3px #10152120,0 0 0 1px var(--line)}
+.mode button:hover,.pill:hover:not(:disabled) {color:var(--sea)}
+.pill,select {padding:7px 11px; min-height:36px; background:var(--panel); border:1px solid var(--line); border-radius:9px; font-size:13px; line-height:1.4; font-weight:600}
+.pill {justify-content:center; gap:6px}
+.pill.primary {background:var(--ink); color:var(--panel); border-color:transparent}
+.pill.primary:hover {opacity:.84; color:var(--panel)}
+select {max-width:100%}
+select option {background:var(--panel); color:var(--ink)}
+.caption {margin:12px 0 0; color:var(--dim); font-size:13px}
+details {border-top:1px solid var(--line); margin-top:18px; padding-top:12px}
+summary {cursor:pointer; font-size:14px; color:var(--sea); width:fit-content}
+summary+p,summary+div,summary+pre {margin-top:12px}
+.snippet {background:var(--code-background,var(--soft)); padding:16px; border-radius:var(--curve)}
+.kw {color:var(--plum)}
+.fn {color:var(--sea)}
+.str {color:var(--ok)}
+/* The two panes use the same row heights so a line starts at its build. */
+.trace-body {--line-height:53px; --bar:48px; display:grid; grid-template-columns:minmax(0,44%) minmax(0,1fr)}
+.queue {border:1px solid var(--line); border-radius:11px; overflow:hidden; position:relative; z-index:1; background:var(--panel); box-shadow:0 6px 18px #1625410b}
+.toolbar,.lane-labels {height:var(--bar); display:flex; align-items:center; border-bottom:1px solid var(--line)}
+.toolbar {padding:0 13px; justify-content:space-between; gap:4px; background:var(--soft)}
+.toolbar strong {font-size:14px; letter-spacing:-.02em}
+.switch {gap:7px; font-size:12px; font-weight:600; min-height:32px}
+.switch i {display:block; width:29px; height:17px; border-radius:20px; background:var(--dim); padding:3px}
+.switch i::after {content:""; display:block; height:11px; width:11px; background:var(--panel); border-radius:50%; transition:transform .22s}
+.switch[aria-checked="true"] i {background:var(--track)}
+.switch[aria-checked="true"] i::after {transform:translateX(12px)}
+.build {height:var(--line-height); width:100%; display:flex; align-items:center; text-align:left; gap:11px; padding:0 13px; position:relative}
+.build+.build {border-top:1px solid color-mix(in srgb,var(--line) 62%,transparent)}
+.build:hover {background:var(--soft)}
+.build[aria-pressed="true"] {background:var(--ice); box-shadow:inset 3px 0 var(--track)}
+.build:focus-visible {outline-offset:-3px}
+.build .id {font-size:12px; color:var(--dim); font-family:var(--code)}
+.build .job {font-size:14px; letter-spacing:-.01em; font-weight:600}
+.build .time {font-size:11px; font-family:var(--code); margin-left:auto; color:var(--dim)}
+.build .status {width:17px; height:17px; color:var(--ok)}
+.build .failed {color:var(--bad)}
+.build .running {color:var(--track)}
+.mapping {background:radial-gradient(circle at center, color-mix(in srgb,var(--line) 60%,transparent) .75px,transparent 1px) 0 0/12px 12px; border-block:1px solid var(--line); border-radius:0 10px 10px 0}
+.lane-labels,.lane {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center}
+.lane-labels {font-size:12px; font-weight:600; color:var(--dim); background:var(--soft); border-top-right-radius:9px}
+.lane {height:var(--line-height); align-items:center}
+.stage {display:grid; align-items:center; justify-items:center; position:relative; height:100%}
+.stage::before,.stage::after {position:absolute; top:50%; height:1px; width:50%; content:""; background:var(--line)}
+.stage::before {left:0}
+.stage::after {right:0}
+.stage:last-child::after {display:none}
+.stage i {width:10px; height:10px; border-radius:50%; background:var(--panel); border:1.5px solid var(--line); z-index:1; position:relative}
+.stage.on::before,.stage:has(+.on)::after {background:var(--track); height:2px}
+.stage.on i {width:13px; height:13px; border-color:var(--track); background:var(--track); box-shadow:0 0 0 5px var(--ice)}
+.stage:last-child.on i {width:auto; height:auto; border-radius:6px; font:600 12px/1.5 var(--code); color:var(--sea); border:1px solid; background:var(--ice); font-style:normal; padding:2px 7px; box-shadow:none}
+@keyframes reveal {from {opacity:.2; scale:.65} to {opacity:1; scale:1}}
+@media (prefers-reduced-motion:no-preference) {
+  #paths.play .stage.on i {animation:reveal .28s both}
+  .stage:nth-child(2).on i {animation-delay:.10s}
+  .stage:nth-child(3).on i {animation-delay:.20s}
+}
+.totals {font:600 12.5px/1.5 var(--code); color:var(--sea); margin-top:16px; display:flex; flex-wrap:wrap; align-items:center; gap:5px 12px}
+.totals span+span::before {content:"/"; color:var(--dim); margin-right:12px; font-weight:400}
+#trace-note {margin-top:6px; font-size:14px; color:var(--dim); max-width:86ch}
+#wire {white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px}
+/* Common linear scale, with a second marker at p95. */
+.plot {margin-top:20px}
+.chart {display:grid; gap:9px; font-size:13px; font-variant-numeric:tabular-nums; margin:18px 0 12px}
+.chart-row {display:grid; grid-template-columns:136px minmax(0,1fr) 81px 81px; align-items:center; gap:12px; height:29px}
+.chart-row.single {grid-template-columns:136px minmax(0,1fr) 88px}
+.chart-row.head {height:20px; font:500 11px/1.4 var(--code); color:var(--dim); letter-spacing:.015em}
+.chart-row .series {font-weight:600}
+.chart-row .number {text-align:right; font:12.5px/1.2 var(--code)}
+.chart-row .number:last-child:not(:only-of-type) {color:var(--dim)}
+.rail {height:15px; position:relative; background:linear-gradient(to right,var(--line) 1px,transparent 1px) 0 0/25% 100%}
+.rail::before,.rail::after {content:""; position:absolute; left:0}
+.rail::before {width:var(--p95); top:7px; height:1px; background:var(--series)}
+.rail::after {width:var(--p50); top:0; bottom:0; border-radius:0 4px 4px 0; background:var(--series)}
+.rail i {position:absolute; top:2px; bottom:1px; left:var(--p95); border-left:2px solid var(--series)}
+.chart-row.single .rail i {display:none}
+.chart-row {--series:color-mix(in srgb,var(--dim) 76%,var(--panel))}
+.chart-row.keyed {--series:var(--track)}
+.chart-row.group {--series:var(--plum)}
+.chart-row.keyed .series {color:var(--sea)}
+.plot figcaption {border-top:1px solid var(--line); padding-top:12px}
+#reading {font-size:14px; margin-top:12px; max-width:90ch}
+.plot .flex {gap:7px; flex-wrap:wrap}
+.row-copy {margin-top:20px}
+.copies {display:grid; grid-template-columns:100px minmax(0,1fr) 80px 80px; align-items:center; gap:16px 13px; font-size:13px}
+.copies .label {font-size:11px; letter-spacing:0; text-transform:none}
+.copies strong {font-size:13px}
+.copies .cost,.copies .label.cost {text-align:right; font:12px var(--code)}
+.span-track {position:relative; height:18px; overflow:hidden; background:var(--soft); border-radius:3px}
+.span-track::before,.span-track.sparse::after {content:""; position:absolute; inset:0 auto 0 0; width:max(3px,var(--end)); background:var(--plum)}
+.span-track.sparse::before,.span-track.sparse::after {width:3px; background:var(--track)}
+.span-track.sparse::after {left:clamp(4px,var(--end),100% - 3px)}
+.span-track i {position:absolute; inset:0; background:repeating-linear-gradient(90deg,transparent 0 6px,var(--panel) 6px 7px); opacity:.48}
+.row-copy figcaption {margin-top:14px; padding-top:12px; border-top:1px solid var(--line)}
+#copy-note {margin-top:12px; max-width:90ch; font-size:14px}
+.grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:28px; margin-top:22px}
+.grid>* {min-width:0}
+.facts {display:grid; gap:14px; align-content:start; font-size:14px}
+.facts dt {font-weight:650; margin-bottom:3px}
+.facts dd,.facts p {color:var(--dim)}
+.dashboard {max-width:100%;overflow-x:auto;margin:18px 0}
+.dashboard table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.dashboard th, .dashboard td {border-bottom:1px solid var(--line);padding:8px 10px;text-align:right;white-space:nowrap}
+.dashboard th:first-child {text-align:left;padding-left:0}
+.dashboard thead {color:var(--dim);font-size:13px}
+.dashboard tr:hover {background-color:var(--soft)}
+.split {margin-top:24px}
+.split h3 {margin:0 0 10px}
+.split p,.split li,.split td,.list li {font-size:14px}
+.split ul,.list {display:grid; gap:9px; padding-left:20px; margin-top:10px}
+.split li,.list li {padding-left:2px; max-width:88ch}
+.list li::marker {color:var(--sea); font-weight:650}
+.guides {display:grid; grid-template-columns:165px minmax(0,1fr); column-gap:24px; margin-top:18px; font-size:14px}
+.guides dt,.guides dd {padding:13px 0; border-top:1px solid var(--line)}
+.guides dt {font-weight:650; letter-spacing:-.012em}
+.guides dd {color:var(--dim)}
+.guides dd strong {color:var(--ink)}
+.guides dt small {display:block; font-size:12px; font-weight:400; margin-top:3px}
+.guide-links {display:flex; gap:10px 19px; flex-wrap:wrap; font-size:13px; margin-top:18px}
+.review {color:var(--dim); font-size:14px; margin-top:24px; border-left:3px solid var(--plum); padding:2px 0 2px 16px}
+.review strong {color:var(--ink)}
+/* A second mockup. The host holds its previous selection until the whole tree reaches it. */
+.recovery {margin-top:18px}
+.ends {display:grid; grid-template-columns:1fr minmax(112px,1.1fr) 1fr; align-items:center; gap:10px; padding:6px 0}
+.endpoint {padding:14px; border-radius:10px; background:var(--soft); min-width:0}
+.endpoint .side {font-size:13px; font-weight:600}
+.endpoint b {display:block; font:600 clamp(20px,3.2vw,30px)/1.25 var(--code); letter-spacing:-.045em; margin:5px 0}
+#rust[data-held="true"] b {color:var(--plum)}
+.endpoint small {display:block; font-size:12px}
+.route {font:600 12px var(--code); display:grid; gap:8px; text-align:center; color:var(--sea)}
+.route svg {height:12px; width:100%}
+.route.back svg {transform:rotate(180deg)}
+.route.back {color:var(--plum)}
+.stage-track {display:flex; gap:6px; margin:14px 0}
+.stage-track i {height:4px; border-radius:2px; background:var(--line); flex:1}
+.stage-track .done {background:var(--track)}
+#scene-text {color:var(--dim); margin-top:5px; font-size:14px; min-height:3.1em; max-width:none}
+#scene-title {font-size:16px; font-weight:650}
+.pager {gap:6px}
+.pager .pill {min-width:62px}
+.foot {margin-top:34px; padding-top:22px; border-top:1px solid var(--line); font-size:13px; color:var(--dim)}
+@media(max-width:830px) {
+  .build .time {display:none}
+  .grid {grid-template-columns:1fr; gap:18px}
+  .guides {grid-template-columns:142px minmax(0,1fr); column-gap:16px}
+  .build {gap:8px}
+  .build .job {font-size:13px}
+  .mode button {padding-inline:10px}
+  .chart-row {grid-template-columns:119px minmax(0,1fr) 68px 68px; gap:7px}
+  .chart-row.single {grid-template-columns:119px minmax(0,1fr) 74px}
+  .chart-row .number {font-size:12px}
+}
+@media(max-width:625px) {
+  .intro {padding:28px 0 20px}
+  .intro p {font-size:16px}
+  nav {gap:7px 15px; font-size:13px}
+  .top {padding:16px 0}
+  .top .date,.label.supplement {display:none}
+  section {margin-top:32px; padding-top:26px}
+  .tools {align-items:stretch}
+  .mode {width:100%}
+  .mode button {font-size:12px; padding:9px 6px}
+  .trace-body {--line-height:56px; --bar:59px; grid-template-columns:minmax(0,43%) minmax(0,1fr)}
+  .build {padding:0 9px; display:grid; gap:1px 7px; grid-template-columns:16px 1fr; grid-template-rows:1fr 1fr}
+  .build .status {grid-row:1/3; width:15px; height:15px}
+  .build .id {font-size:10px; align-self:end}
+  .build .job {font-size:12px; line-height:1.35; align-self:start; white-space:nowrap}
+  .toolbar {flex-direction:column; padding:5px; justify-content:center; gap:0}
+  .toolbar strong {font-size:12.5px}
+  .switch {font-size:11px; min-height:25px; gap:6px}
+  .lane-labels {font-size:10.5px}
+  .stage:last-child.on i {font-size:11px; padding:1px 4px}
+  .stage.on i {width:11px; height:11px; box-shadow:0 0 0 3px var(--ice)}
+  .totals {font-size:11.5px; gap:3px 8px}
+  .totals span+span::before {margin-right:8px}
+  .plot .tools {gap:8px}
+  .copies {grid-template-columns:minmax(0,1fr) 65px 65px; gap:6px 7px}
+  .copies .head-track {display:none}
+  .copies .span-track {grid-column:1/-1}
+  .copies .span-track:not(.sparse) {grid-row:3; margin-bottom:7px}
+  .copies .span-track.sparse {grid-row:5}
+  .copies .cost {font-size:11px}
+  select {font-size:13px; padding:6px 8px}
+  .chart {gap:13px}
+  .chart-row,.chart-row.single {grid-template-columns:1fr minmax(54px,auto) minmax(54px,auto); gap:3px 9px; height:36px}
+  .chart-row .rail {grid-column:1/-1; grid-row:2; height:10px}
+  .chart-row .rail:before {top:5px}
+  .chart-row .rail i {top:0; bottom:0}
+  .chart-row .number {font-size:11.5px}
+  .chart-row.single .number {grid-column:2/-1}
+  .chart-row.head {height:16px}
+  .chart-row.head .scale {display:none}
+  .chart-row.head.single span:last-child {grid-column:2/-1; text-align:right}
+  .chart-row.head span:not(:first-child) {text-align:right}
+  .guides {display:block}
+  .guides dt {margin-top:9px; padding:12px 0 3px}
+  .guides dt small {display:inline; margin-left:8px}
+  .guides dd {border:0; padding:4px 0 6px}
+  .ends {grid-template-columns:minmax(0,1fr) 68px minmax(0,1fr); gap:6px}
+  .endpoint {padding:10px 6px; text-align:center}
+  .endpoint .side {font-size:12px}
+  .endpoint b {font-size:19px}
+  .endpoint small,.route {font-size:10px}
+  #scene-text {min-height:4.65em}
+  .recovery .tools {gap:8px}
+  .recovery .mode button {font-size:11.5px; padding-inline:4px}
+  .pager .pill {min-height:40px}
+}
+@media(max-width:365px) {
+  .mode button {font-size:11px; padding-inline:4px}
+  .build {display:flex; flex-direction:column; align-items:flex-start; justify-content:center}
+  .build .id,.build .job {align-self:auto}
+  .build .status {display:none}
+  .lane-labels {font-size:10px}
+  .ends {grid-template-columns:minmax(0,1fr) 51px minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation:none!important; transition:none!important}
+}
+@media print {
+  nav,.tools button,.pager,select,.switch,.guide-links {display:none}
+  :root {color-scheme:light}
+  main {width:100%}
+  section {margin-top:24px; padding-top:18px}
+  .instrument,pre,.guides dt,h2,h3 {break-inside:avoid}
+  pre {white-space:pre-wrap}
+  body {font-size:12px}
+}
+</style>
+</head>
+<body>
+<main>
+<header class="lineup top" id="overview">
+  <div class="brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="22 40 212 212" fill="none">
+  <title>Kome</title>
+  <defs>
+    <linearGradient id="steel">
+      <stop stop-color="#55607a"/>
+      <stop offset=".12" stop-color="#bbc6dd"/>
+      <stop offset=".3" stop-color="#ffffff"/>
+      <stop offset=".55" stop-color="#acb9d1"/>
+      <stop offset=".8" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#55607a"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#080b14" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#f8fbff" d="M40 151c-12-21-2-42 13-47-2-18 11-30 26-30 4-16 20-25 35-20 16-13 43-7 50 10 19-3 34 11 34 28 15 5 22 20 18 32 5 6 6 19 1 27Z"/>
+    <path fill="#60e4ff" d="M90 209h76l6 17c-3 9-85 9-88 0Z"/>
+    <path fill="url(#steel)" d="M30 145c4 45 43 72 98 72s94-27 98-72Z"/>
+    <path fill="#60e4ff" d="M31 133c51 9 143 9 194 0 13-2 14 19 1 21-51 10-145 10-196 0-13-2-12-23 1-21Z"/>
+    <g fill="#080b14" stroke="none">
+      <ellipse cx="98" cy="106" rx="10" ry="15"/>
+      <ellipse cx="158" cy="106" rx="10" ry="15"/>
+    </g>
+  </g>
+</svg>
+ Mirin Metal <span class="label supplement">/ Engineering</span></div>
+  <div class="flex label"><span class="available">Opt-in package</span><span class="date">18 Dec 2026</span></div>
+</header>
+<div class="intro">
+  <div class="label">Performance &nbsp; / &nbsp; React → Rust</div>
+  <h1>Mirin Store</h1>
+  <p>Moving a selection changes two rows. Let those rows subscribe by build ID, keep the others out of the update, and send Rust the same two operations it receives today.</p>
+</div>
+<nav aria-label="On this page">
+  <a href="#trace">Update trace</a><a href="#evidence">Measurements</a><a href="#list-copies">List updates</a>
+  <a href="#api">Store API</a><a href="#recovery">Host recovery</a><a href="#research">GPUI &amp; libraries</a><a href="#decision">When to use it</a><a href="latty.html">Latty study ↗</a>
+</nav>
+<section id="trace" aria-labelledby="trace-title">
+  <figure class="instrument">
+    <div class="lineup tools">
+      <div><h2 id="trace-title">Update trace</h2><small>Interactive model · 5 rows</small></div>
+      <div class="mode" id="method" role="group" aria-label="State strategy">
+        <button data-mode="parent" aria-pressed="false">Parent</button>
+        <button data-mode="memo" aria-pressed="false">Memo</button>
+        <button data-mode="selector" aria-pressed="false">Selector</button>
+        <button data-mode="keyed" aria-pressed="true">Keyed</button>
+      </div>
+    </div>
+    <div class="trace-body">
+      <div class="queue">
+        <div class="toolbar">
+          <strong>Build queue</strong>
+          <button class="switch" id="alerts" role="switch" aria-checked="true" aria-label="Build alerts">Alerts<i></i></button>
+        </div>
+        <button class="build" data-row="0" aria-pressed="false">
+          <svg aria-hidden="true" class="status passed" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="m6.5 10 2.3 2.5 4.8-5"/></svg>
+          <span class="id">#1041</span><span class="job">Host</span><span class="time">01:42</span>
+          <span class="sr-only">passed</span>
+        </button>
+        <button class="build" data-row="1" aria-pressed="false">
+          <svg aria-hidden="true" class="status passed" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="m6.5 10 2.3 2.5 4.8-5"/></svg>
+          <span class="id">#1042</span><span class="job">Renderer</span><span class="time">00:38</span>
+          <span class="sr-only">passed</span>
+        </button>
+        <button class="build" data-row="2" aria-pressed="true">
+          <svg aria-hidden="true" class="status running" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8" opacity=".25"/><path d="M10 2a8 8 0 0 1 8 8"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg>
+          <span class="id">#1043</span><span class="job">Desktop</span><span class="time">02:03</span>
+          <span class="sr-only">running</span>
+        </button>
+        <button class="build" data-row="3" aria-pressed="false">
+          <svg aria-hidden="true" class="status failed" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="m7.5 7.5 5 5m-5 0 5-5"/></svg>
+          <span class="id">#1044</span><span class="job">Icons</span><span class="time">00:12</span>
+          <span class="sr-only">failed</span>
+        </button>
+        <button class="build" data-row="4" aria-pressed="false">
+          <svg aria-hidden="true" class="status passed" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="m6.5 10 2.3 2.5 4.8-5"/></svg>
+          <span class="id">#1045</span><span class="job">Docs</span><span class="time">00:51</span>
+          <span class="sr-only">passed</span>
+        </button>
+      </div>
+      <div class="mapping">
+        <div class="lane-labels"><span>Check</span><span>Render</span><span>Patch</span></div>
+        <div id="paths" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div aria-live="polite" aria-atomic="true">
+      <div class="totals" id="counts"></div>
+      <p id="trace-note"></p>
+    </div>
+    <details id="payload">
+      <summary id="wire-title">Inspect patch v1</summary>
+      <pre class="snippet" id="wire" tabindex="0" aria-label="Example JSON sent to the host"></pre>
+      <p class="caption">The example uses the benchmark’s node IDs and props. The job names, icons and durations are illustrative. Byte counts exclude the newline.</p>
+    </details>
+    <noscript><p>Switching from build 1041 to 1043 wakes two row subscriptions. A whole-list selector checks five rows. Both send two sets. Enable JavaScript to try the model.</p></noscript>
+  </figure>
+  <p class="caption">Select a build or toggle alerts, then switch strategies to replay the change. “Check” counts distinct rows mapped by the parent, compared by memo, or notified by the store. “Patch” shows the native node IDs. The header is separate.</p>
+</section>
+<section id="evidence" aria-labelledby="evidence-title">
+  <div class="label">Local measurements · production React and release Rust</div>
+  <h2 id="evidence-title">Where the work goes</h2>
+  <p>At 2,500 rows, a keyed subscription cut median selection time from <strong>239.2 to 183.7 µs</strong> versus a regular selector. Splitting that same flat React list into stable groups of 50 brought it to <strong>44.1 µs</strong>. Each version sent identical JSON.</p>
+  <p>In a real macOS window, all six approaches took <strong>8.03–8.20 ms</strong> at the median from press receipt to the next render trace after the patch. The grouped store cut median driver time from 2.49 ms for parent state to 0.35 ms. The six strategies still reached the render log at about the same time.</p>
+  <figure class="instrument plot">
+    <div class="lineup tools">
+      <div><h3 id="metric-title">Press to patch</h3><small id="units">Microseconds · lower is better</small></div>
+      <div class="flex">
+        <select id="metric" aria-label="Measurement">
+          <optgroup label="React in Bun">
+            <option value="select">Select a build</option>
+            <option value="alerts">Toggle alerts</option>
+            <option value="mount">Initial mount</option>
+            <option value="heap">JS heap</option>
+          </optgroup>
+          <optgroup label="Rust host replay">
+            <option value="apply">Rust · apply</option>
+            <option value="parse">Rust · parse</option>
+          </optgroup>
+          <optgroup label="macOS window · 2,500 rows">
+            <option value="liveDriver">Live · driver</option>
+            <option value="liveApply">Live · host</option>
+            <option value="liveFrame">Live · render</option>
+          </optgroup>
+        </select>
+        <select id="size" aria-label="Mounted row count">
+          <option value="100">100 rows</option>
+          <option value="500">500 rows</option>
+          <option value="2500" selected>2,500 rows</option>
+        </select>
+      </div>
+    </div>
+    <div class="chart" id="chart" role="table" aria-label="Measured driver comparison"></div>
+    <figcaption id="legend"></figcaption>
+    <p id="reading" aria-live="polite"></p>
+    <noscript><p>At 2,500 rows, selection p50 was 1,259.9 µs for parent state, 302.4 for memoized rows, 239.2 for selectors, 183.7 for keyed subscriptions, 54.4 for memoized groups and 44.1 for keyed groups.</p></noscript>
+  </figure>
+  <p class="caption">Apple M3 Pro · macOS 27.0.1 · Bun 1.4.0 · React 19.2.8 · reconciler 0.33.0 · rustc 1.99.0 · 18 Dec 2026. The driver timer stops at a stand-in transport. Rust timings come from a separate replay. Both exclude the pipe, frame rendering and presentation.</p>
+  <p><strong>Start with stable groups and memoized rows.</strong> At 2,500 rows the grouped store saved another 10.4 µs per median selection. It also used 3.96 MiB more JS heap and took 2.32 ms longer to mount. Use it for frequently changing state shared between components. A switch used in one place can keep local state.</p>
+  <details>
+    <summary>Driver method, controls and reproduction</summary>
+    <div class="split">
+      <p>The <a href="../../packages/mirin-metal/bench/store/queue.tsx">queue fixture</a> mounts every React row, even when native scrolling virtualizes the view. Selection changes two row backgrounds and their accessibility state. Alerts changes one text node. Row props and the callback passed by the parent to memoized rows stay stable unless their values change. All six strategies use Mirin and React. The tests do not time third-party state libraries.</p>
+      <p>The grouped versions use React-only components. Each group contains 50 fixed IDs. The memoized version passes the selected ID only into its matching group. The keyed version puts the same subscriptions under those boundaries. No wrapper appears in the native tree. A changed key can still make React walk siblings, which is why the shape matters.</p>
+      <p>Run from the repository root. The <a href="../../packages/mirin-metal/bench/store.tsx">benchmark</a> launches each variant in its own production Bun process. Six rounds rotate the starting strategy. Each variant performs 24 warmups and 200 timed presses per action. Reported values are medians of the six per-run nearest-rank percentiles. Mount spans render to the parent effect. Heap is JavaScriptCore’s live heap after forced GC with the tree and recorded lines still held. Small differences vary across machines.</p>
+      <pre class="snippet" tabindex="0">for rows in 100 500 2500; do
+  bun packages/mirin-metal/bench/store.tsx --rows="$rows"
+done</pre>
+      <p>The runner checks the number of row bodies executed on each press. It also compares SHA-256 over the initial tree and all 448 newline-terminated patches for every variant and round at a given size. For 2,500 rows the digest was <code>00a450f2aedfdffece3efb595d13ea275eddb0a4253c62b2bce53b18dfbaab15</code>.</p>
+    </div>
+  </details>
+  <div class="split" id="list-copies">
+    <h3>What Rust copies after the patch</h3>
+    <p>The host <a href="../../crates/mirin-metal/src/list.rs">keeps a copy of each virtualized row</a>. Previously it replaced every copy between the first and last changes. The <a href="../../crates/mirin-metal/src/list/patch.rs">current host</a> can use the positions checked during a small patch to replace just the changed rows. Try moving from the first row to the last.</p>
+  </div>
+  <figure class="instrument row-copy" aria-labelledby="copy-title">
+    <div class="lineup tools">
+      <div><h3 id="copy-title">List updates in Rust</h3><small>Start at #1041 · 2,500 rows</small></div>
+      <div class="mode" id="distance" role="group" aria-label="Destination row">
+        <button data-mode="next" aria-pressed="false">Next</button>
+        <button data-mode="half" aria-pressed="false">Middle</button>
+        <button data-mode="last" aria-pressed="true">Last</button>
+      </div>
+    </div>
+    <div id="copy-stats" aria-live="polite" aria-atomic="true">
+      <div class="copies">
+        <span class="label">Row update</span><span class="label head-track">Positions replaced</span>
+        <span class="label cost">p50 µs</span><span class="label cost">p95 µs</span>
+        <strong>Full span</strong><div class="span-track" aria-hidden="true"><i></i></div>
+        <span class="cost" id="span50"></span><span class="cost" id="span95"></span>
+        <strong>Changed only</strong><div class="span-track sparse" aria-hidden="true"></div>
+        <span class="cost" id="sparse50"></span><span class="cost" id="sparse95"></span>
+      </div>
+      <p id="copy-note"></p>
+    </div>
+    <figcaption>The strips show which rows are replaced. Small marks are enlarged for visibility. Times cover list synchronization alone, measured over six rounds of 200 changes in each release build.</figcaption>
+  </figure>
+  <p><strong>The destination matters.</strong> Going to the last row used to replace 2,500 copies. Reusing the two affected paths takes list synchronization from 685.04 to 23.50 µs at p50 on this replay. The interval checked for height changes still spans the full list.</p>
+  <details>
+    <summary>How the list shortcut stays reversible</summary>
+    <div class="split">
+      <p>Only a successful patch of up to eight sets can reuse positions from the rollback log. A change inside a nested list affects a row of each enclosing list. The host resolves layout wrappers, checks list membership, spacing, lengths and IDs for the whole batch, then applies the changes. Structural edits, a possible wrapper change or a mismatch use full synchronization.</p>
+      <p>The <a href="../../crates/mirin-metal/src/list/tests/patch.rs">list tests</a> cover descendants, nested and independent lists, and changes that create or remove a list. The host deduplicates repeated sets and keeps the existing height invalidation interval. A frame holding the old row vector can still force a full copy. This timing uses a uniquely held vector.</p>
+      <p>The replay switches from index zero to 1, 1,250 or 2,499 and back. It discards 24 warmups, times just the list sync step and verifies that the tree returns to its initial state. The original full-span measurements and the current implementation were measured in separate six-run series.</p>
+    </div>
+  </details>
+  <div class="split" id="host-cost">
+    <h3>Checking a child position before a scan</h3>
+    <p>On the earlier host, Rust looked up a parent by ID, then scanned its children for the next ID. Switching between the first two rows took <strong>0.67 µs</strong> to apply. Switching between the last two took <strong>16.89 µs</strong>.</p>
+    <p>The <a href="../../crates/mirin-metal/src/patch/index.rs">host index</a> stores the last known child position and verifies the ID there before use. A miss scans the siblings and refreshes the position. The last pair took <strong>0.62 µs</strong> in the new replay. The cost is one machine word per index entry. Insertion or movement can invalidate a hint.</p>
+    <div class="guide-links">
+      <button class="pill" id="show-rust">Compare Rust timings ↑</button>
+      <button class="pill" id="show-live">Compare native frames ↑</button>
+    </div>
+  </div>
+  <details>
+    <summary>Rust replay, implementation and limitations</summary>
+    <div class="split">
+      <p>The <a href="../../packages/mirin-metal/bench/store/record.tsx">recorder</a> emits the real tree and two-set patches. The <a href="../../crates/mirin-metal/src/patch/replay.rs">release test</a> alternates neighboring rows at the start, middle and end. Run from the repository root with Bun dependencies installed.</p>
+      <pre class="snippet" tabindex="0">cargo test --manifest-path crates/mirin-metal/Cargo.toml --locked \
+  --release --lib patch::replay -- --ignored --nocapture --test-threads=1</pre>
+      <p>The host now includes both changes. The recorded baseline used the previous sibling scan and full-span replacement. Each series ran six times. The position replay discards 40 warmups and measures 1,000 patches per position. The chart shows the median of the six run percentiles. Parsing and document application have separate timers.</p>
+      <p>The first patch builds the index. At 2,500 rows, its median apply time over fresh documents was 506 µs originally and 292 µs with the single-pass index, with 31 samples per run. Leave this outside steady-state comparisons. The steady replay uses a uniquely held tree. It excludes a possible copy when another frame still holds the tree. Small differences at sub-microsecond scale can reflect clock granularity.</p>
+      <p>Index entries are rebuilt after replacement or rollback. The <a href="../../crates/mirin-metal/src/patch/replay.rs">recovery test</a> covers a shifted sibling, reparenting, removal, failure after a move and a fresh tree. A hint never supplies an ID or bypasses the normal checks.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Real window and tracing</summary>
+    <div class="split">
+      <p>Use the release host in a desktop session. The <a href="../../packages/mirin-metal/bench/store/native.tsx">native benchmark</a> settles startup, then alternates simulated presses on the first and third rows in a 340 × 320 window. It issues the next press only after the previous patch’s render trace. At that pace all strategies fit the display cadence on this Mac. This measures elapsed time and includes log delivery, with no measurement of display presentation.</p>
+      <pre class="snippet" tabindex="0">cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked \
+  --release --bin mirin-metal-host
+host="$PWD/crates/mirin-metal/target/release/mirin-metal-host"
+for strategy in parent memo selector keyed memo-groups keyed-groups; do
+  NODE_ENV=production bun packages/mirin-metal/bench/store/native.tsx \
+    "$host" "$strategy" 100
+done</pre>
+      <p>Three rounds rotated the start by two strategies. Each process discarded 24 warmups and timed 100 presses. The chart reports medians of the three nearest-rank p50 and p95 values. The idle interval between inputs, visible targets and enabled tracing differ from the stand-in test. Never add percentiles from the different experiments.</p>
+      <p>The window’s <a href="../../crates/mirin-metal/src/window.rs">patch application</a> includes retained boundaries and renderer state. Its median was 0.02–0.04 ms across strategies. For small patches the host now <a href="../../crates/mirin-metal/src/retain/patch.rs">checks the changed paths</a> and advances each affected retained ancestor once. Changes to structure or retention rules still take the full walk. Actual display presentation was outside the timer.</p>
+    </div>
+  </details>
+  <details id="dashboard">
+    <summary>What changed on a 15,008-node dashboard?</summary>
+    <div class="split">
+      <p>We also ran an existing <a href="../../packages/mirin-metal/bench/stress.tsx">dashboard benchmark</a> with local React state, without the store. The left value is the earlier host, the right value includes the tree, text and retention changes. Application code stayed fixed. Each column measures a separate stage on the CPU.</p>
+      <div class="dashboard" tabindex="0" role="region" aria-label="Scrollable dashboard measurements">
+        <table aria-label="Earlier and updated host timings in milliseconds">
+          <thead><tr><th scope="col">Action</th><th scope="col">Apply p50 · ms</th><th scope="col">Frame p50 · ms</th><th scope="col">Frame p95 · ms</th></tr></thead>
+          <tbody>
+          <tr><th scope="row">Select card</th><td>1.35 → 0.03</td><td>3.17 → 3.31</td><td>3.99 → 3.76</td></tr>
+          <tr><th scope="row">Type</th><td>0.42 → 0.02</td><td>0.95 → 1.04</td><td>1.34 → 1.29</td></tr>
+          <tr><th scope="row">Grow banner</th><td>0.43 → 0.01</td><td>1.52 → 1.72</td><td>1.90 → 1.96</td></tr>
+          <tr><th scope="row">Hover</th><td>—</td><td>2.68 → 3.27</td><td>3.76 → 3.90</td></tr>
+          <tr><th scope="row">Scroll down and back</th><td>—</td><td>2.55 → 2.32</td><td>5.75 → 5.49</td></tr>
+          <tr><th scope="row">Grow while scrolled</th><td>0.47 → 0.02</td><td>1.63 → 1.87</td><td>2.04 → 2.05</td></tr>
+          <tr><th scope="row">Select while scrolled</th><td>0.74 → 0.03</td><td>2.59 → 3.70</td><td>3.99 → 4.12</td></tr>
+          <tr><th scope="row">Resize</th><td>—</td><td>2.20 → 2.97</td><td>3.22 → 3.41</td></tr>
+          <tr><th scope="row">Scroll sideways</th><td>—</td><td>2.18 → 1.92</td><td>4.56 → 3.94</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The small updates spent much less time applying a patch. Their next frame could still take longer. Resident memory after the first group of actions was 219 and 220 MiB. Four pairs of release runs alternated host order. These numbers are the medians of the dashboard’s own per-run summaries. A dash means that the action required no React patch.</p>
+      <p>The short runs varied most on hover, selecting a scrolled card and resizing. In four additional pairs limited to those three actions, median frame time went from <strong>3.16 to 3.01 ms</strong> for hover, <strong>3.63 to 3.53 ms</strong> for selection and <strong>2.56 to 2.86 ms</strong> for resize. The resize slowdown remains. Each run covered 160 moves, 120 selections and 30 resizes. The same number of retained rows moved in each inspected resize.</p>
+      <pre class="snippet" tabindex="0">cd packages/mirin-metal
+export NODE_ENV=production
+bun bench/stress.tsx "$host" --visible --json
+bun bench/stress.tsx "$host" --visible --json --only=hover,select/sc,resize &#92;
+  --hovers=160 --sc-selects=120 --resizes=30</pre>
+      <p class="caption">The reference was <code>b64a09c2</code>. Both comparisons above preceded the separate caret experiment below. A focused field can be blinking during what the dashboard calls idle time.</p>
+      <p>We repeated just the resize test after the caret changes. Six pairs of release builds alternated order. Each run changed the width 100 times, waiting 300 ms after each change. All 1,200 first frames moved the same 40 retained rows. Median time to construct the first frame at a new width went from <strong>2.60 to 2.62 ms</strong>. Run-to-run variation was larger than this difference. The p95 went from 3.26 to 3.32 ms.</p>
+      <p>Across the whole resize interval, the median render count fell from <strong>245.5 to 109</strong>. Time spent building all those frames fell from 367.8 to 253.4 ms. Process CPU per width change went from 14.55 to 14.00 ms. Existing scenes can still be presented during a fade. These counts measure work on the host.</p>
+      <pre class="snippet" tabindex="0">bun bench/stress.tsx "$host" --visible --json --only=resize --resizes=100</pre>
+      <p class="caption">Compare <code>resize.frame</code> and <code>resize.frameP95</code> for the first frame, then <code>resize.renders</code>, <code>resize.totalFrameMs</code> and <code>resize.cpu</code> for the whole interval. We used the median of each reported metric across six runs per build.</p>
+    </div>
+  </details>
+  <details id="caret">
+    <summary>What the blinking caret costs after typing</summary>
+    <div class="split">
+      <p>On the same dashboard we typed eight letters into a focused field, then left it alone. Over the next three-second sample, the host used <strong>245 ms of CPU instead of 450 ms</strong>. Sumi updated the opacity of one rectangle as it presented the existing scene. The host rebuilt the view at phase changes. The display still received the fades.</p>
+      <p>Four pairs of runs alternated release hosts with and without the <a href="../../forks/sumi/crates/sumi/src/scene/caret.rs">caret change</a>. The earlier counts were 125, 123, 125 and 124 rendered frames. The new counts were 9 in all four runs. CPU is the median change in cumulative process time across all threads, sampled with <code>ps</code> in 10 ms increments. Rebuild counts exclude presentation-only frames.</p>
+      <pre class="snippet" tabindex="0">cd packages/mirin-metal
+NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --types=8</pre>
+      <p class="caption">Keep the window active with caret blinking enabled and Reduce Motion off. Compare <code>idleFrames</code> and <code>idleCpuMsPer3s</code>. Focus loss, a selection and the check mode all suppress the fade.</p>
+    </div>
+  </details>
+</section>
+<section id="api" aria-labelledby="api-title">
+  <div class="label">Public API · @mirinjs/metal/store</div>
+  <h2 id="api-title">Keep state in Bun</h2>
+  <p>Create one store per owner. Pass the same instance to siblings that share state. Import the <a href="../../packages/mirin-metal/src/store/state.ts">store</a> and <a href="../../packages/mirin-metal/src/store/react.ts">hooks</a> from <code>@mirinjs/metal/store</code>. The main renderer import stays unchanged.</p>
+  <p class="note">The driver already owns <a href="../../packages/mirin-metal/src/chrome.ts">chrome</a> and <a href="../../packages/mirin-metal/src/scale.ts">scale</a> subscriptions per root. Keep these host facts in their existing hooks. A build selection belongs to the app.</p>
+  <div class="grid">
+    <div>
+      <pre class="snippet" tabindex="0" aria-label="React usage"><code><span class="kw">import</span> { createStore, useSelected }
+  <span class="kw">from</span> <span class="str">"@mirinjs/metal/store"</span>
+
+<span class="kw">function</span> <span class="fn">Builds</span>() {
+  <span class="kw">const</span> [queue] = useState(() =&gt;
+    createStore({
+      selectedId: <span class="str">"1041"</span>,
+      alerts: true,
+    })
+  )
+  <span class="kw">return</span> &lt;BuildList queue={queue} /&gt;
+}
+
+<span class="kw">function</span> <span class="fn">BuildRow</span>({ queue, id }) {
+  <span class="kw">const</span> selected = useSelected(
+    queue, <span class="str">"selectedId"</span>, id
+  )
+  <span class="kw">return</span> (
+    &lt;View
+      accessibilityState={{ selected }}
+      style={selected ? active : idle}
+      onPress={() =&gt;
+        queue.setState({ selectedId: id })
+      }
+    &gt;
+      &lt;Text&gt;Build #{id}&lt;/Text&gt;
+    &lt;/View&gt;
+  )
+}</code></pre>
+      <p class="caption">Illustrative TSX. <code>BuildList</code> supplies stable string IDs. <code>active</code> and <code>idle</code> are app styles. See the <a href="../../packages/mirin-metal/bench/store/queue.tsx">runnable comparison</a>.</p>
+    </div>
+    <dl class="facts">
+      <div><dt><code>createStore(initial)</code></dt><dd>Accept an immutable plain record with own enumerable fields. Each call creates an independent store. Share one deliberately across roots only when their state really is shared.</dd></div>
+      <div><dt><code>getState()</code> and <code>setState(change)</code></dt><dd>Read the current snapshot. Merge a partial record or a functional update one level deep. Replace changed nested values. Equal own fields under <code>Object.is</code> keep the snapshot and skip publication.</dd></div>
+      <div><dt><code>useStore(queue, s =&gt; s.alerts)</code></dt><dd>Run a pure selector against the snapshot. Results use <code>Object.is</code> by default. Supply an optional third argument, <code>equal(previous, next)</code>, to retain the previous selection when results compare equal. Prefer scalars or structurally shared values. A new array on every update loses that benefit.</dd></div>
+      <div><dt><code>useSelected(queue, "selectedId", id)</code></dt><dd>Subscribe to a boolean by field and a string or number ID. IDs use Map equality. Look up the previous and next ID buckets on a change. A null selection wakes only the side with an ID. Multiple components may watch one ID.</dd></div>
+      <div><dt><code>subscribe(listener)</code> and <code>subscribeKey(field, id, listener)</code></dt><dd>Listeners take no arguments and read <code>getState()</code>. Both methods return an idempotent unsubscribe. The React adapter releases old subscriptions on a new ID or unmount. A hidden, still-mounted window keeps its subscriptions.</dd></div>
+    </dl>
+  </div>
+  <div class="grid">
+    <div class="facts">
+      <h3>One publication for related writes</h3>
+      <p>Prefer one partial update. Batch when independent actions need to compose. Reads inside a batch see the latest write. The outer return publishes the final snapshot. Returning to the original values publishes nothing.</p>
+    </div>
+    <pre class="snippet" tabindex="0"><code>queue.batch(() =&gt; {
+  queue.setState({ selectedId: <span class="str">"1043"</span> })
+  queue.setState(s =&gt; ({
+    alerts: !s.alerts
+  }))
+})</code></pre>
+  </div>
+  <details>
+    <summary>Ordering, ownership and edge cases</summary>
+    <ul class="list">
+      <li>Use a synchronous writer that returns <code>undefined</code>. A throw or a different return value restores the snapshot at entry to that batch. External side effects cannot be undone. Await data first, check request identity and lifetime, then batch the accepted result.</li>
+      <li>Observers read the latest snapshot. A write from a listener queues another pass. A removed listener is skipped and new listeners wait for a later pass. Listener errors surface together after delivery. Published state stays committed. Avoid feedback loops.</li>
+      <li>The React adapter uses <code>useSyncExternalStore</code>. The selection cache belongs to a particular store and selector. The <a href="../../packages/mirin-metal/test/store-render.test.tsx">multiple-root test</a> shares one store between two windows and gives a third window its own. Each root commits independently.</li>
+      <li>Use application IDs that survive insertion and reordering. The reconciler alone owns native IDs. Keep positions out of persistent keys. Moving a row between React parents can remount a field and lose focus, so group only by stable membership.</li>
+      <li>Keep text edits in <a href="../../packages/mirin-metal/src/lib/field-texts.ts">FieldTexts</a> with revision and text-hash checks. Keep hover, pressed styles and scrolling in the host. Dispatch application actions through the current handlers. The store never subscribes to raw input or writes a host command.</li>
+      <li>Keep state immutable by convention. The store has no deep freeze, middleware, persistence, background scheduler or implicit global provider. A shared store survives a single window closing. The caller owns non-React unsubscribe functions.</li>
+    </ul>
+  </details>
+</section>
+<section id="recovery" aria-labelledby="recovery-title">
+  <div class="label">Transport · existing patch protocol</div>
+  <h2 id="recovery-title">When a patch cannot apply</h2>
+  <p>The store has no wire format. Follow the same press through a negotiated host, a failed patch or a host that only takes complete trees.</p>
+  <figure class="instrument recovery">
+    <div class="lineup tools">
+      <h3>Host recovery · simulation</h3>
+      <div class="mode" id="scenario" role="group" aria-label="Host scenario">
+        <button data-mode="patch" aria-pressed="false">Patch v1</button>
+        <button data-mode="reject" aria-pressed="true">Reject once</button>
+        <button data-mode="legacy" aria-pressed="false">Legacy</button>
+      </div>
+    </div>
+    <div class="ends">
+      <div class="endpoint"><span class="side">Bun</span><b>#1043</b><small>Committed</small></div>
+      <div class="route" id="direction">
+        <span id="message">3 ops</span>
+        <svg aria-hidden="true" viewBox="0 0 140 12" preserveAspectRatio="none" stroke="currentColor" stroke-width="1.6" fill="none">
+          <path d="M1 6h136m-8-5 8 5-8 5"/>
+        </svg>
+      </div>
+      <div class="endpoint" id="rust" data-held="true"><span class="side">Rust · sumi</span><b id="host-id">#1041</b><small id="host-status">Previous tree</small></div>
+    </div>
+    <div class="stage-track" aria-hidden="true" id="track"></div>
+    <div aria-live="polite" aria-atomic="true">
+      <div id="scene-title"></div><p id="scene-text"></p>
+    </div>
+    <div class="lineup" style="margin-top:14px">
+      <small id="position"></small>
+      <div class="pager">
+        <button class="pill" id="prev" disabled>Back</button>
+        <button class="pill primary" id="next">Next step</button>
+      </div>
+    </div>
+  </figure>
+  <p class="caption">The <a href="../../packages/mirin-metal/test/store-native.test.tsx">native check</a> injected a <code>remove</code> for a missing node after both valid sets. Rust requested one complete tree. All six strategies and the recovered run matched the reference across nine settled scene digests on macOS, including scrolling to the last of 2,500 rows and back.</p>
+  <div class="split">
+    <h3>What stays on each side</h3>
+    <ol class="list">
+      <li><a href="../../packages/mirin-metal/src/render.ts">React in Bun</a> dispatches validated events to the current handlers and flushes discrete updates before the next discrete event. A batch guarantees one publication. React still owns when each root commits.</li>
+      <li><a href="../../packages/mirin-metal/src/lib/tree-sync.ts">TreeSync</a> uses the <a href="../../packages/mirin-metal/src/lib/commit-log.ts">mutation log</a>, skips identical serialized node heads and sends an ordered JSON line. A transport expecting an announcement waits up to 250 ms. A silent host gets whole trees. A late v1 announcement sends a fresh tree with IDs.</li>
+      <li>The <a href="../../crates/mirin-metal/src/bin/host.rs">Rust reader</a> parses commands strictly. The <a href="../../crates/mirin-metal/src/drive.rs">UI loop</a> applies them on the main thread. A failed operation rolls back the patch and suspends patch application until a whole tree arrives. A line that fails parsing is dropped earlier and has no guaranteed resync.</li>
+      <li><a href="../../crates/mirin-metal/src/patch/document.rs">Document</a> tracks generations. The renderer reuses eligible subtrees through sumi. A pair of sets does not predict the number of primitives drawn or the frames presented. Host state and layout can invalidate more work.</li>
+    </ol>
+  </div>
+</section>
+<section id="research" aria-labelledby="research-title">
+  <div class="label">Research · 18 Dec 2026</div>
+  <h2 id="research-title">What to borrow from GPUI</h2>
+  <p><a href="engine.md">Sumi is Mirin’s own engine.</a> Mirin forked Zed at <code>703b5ac3</code> on 14 November. It already retains layout nodes and drawings, and its host understands document generations. The following decisions come from source and release review. We have no head-to-head timing of these engines.</p>
+  <dl class="guides">
+    <dt><a href="https://github.com/anomalyco/rune">Rune</a><small>Independent Rust UI framework</small></dt>
+    <dd>Rune documents scripted input, tree inspection and headless rendering. Its <a href="https://github.com/anomalyco/rune/blob/dev/PLAN.md">design plan</a> separates shaping from wrapping. <strong>Check the rendered result.</strong> The <a href="latty.html#validation">Latty test</a> drives a real PTY, checks scene digests and repeats the measurement with different text on every frame.</dd>
+    <dt><a href="https://github.com/1jehuang/gpui">Jcode GPUI</a><small>GPUI Fast derivative</small></dt>
+    <dd>Jcode keeps desktop-specific changes separate in its Fast modules. Mirin keeps terminal policy in Latty. Sumi owns the reusable text and glyph caches. Mirin’s host owns grid placement and list row synchronization.</dd>
+    <dt><a href="https://docs.rs/crate/gpui/0.3.0">GPUI 0.3.0</a><small>Upstream · 9 Dec</small></dt>
+    <dd><a href="https://zed.dev/blog/gpui-own-repository">Zed moved GPUI</a> into a standalone repository. Its <a href="https://zed.dev/blog/this-month-in-gpui-2026-11">November engineering report</a> covers scene ordering, clipping, cached layout and timed SVG transforms. <strong>Review the bounds tree first.</strong> Our <a href="../../forks/sumi/crates/sumi/src/bounds_tree.rs">tree</a> already batches by primitive kind and handles spans. Profile overlap queries before adapting the newer balancing work. Check scene order for moved, clipped subtrees.</dd>
+    <dt><a href="https://docs.rs/crate/gpui-fast/0.1.23">GPUI Fast 0.1.23</a><small>Longbridge · 14 Dec</small></dt>
+    <dd><a href="https://github.com/longbridge/gpui-fast/blob/v0.1.23/docs/retained-mode.md">Tracked reads</a> include list state, scrolling and input, while its <a href="https://github.com/longbridge/gpui-fast/blob/v0.1.23/docs/architecture.md">retained frame</a> can splice a dirty descendant into reused output. <strong>Count why reuse failed</strong> for a changed generation, clip, focus, scale or scroll offset. Defer GPU tile caching until a trace shows repeated scrolling dominates and a memory budget is set.</dd>
+    <dt><a href="https://github.com/sonorahq/gpui">Sonora GPUI</a><small>Fork · master</small></dt>
+    <dd>Its repaint overlay and notification log separate a view update from a redraw. <strong>Adapt the distinction</strong> in the trace above. For an opt-in native inspector, show store notifications, React row executions, changed heads and host reuse as separate counters. A paint-only translation can leave hitboxes in place, so keep interactive geometry under layout control.</dd>
+    <dt><a href="https://docs.rs/crate/gpui-ce/0.3.0">GPUI CE 0.3.0</a><small>Community · 20 Oct</small></dt>
+    <dd>The <a href="https://github.com/gpui-ce/gpui-ce/blob/main/CHANGELOG.md">release changes</a> include narrower app-context traits and a switch to Parley. <strong>Keep a narrow boundary</strong> for snapshots and subscription cleanup. Evaluate shaping separately with fallback fonts, composition and caret tests. A text engine change would confound the store measurements.</dd>
+    <dt><a href="https://docs.rs/crate/open-gpui/0.2.0">Open GPUI 0.2.0</a><small>Fork · 7 Jul</small></dt>
+    <dd>Entities provide a specific owner for shared state. <strong>Use explicit instance lifetimes</strong> in Bun. A second domain store in Rust would require conflict resolution whenever a window hides, reopens or resynchronizes.</dd>
+    <dt><a href="https://github.com/futureboard/WGPUI">WGPUI</a><small>GPUI CE derivative</small></dt>
+    <dd>A unified wgpu and winit path focuses on platform consolidation. <strong>Keep existing platform backends.</strong> Switching would put native macOS composition, Windows input and Dashi surfaces in scope without reducing React work.</dd>
+    <dt><a href="https://github.com/BumpyClock/gpui">BumpyClock GPUI</a><small>Standalone fork</small></dt>
+    <dd>The library returns control to its host on shutdown. <strong>Test ownership explicitly.</strong> An unmount releases observers, hiding keeps them alive, and a late notification must not write to a closed transport.</dd>
+  </dl>
+  <p class="note"><a href="https://github.com/longbridge/gpui-kit/releases/tag/v1.0.0">GPUI Kit 1.0</a> is a toolkit with an optional Fast backend. <a href="https://github.com/gpui-archipelago/gpui-unofficial">gpui-unofficial</a> repackages upstream releases. Neither supplies an independent rendering benchmark. Git-only entries above describe repository code at review time.</p>
+  <div class="split">
+    <h3>Where the store design comes from</h3>
+    <dl class="guides">
+      <dt><a href="https://zustand.docs.pmnd.rs/reference/apis/create-store">Zustand</a></dt>
+      <dd>Keep the vanilla instance, shallow partial writes and low-friction actions. Take the idea of <a href="https://zustand.docs.pmnd.rs/reference/middlewares/subscribe-with-selector">observing a slice</a>. In Mirin, ordinary React selectors still check each publication. Only keyed selection narrows the set of listeners visited.</dd>
+      <dt><a href="https://react.dev/reference/react/useSyncExternalStore">React</a> &amp; <a href="https://redux.js.org/react-redux/api/hooks">React Redux</a></dt>
+      <dd>Use stable subscriptions, immutable snapshots and pure selectors. Stick with React’s <code>Object.is</code> snapshot comparison. Preserve the distinction between selector evaluation and rerendering. Keep expensive derived objects out of hot selectors.</dd>
+      <dt><a href="https://docs.solidjs.com/reference/secondary-primitives/create-selector">Solid</a> &amp; <a href="https://jotai.org/docs/guides/performance">Jotai</a></dt>
+      <dd>Solid’s keyed boolean selector and <a href="https://docs.solidjs.com/reference/reactive-utilities/batch">nested batching</a> inform the two-ID lookup and single publication. Jotai’s item-level subscriptions inform the row boundary. The prototype specializes in single selection by string ID and avoids a general dependency graph.</dd>
+      <dt><a href="https://github.com/remorses/gpuix/blob/main/README.md">GPUIX</a> &amp; <a href="https://github.com/countradooku/gpui-native">GPUI Native</a></dt>
+      <dd>GPUIX groups mutations in an atomic batch. GPUI Native shares a retained Rust renderer across framework adapters. Preserve one writer for each Mirin tree. Compare the complete stream and the final native scenes before considering a transport change.</dd>
+    </dl>
+  </div>
+</section>
+<section id="decision" aria-labelledby="decision-title">
+  <div class="label">Choosing an approach</div>
+  <h2 id="decision-title">Which updates benefit?</h2>
+  <p>Keep an isolated switch in local React state. Use an explicit store when several parts of a window or application observe different slices of the same state. Grouping rows helped both memoization and subscription strategies here.</p>
+  <ol class="list">
+    <li><strong>Selection.</strong> Start with stable IDs and memoized rows. A keyed subscription helps when many mounted rows would otherwise check the same selection. Include the extra mount and memory costs in that decision.</li>
+    <li><strong>Live data.</strong> In <a href="latty.html">Latty</a> each session owns a store. The cursor, row list and grid geometry read different slices. Repainting an identical frame preserves the original snapshot.</li>
+    <li><strong>Recovery.</strong> A stale path falls back to an ID lookup. A rejected patch restores the document and requests a fresh tree. The store stays in the driver, independent of a host restart.</li>
+    <li><strong>Verification.</strong> Check wire equality and native scenes. Measure application logic, serialization, patch work and frame construction separately. A faster selector alone cannot predict input-to-display latency.</li>
+  </ol>
+  <p class="review"><strong>Available in this checkout.</strong> The opt-in subpath exports <code>createStore</code>, <code>Store&lt;S&gt;</code>, <code>useStore</code> and <code>useSelected</code>. It adds no runtime dependency and uses the existing host negotiation.</p>
+  <details>
+    <summary>Run the driver and native checks</summary>
+    <div class="split">
+      <pre class="snippet" tabindex="0">bun test packages/mirin-metal/test/store.test.ts \
+  packages/mirin-metal/test/store-render.test.tsx
+
+cargo build --locked --manifest-path crates/mirin-metal/Cargo.toml \
+  --bin mirin-metal-host
+MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
+  bun test packages/mirin-metal/test/store-native.test.tsx</pre>
+      <p>Use a desktop session with the <a href="../getting-started.md">host prerequisites</a>. Set <code>MIRIN_METAL_REFERENCE_HOST</code> to an unmodified host when comparing two builds. The native test waits for settled scenes and compares their digests. The <a href="diagnostics.md">timeline</a> estimates time to drawing. It cannot measure actual display presentation.</p>
+    </div>
+  </details>
+</section>
+<footer class="lineup foot">
+  <div class="flow"><a href="../architecture.md">Architecture</a><a href="../api-design.md">API design</a><a href="../metal.md#patches">Patches</a><a href="spec.html">Runtime proposal</a></div>
+  <a href="#overview">Back to top ↑</a>
+</footer>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+function tag(name, cls, text) {
+  const element = document.createElement(name);
+  if (cls) element.className = cls;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+function modes(id, pick) {
+  const buttons = [...byId(id).querySelectorAll("button")];
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
+      pick(button.dataset.mode);
+    });
+  }
+}
+
+// Example IDs follow a fresh benchmark process. Application IDs stay in Bun.
+const rows = [...document.querySelectorAll(".build")];
+let strategy = "keyed";
+let last = { action: "select", from: 0, to: 2, alerts: true };
+function setBuild(index, selected) {
+  const id = String(4 + 2 * index);
+  const props = {
+    id, padding: 8, height: 36, background: selected ? "#c6eff8" : "#ffffff",
+    onPress: true, access: { selected }
+  };
+  return { op: "set", id, node: { type: "view", props } };
+}
+function setAlerts(enabled) {
+  const props = { id: "1", color: "#006883", size: 14 };
+  return { op: "set", id: "1", node: {
+    type: "text", props, children: [enabled ? "Alerts on" : "Alerts off"]
+  } };
+}
+function trace(play = true) {
+  byId("paths").classList.toggle("play", play);
+  const { from, to, alerts, action } = last;
+  const header = action === "alerts";
+  const changes = header || from !== to;
+  const patch = header ? [setAlerts(alerts)] : [];
+  byId("alerts").setAttribute("aria-checked", String(alerts));
+  let checks = 0, renders = 0;
+  byId("paths").replaceChildren(...rows.map((button, index) => {
+    const selected = to === index;
+    button.setAttribute("aria-pressed", String(selected));
+    const changed = changes && !header && (index === from || selected);
+    const check = changes && (strategy !== "keyed" || changed);
+    const render = changes && (strategy === "parent" || changed);
+    if (check) checks++;
+    if (render) renders++;
+    const op = changed && setBuild(index, selected);
+    if (op) patch.push(op);
+    const lane = tag("div", "lane");
+    for (const [step, on] of [check, render, changed].entries()) {
+      const dot = tag("div", on ? "stage on" : "stage");
+      dot.append(tag("i", "", step === 2 && op ? "#" + op.id : ""));
+      lane.append(dot);
+    }
+    return lane;
+  }));
+  const counts = [
+    checks + " checked", renders + " rendered", patch.length + (patch.length === 1 ? " set" : " sets")
+  ];
+  byId("counts").replaceChildren(...counts.map(value => tag("span", "", value)));
+  const explain = {
+    parent: "The parent maps all five IDs and runs every row body.",
+    memo: "React compares all five rows and runs only those with changed props.",
+    selector: "All five selectors check the update. Only changed booleans trigger rendering.",
+    keyed: header ? "The alerts change skips all five row subscriptions." :
+      "Only the old and new ID subscribers wake up."
+  };
+  const changed = header ? "Alerts " + (alerts ? "on" : "off") + " updates header text #1." :
+    "Build #" + (1041 + from) + " → #" + (1041 + to) + " updates two native views.";
+  byId("trace-note").textContent = changes ? changed + " " + explain[strategy] :
+    "Build #" + (1041 + to) + " is already selected. The visible state stays the same and Bun sends nothing.";
+  const wire = patch.length ? JSON.stringify({ patch }) : "";
+  byId("wire-title").textContent = wire ? "Inspect patch v1 · " + wire.length + " B" : "Inspect result · 0 B";
+  byId("wire").textContent = wire || "No line sent.";
+}
+modes("method", value => {
+  strategy = value;
+  trace();
+});
+rows.forEach((button, index) => button.addEventListener("click", () => {
+  last = { ...last, action: "select", from: last.to, to: index };
+  trace();
+}));
+byId("alerts").addEventListener("click", () => {
+  last = { ...last, action: "alerts", alerts: !last.alerts };
+  trace();
+});
+trace(false);
+
+// Local medians in strategy order. Each row gives selection p50/p95, alerts p50/p95,
+// mount in milliseconds and post-GC JavaScriptCore heap in MiB.
+const readings = {
+  100: { bytes: [324, 128], samples: [
+    [86.4, 119.69, 61.81, 73.5, 5.06, 3.98],
+    [33.04, 57.94, 20.19, 26.08, 5.11, 3.92],
+    [29.29, 49.44, 9.81, 13.65, 5.42, 4.16],
+    [25.63, 46.71, 5.73, 8.44, 5.5, 4.2],
+    [32.27, 65.9, 5.4, 8.54, 5.18, 3.92],
+    [26.27, 45.19, 5.58, 8.98, 5.5, 4.19]
+  ] },
+  500: { bytes: [326, 128], samples: [
+    [248.71, 431.27, 235.38, 278.17, 7.17, 6.39],
+    [85.67, 119.06, 58.85, 71.17, 7.27, 5.83],
+    [70.9, 94.75, 20.42, 27.94, 8.11, 6.51],
+    [56.58, 80.58, 4.73, 8.73, 8.23, 6.7],
+    [36.06, 56.92, 8.29, 12.29, 7.3, 5.72],
+    [28.06, 45.79, 5.25, 8.85, 8.08, 6.64]
+  ] },
+  2500: { bytes: [328, 128], samples: [
+    [1259.94, 2293.19, 1175.5, 1521.17, 16.71, 18.27],
+    [302.38, 393.27, 254.88, 278.94, 17.1, 13.51],
+    [239.15, 312.88, 69.1, 76.04, 22.2, 16.27],
+    [183.69, 243.92, 4.1, 7.81, 21.56, 17.07],
+    [54.44, 79.6, 25.06, 29.65, 16.89, 12.59],
+    [44.06, 62.67, 4.9, 9.35, 19.21, 16.55]
+  ] }
+};
+// Each Rust sample is [apply p50, apply p95, parse p50, parse p95] in microseconds.
+// At each sibling position the original scan comes first, then the current release build.
+const rustReadings = {
+  100: { cold: [18.63, 11.83], samples: [
+    [0.67, 0.75, 1.58, 1.81],
+    [0.67, 0.69, 1.56, 1.62],
+    [0.81, 1, 1.56, 1.94],
+    [0.62, 0.67, 1.58, 1.62],
+    [1.17, 1.44, 1.58, 1.94],
+    [0.67, 0.71, 1.56, 1.62]
+  ] },
+  500: { cold: [109.27, 64.88], samples: [
+    [0.67, 0.81, 1.58, 1.96],
+    [0.62, 0.67, 1.56, 1.65],
+    [2.17, 2.73, 1.58, 2.02],
+    [0.62, 0.67, 1.58, 1.65],
+    [1.88, 2.38, 1.58, 1.98],
+    [0.62, 0.67, 1.58, 1.62]
+  ] },
+  2500: { cold: [506.27, 291.89], samples: [
+    [0.67, 0.81, 1.54, 1.88],
+    [0.62, 0.67, 1.58, 1.62],
+    [7.86, 10.04, 1.62, 2.08],
+    [0.62, 0.67, 1.58, 1.62],
+    [16.89, 20.61, 1.65, 2],
+    [0.62, 0.67, 1.58, 1.62]
+  ] }
+};
+const locations = ["Head · scan", "Head · hint", "Middle · scan", "Middle · hint", "Tail · scan", "Tail · hint"];
+const names = ["Parent", "Memo rows", "Selector", "Keyed", "Memo groups", "Keyed groups"];
+// Native window. Each pair is p50/p95 for driver µs, host apply ms and press to render log ms.
+const liveReadings = {
+  samples: [
+    [2489.21, 3585.33, 0.03, 0.04, 8.2, 8.32],
+    [1295.42, 1828.29, 0.03, 0.08, 8.11, 8.57],
+    [804.08, 2055.58, 0.02, 0.05, 8.19, 8.66],
+    [1103.67, 1632.92, 0.04, 0.08, 8.03, 8.52],
+    [366.17, 715.88, 0.04, 0.07, 8.13, 8.43],
+    [354.38, 685.29, 0.04, 0.07, 8.09, 8.36]
+  ]
+};
+const frameMedians = liveReadings.samples.map(row => row[4]);
+const metrics = {
+  select: [0, "Press to patch", "µs", "Microseconds"],
+  alerts: [2, "Alerts to patch", "µs", "Microseconds"],
+  mount: [4, "Initial mount", "ms", "Milliseconds"],
+  heap: [5, "JS heap after GC", "MiB", "Mebibytes"],
+  apply: [0, "Rust · apply two sets", "µs", "Microseconds"],
+  parse: [2, "Rust · parse two sets", "µs", "Microseconds"],
+  liveDriver: [0, "Window · press to send", "µs", "Microseconds"],
+  liveApply: [2, "Window · apply patch", "ms", "Milliseconds"],
+  liveFrame: [4, "Window · press to render trace", "ms", "Milliseconds"]
+};
+function format(value) {
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function cell(label, cls, role = "cell") {
+  const span = tag("span", cls, label);
+  span.setAttribute("role", role);
+  return span;
+}
+let chosenSize = byId("size").value;
+function chart() {
+  const metric = byId("metric").value;
+  const rust = metric === "apply" || metric === "parse";
+  const live = metric.startsWith("live");
+  const size = live ? "2500" : chosenSize;
+  byId("size").value = size;
+  byId("size").disabled = live;
+  const { samples, bytes, cold } = live ? liveReadings : rust ? rustReadings[size] : readings[size];
+  const [index, title, unit, description] = metrics[metric];
+  const pair = live || index < 4;
+  const upper = pair ? index + 1 : index;
+  const max = Math.max(...samples.map(values => values[upper]));
+  const axis = max > 1500 ? 500 : max > 300 ? 100 : max > 100 ? 25 : max > 10 ? 5 : 1;
+  const ceiling = Math.ceil(max / axis) * axis;
+  const width = value => (100 * value / ceiling) + "%";
+  byId("metric-title").textContent = title;
+  byId("units").textContent = description + " · lower is better";
+  const table = byId("chart");
+  table.setAttribute("aria-label", title + " in " + description.toLowerCase() + " for " + size + " rows");
+  const base = pair ? "chart-row " : "chart-row single ";
+  const head = tag("div", base + "head");
+  head.setAttribute("role", "row");
+  head.append(
+    cell(rust ? "Position" : "Strategy", "", "columnheader"),
+    cell("0 – " + ceiling.toLocaleString("en-US") + " " + unit, "scale", "columnheader"),
+    cell(pair ? "p50" : unit, "number", "columnheader")
+  );
+  if (pair) head.append(cell("p95", "number", "columnheader"));
+  table.replaceChildren(head);
+  samples.forEach((values, i) => {
+    const color = rust ? (i % 2 ? "keyed" : "") : (i === 3 ? "keyed" : i === 5 ? "group" : "");
+    const row = tag("div", base + color);
+    row.setAttribute("role", "row");
+    const rail = cell("", "rail");
+    rail.style.setProperty("--p50", width(values[index]));
+    rail.style.setProperty("--p95", width(values[upper]));
+    rail.append(tag("i"));
+    row.append(cell(rust ? locations[i] : names[i], "series", "rowheader"), rail, cell(format(values[index]), "number"));
+    if (pair) row.append(cell(format(values[upper]), "number"));
+    table.append(row);
+  });
+  byId("legend").textContent = live ?
+    "Median bar and p95 tick. Three runs of 100 presses in a real macOS window. The benchmark uses 2,500 rows and a release host." : rust ?
+    "Bar ends at the median. Tick marks p95. Six rounds of 1,000 warm patches per position. Scan is the earlier host. Hint is the updated host." : pair ?
+    "Bar ends at the median. Tick marks the 95th percentile. Six rounds of 200 presses each. One patch per press, median " +
+      bytes[index / 2] + " B." :
+    "Each bar is the median of six fresh Bun processes. The horizontal scale starts at zero.";
+  const read = i => format(samples[i][index]) + " " + unit;
+  const insights = {
+    select: "Flat keyed rows took " + read(3) + " at p50. Groups of 50 brought keyed rows to " + read(5) +
+      ", versus " + read(4) + " for memoized groups. All updated two native views.",
+    alerts: "With keyed rows the header wakes no row subscribers. A regular selector checks every mounted row. Both paths update one native text node.",
+    mount: "Mount includes initial rendering and subscription setup through the parent effect. Grouped keyed rows took " +
+      read(5) + " versus " + read(4) + " for grouped memoization.",
+    heap: "These numbers cover the live JavaScript heap, including the captured JSON. They cannot isolate store allocations or account for native and GPU memory.",
+    apply: rust && "Last pair at p50 was " + read(4) + " with a scan and " + read(5) +
+      " with an ID-checked hint. The first patch also builds the index (" + format(cold[0]) +
+      " µs versus " + format(cold[1]) + " µs for the first pair).",
+    parse: "Both builds use the same Rust parser. The hint changes lookup during application. Small differences here reflect run-to-run variation.",
+    liveDriver: "Bun receives each simulated press and sends two updates. The pauses between presses differ from the stand-in test.",
+    liveApply: "The host updates its document, retained boundaries and list state. All six strategies send the same operations. This test uses the updated host.",
+    liveFrame: "All medians lie between " + Math.min(...frameMedians).toFixed(2) + " and " + Math.max(...frameMedians).toFixed(2) +
+      " ms. Each new press waits for the previous render trace. The visible window follows display cadence. Actual presentation time is unknown."
+  };
+  byId("reading").textContent = insights[metric];
+}
+byId("metric").addEventListener("change", chart);
+byId("size").addEventListener("change", () => {
+  chosenSize = byId("size").value;
+  chart();
+});
+function showMetric(metric) {
+  byId("metric").value = metric;
+  chart();
+  byId("metric").focus({ preventScroll: true });
+  byId("metric-title").closest("figure").scrollIntoView({ block: "center" });
+}
+byId("show-rust")?.addEventListener("click", () => showMetric("apply"));
+byId("show-live")?.addEventListener("click", () => showMetric("liveFrame"));
+chart();
+
+// List synchronization on recorded selections. The strips encode positions, not duration.
+const copies = {
+  next: [1, 170.96, 187.06, 2.58, 2.69],
+  half: [1250, 433.09, 467.17, 13.29, 13.54],
+  last: [2499, 685.04, 725.19, 23.5, 23.85]
+};
+function copyRows(choice) {
+  const [position, ...times] = copies[choice];
+  byId("copy-stats").style.setProperty("--end", (100 * (position + 1) / 2500) + "%");
+  ["span50", "span95", "sparse50", "sparse95"].forEach((id, index) => {
+    byId(id).textContent = format(times[index]);
+  });
+  const span = (position + 1).toLocaleString("en-US");
+  byId("copy-note").textContent = "Build #1041 → #" + (1041 + position) + ". " +
+    (position === 1 ? "Both replace two rows. The updated host avoids comparing the other 2,498 rows." :
+      "The earlier host replaced " + span + " rows. The updated host replaces two and keeps the same range for height checks.");
+}
+modes("distance", copyRows);
+copyRows("last");
+
+// Arrows show the last message. Success adds no acknowledgement to the protocol.
+const scenarios = {
+  patch: [
+    ["2 sets", "Old tree", "Bun sends one patch", "The host announced patches v1 and already has the initial tree with IDs. A press changes two view heads in one JSON line."],
+    ["2 sets", "Applied", "Both updates take effect", "Rust applies the patch on the UI thread. The document now selects #1043. The host sends no success acknowledgement.", true]
+  ],
+  reject: [
+    ["3 ops", "Old tree", "Send a patch with a missing target", "The test adds a third operation after two valid sets. The remove refers to a missing ID. The line still parses as a typed patch."],
+    ["resync", "Rolled back", "Rust undoes both sets", "The host keeps #1041 selected, asks for a complete tree and ignores further patches until that tree arrives.", false, true],
+    ["Tree", "Waiting", "Bun sends its latest tree", "TreeSync rebuilds a complete tree with IDs from the current React commit. It skips replaying old presses and sends no store snapshots."],
+    ["Tree", "Recovered", "Selection agrees again", "The host replaces the document with the new tree. Patches can resume. This is the same selected build as in the successful run.", true]
+  ],
+  legacy: [
+    ["Tree", "Old tree", "The driver stays in whole-tree mode", "When a host does not advertise a compatible patch version, Bun serializes the full committed tree for this change."],
+    ["Tree", "Replaced", "The same selection arrives", "The document now selects #1043. A later v1 announcement would establish a fresh tree with IDs before any patches.", true]
+  ]
+};
+let scenario = "reject", step = 0;
+function recover() {
+  const scenes = scenarios[scenario];
+  const [message, status, title, detail, updated, back] = scenes[step];
+  byId("host-id").textContent = updated ? "#1043" : "#1041";
+  byId("host-status").textContent = status;
+  byId("rust").dataset.held = String(!updated);
+  byId("message").textContent = message;
+  byId("direction").classList.toggle("back", !!back);
+  byId("track").replaceChildren(...scenes.map((_, i) => tag("i", i <= step ? "done" : "")));
+  byId("scene-title").textContent = title;
+  byId("scene-text").textContent = detail;
+  byId("prev").disabled = step === 0;
+  byId("next").textContent = step + 1 === scenes.length ? "Replay" : "Next step";
+  byId("position").textContent = "Step " + (step + 1) + " of " + scenes.length;
+}
+modes("scenario", value => {
+  scenario = value;
+  step = 0;
+  recover();
+});
+byId("prev").addEventListener("click", () => {
+  step = Math.max(0, step - 1);
+  recover();
+});
+byId("next").addEventListener("click", () => {
+  step = (step + 1) % scenarios[scenario].length;
+  recover();
+});
+recover();
+</script>
+</body>
+</html>
