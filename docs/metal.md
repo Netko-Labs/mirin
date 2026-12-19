@@ -1637,7 +1637,10 @@ places them (below).
   Layouts. The movable area is 99 × 48 logical pixels with 14 pixels before
   the buttons and 10 after them. It starts at the top left. The host reports
   its position through `chrome` and honors both visibility and placement
-  requests. A drag region starts a system move. A double click and
+  requests. When the cursor leaves the window, a `pointerHover` view
+  receives its final position in window coordinates, even when it left
+  directly from a caption button. Moving between the toolbar and a button
+  keeps the pointer in the window. A drag region starts a system move. A double click and
   `desktop.toggleZoom()` switch between maximized and restored bounds.
 - **Fallback.** On a compositor without the protocol (KDE, GNOME) the window
   keeps the standard server-side title bar, `titleBar` reports `"standard"`,
