@@ -364,9 +364,12 @@ fn open_window(
     let appearance_events = event_sender.clone();
     let close_events = event_sender.clone();
     let visibility_events = event_sender.clone();
-    let opened = cx.open_window(window_options, |_window, cx| {
+    let opened = cx.open_window(window_options, |window, cx| {
+        // Sumi draws the root before open_window returns. Ignore platform
+        // input now so a real pointer cannot hover a node on that first draw.
+        window.set_platform_input_ignored(crate::check::enabled());
         #[cfg(target_os = "windows")]
-        crate::desktop::watch_taskbar(_window);
+        crate::desktop::watch_taskbar(window);
         cx.new(|cx| RootView::new(tree, placeholder, event_sender, layout, cx))
     });
     let window = match opened {
@@ -409,8 +412,6 @@ fn open_window(
     })
     .detach();
     let _ = window.update(cx, |view, window, cx| {
-        // Under a check the window hears only simulated input (`check.rs`).
-        window.set_platform_input_ignored(crate::check::enabled());
         window.set_window_title(&title);
         view.access = tree_access;
         view.apply_pending_focus(window, cx);

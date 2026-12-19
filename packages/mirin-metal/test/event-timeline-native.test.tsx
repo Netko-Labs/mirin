@@ -12,6 +12,57 @@ import {
 
 const binary = process.env.MIRIN_METAL_TEST_HOST;
 
+test.skipIf(!binary)(
+  "check mode ignores the real pointer from the very first draw",
+  async () => {
+    if (!binary) throw new Error("Set MIRIN_METAL_TEST_HOST");
+    const host = spawnNativeHost(binary, {
+      width: 1080,
+      height: 700,
+      env: { MIRIN_METAL_CHECK: "1" },
+    });
+    const ready = Promise.withResolvers<void>();
+    let answer: ReturnType<typeof Promise.withResolvers<boolean>> | undefined;
+    host.onEvent((event) => {
+      if (event.type === "protocol") ready.resolve();
+      if (event.type === "settled") answer?.resolve(event.quiet);
+    });
+    host.onClose(() => {
+      ready.reject(new Error("No handshake"));
+      answer?.resolve(false);
+    });
+    async function settle() {
+      answer = Promise.withResolvers<boolean>();
+      host.simulate({ kind: "settle" });
+      expect(await answer.promise).toBe(true);
+    }
+    const hovers: boolean[] = [];
+    // Put the simulated origin in the padding. A real pointer over the
+    // window must never generate an enter/leave pair during startup.
+    const root = render(
+      <View style={{ flex: 1, padding: 4 }}>
+        <View onHoverChange={(over) => hovers.push(over)} style={{ flex: 1 }} />
+      </View>,
+      host,
+    );
+    try {
+      await ready.promise;
+      await settle();
+      expect(hovers).toEqual([]);
+      host.simulate({ kind: "move", x: 100, y: 100 });
+      await settle();
+      expect(hovers).toEqual([true]);
+      host.simulate({ kind: "move", x: 1, y: 1 });
+      await settle();
+      expect(hovers).toEqual([true, false]);
+    } finally {
+      root.unmount();
+      host.close();
+    }
+  },
+  12_000,
+);
+
 function Demo() {
   const [value, setValue] = useState("");
   return (
