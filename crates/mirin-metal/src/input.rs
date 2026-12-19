@@ -146,7 +146,11 @@ pub(crate) fn render_input(
     let display = if showing_placeholder {
         Display::plain(props.placeholder.clone().unwrap_or_default())
     } else {
-        field.display(focused, props.secure)
+        field.display_with_selection(
+            focused,
+            focused || view.focus.covered(&props.id),
+            props.secure,
+        )
     };
     let caret = display.caret;
     let color = if showing_placeholder {

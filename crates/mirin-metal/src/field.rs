@@ -300,11 +300,19 @@ impl Field {
         self.select(anchor, head);
     }
 
-    /// The text drawn: bullets for a secure field, and the composition at
-    /// the caret (focused and not secure only); where the caret is and what
-    /// is selected (focused only; a secure field's selection covers its
-    /// bullets). Neither the caret nor the selection is part of the text.
+    #[cfg(test)]
     pub(crate) fn display(&self, focused: bool, secure: bool) -> Display {
+        self.display_with_selection(focused, focused, secure)
+    }
+
+    /// A field behind a menu can show its selection without a caret or
+    /// composition. Secure selections use byte offsets in the bullet text.
+    pub(crate) fn display_with_selection(
+        &self,
+        focused: bool,
+        show_selection: bool,
+        secure: bool,
+    ) -> Display {
         let preedit = self.preedit.as_deref().filter(|_| focused && !secure);
         let mut text = String::with_capacity(self.buffer.len() + preedit.map_or(0, str::len));
         let mut composition = None;
@@ -329,7 +337,7 @@ impl Field {
             if focused && index == cursor {
                 chars = at_cursor(&mut text, chars);
             }
-            if focused && index == selected.start {
+            if show_selection && index == selected.start {
                 selection = Some(text.len()..text.len());
             }
             text.push(if secure { BULLET } else { ch });
@@ -352,7 +360,7 @@ impl Field {
         }
     }
 
-    /// Where a document offset is in `display(true, false)`'s text, as a
+    /// Where a document offset is in the focused, unmasked text, as a
     /// byte index: the drawn text is the document.
     pub(crate) fn display_byte(&self, offset_utf16: usize) -> usize {
         utf16_to_byte(&self.document(), offset_utf16)
