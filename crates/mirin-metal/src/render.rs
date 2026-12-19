@@ -604,9 +604,14 @@ fn render_view_content(
                 if view.press_claimed {
                     return;
                 }
+                // Only the innermost of nested regions starts a move or zoom.
+                view.press_claimed = true;
                 if event.click_count >= 2 {
-                    window.zoom_window();
+                    crate::titlebar::zoom(window);
                 } else {
+                    #[cfg(target_os = "windows")]
+                    crate::titlebar::windows::start_move(window);
+                    #[cfg(not(target_os = "windows"))]
                     window.start_window_move();
                 }
             }),
