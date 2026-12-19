@@ -2336,8 +2336,11 @@ a producer pads its rows to 64 pixels and still sends the visible width.
 drawing when it sends a frame. The texture's first use transitions it from
 `UNDEFINED` instead of acquiring it from `VK_QUEUE_FAMILY_FOREIGN_EXT`
 (Mesa keeps the contents; the spec doesn't promise it). Premultiplied
-alpha is ignored, which is right for opaque pages. An embed inside a
-retained subtree may not repaint on a new frame.
+alpha is ignored, which is right for opaque pages.
+
+A view that holds an embed is never part of a retained subtree
+(`retain.rs`): the producer's pictures arrive without the tree changing, and
+a kept subtree showed the old one until something else drew the window.
 
 **DMA-BUF imports in the Dashi VM.** Under Venus, gbm allocates through virgl,
 and Venus can't import those buffers. With tight rows `vkCreateImage`
