@@ -335,6 +335,16 @@ tick, occlusion or detachment cancels that pending turn. Animation requests
 use the display tick. Both routes pass through the same Sumi callback
 and respect the power, thermal and inactive-window limits.
 
+AppKit can put a window on screen before it reports any occlusion
+flags. Sumi seeds visibility from `NSWindow.isVisible` until the first
+occlusion notification. From then on the flags decide, so a completely
+covered window still counts as hidden. Without this distinction, an
+immediate minimize could leave both the initial and the final state
+hidden in Sumi while the driver still thought the window was visible.
+The [native test](../../packages/mirin-metal/test/window-controls-macos-native.test.tsx)
+minimizes the moment the controls move and checks both visibility events.
+The display link still uses AppKit's occlusion flags throughout.
+
 The desktop test used the same production Bun driver in both builds.
 The earlier build paired Mirin `fa56726f` with Latty `44b0d86`. The updated
 build paired Mirin `cefe1086` with Latty `81fee2f`. We ran six rounds

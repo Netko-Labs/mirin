@@ -17,24 +17,22 @@ test.skipIf(!binary || process.platform !== "darwin")(
   async () => {
     if (!binary) throw new Error("Set MIRIN_METAL_TEST_HOST");
     const host = spawnNativeHost(binary, { titleBar: "unified", width: 500, height: 300 });
-    let placed = false;
-    let visible = true;
+    const placed = Promise.withResolvers<boolean>();
+    let change = Promise.withResolvers<boolean>();
     host.onEvent((event) => {
-      if (event.type === "chrome" && event.controls?.x === destination.x) placed = true;
-      if (event.type === "visibility") visible = event.visible;
+      if (event.type === "chrome" && event.controls?.x === destination.x) placed.resolve(true);
+      if (event.type === "visibility") change.resolve(event.visible);
     });
-    async function until(ready: () => boolean): Promise<void> {
-      const end = performance.now() + 3000;
-      while (!ready() && performance.now() < end) await Bun.sleep(20);
-      expect(ready()).toBe(true);
-    }
     const root = render(<Toolbar />, host);
     try {
-      await until(() => placed && visible);
+      // Minimize as soon as the buttons move. Waiting a tick can hide a
+      // race with AppKit's first occlusion notification.
+      expect(await Promise.race([placed.promise, Bun.sleep(3000)])).toBe(true);
       await host.desktop.minimize();
-      await until(() => !visible);
+      expect(await Promise.race([change.promise, Bun.sleep(3000)])).toBe(false);
+      change = Promise.withResolvers<boolean>();
       await host.desktop.focus();
-      await until(() => visible);
+      expect(await Promise.race([change.promise, Bun.sleep(3000)])).toBe(true);
     } finally {
       root.unmount();
       host.close();
