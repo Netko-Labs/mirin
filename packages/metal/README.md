@@ -1,9 +1,8 @@
 # @mirinjs/metal (alpha)
 
-Write **normal React** — components, hooks, state, flexbox styles — and have it
-rendered as **native GPU UI** via [GPUI](https://www.gpui.rs) (the Rust UI
-framework from the creators of Zed). No webview: this is mirin's React
-Native-like solution.
+Build native GPU interfaces with React, Bun and the mirin Metal host.
+Install the renderer with `bun add @mirinjs/metal@next react@19`.
+The Rust host is a separate executable. Pass its path to `spawnNativeHost`.
 
 ```tsx
 import { useState } from "react";
@@ -22,7 +21,7 @@ function Counter() {
   );
 }
 
-render(<Counter />, spawnNativeHost(pathToMirinNativeHost));
+render(<Counter />, spawnNativeHost("/usr/bin/mirin-metal-host"));
 ```
 
 A window draws one tree: give `render` one root element. Siblings at the
@@ -34,13 +33,13 @@ the count of roots changes; wrap them in one `<View>`.
 
 A custom React renderer (`react-reconciler`) hosts `<View>`/`<Text>`. Each
 commit serializes the host tree to the JSON element format understood by
-`crates/mirin-metal`, which renders it with GPU-drawn GPUI elements — layout
-runs in GPUI's built-in flexbox engine, so the `style` props translate
+`crates/mirin-metal`, which renders it with GPU-drawn sumi elements — layout
+runs in sumi's flexbox engine, so the `style` props translate
 directly. Interaction events (`onPress`) come back keyed by node id and invoke
 your handlers; React re-renders; the next tree goes out.
 
 ```txt
-normal React ──reconciler──▶ element tree JSON ──▶ mirin-metal (GPUI) ──▶ GPU pixels
+normal React ──reconciler──▶ element tree JSON ──▶ mirin-metal (sumi) ──▶ GPU pixels
      ▲                                                      │
      └──────────────── press events (node id) ──────────────┘
 ```
@@ -52,7 +51,7 @@ main-thread ownership question is settled (see the crate README).
 ## Try it
 
 ```sh
-cd crates/mirin-metal && cargo build --bin mirin-metal-host
+(cd crates/mirin-metal && cargo build --bin mirin-metal-host)
 cd packages/metal && bun demo/counter.tsx
 ```
 

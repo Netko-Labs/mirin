@@ -1,7 +1,7 @@
 {
   "name": "@mirinjs/metal",
-  "version": "0.1.0-alpha.1",
-  "description": "mirin metal (alpha): write normal React with flexbox layout, rendered as native GPU UI via GPUI — no webview.",
+  "version": "0.1.0-alpha.2",
+  "description": "Native GPU UI for React and Bun with the mirin Metal host. Includes the renderer and mirin-metal CLI.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/Netko-Labs/mirin#readme",
@@ -33,17 +33,18 @@
     "bun": ">=1.2.0"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "tag": "next"
   },
   "dependencies": {
-    "react-reconciler": "^0.33.0"
+    "react-reconciler": "^0.33.0",
+    "@types/react-reconciler": "^0.32.0"
   },
   "peerDependencies": {
     "react": "^19.0.0"
   },
   "devDependencies": {
     "react": "^19.2.0",
-    "@types/react": "^19.2.0",
-    "@types/react-reconciler": "^0.32.0"
+    "@types/react": "^19.2.0"
   }
 }

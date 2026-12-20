@@ -129,6 +129,11 @@ the same change.
 
 ## Git Rules
 
+- Every merge that changes a library's shipped code or public manifest must
+  include a version bump for that library. Update exact consumer pins and
+  lockfiles together. Bump affected dependents when their shipped pins change.
+  Keep prereleases on their prerelease line. Publishing is a separate action.
+
 - Branch off the default branch before committing.
 - Commit freely at logical checkpoints. Push or open a PR only when asked.
 - Never force-push, amend, rebase, squash, reset, or discard shared/user changes
