@@ -1072,6 +1072,7 @@ impl CosmicTextSystemState {
                     Presentation::Text(ch) => self.text_family(ch),
                 };
                 if let Some(family) = family {
+                    // mirin: coerce the family reference without an explicit dereference.
                     attrs_list.add_span(range, &properties.attributes(run.font_id, &family));
                 }
             }

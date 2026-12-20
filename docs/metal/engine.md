@@ -167,25 +167,38 @@ The [tests](../../forks/sumi/crates/sumi-wgpu/src/cosmic_text_system/words/tests
 compare shaped glyphs, font IDs, advances and byte ranges with Cosmic Text
 and check invalidation when new fonts become available.
 
-We ran `grid_frame_time` on Linux ARM64 with Rust 1.99.0, DejaVu
-Sans Mono and the same 172 × 43 input as above. With Noto CJK present,
-four alternating release pairs gave these medians in ms. This was a
-Debian container on the M3 Pro with concurrent build work. These
-measurements cover scene construction without presentation.
+We ran `grid_frame_time` on Linux ARM64 with Rust 1.99.1 and DejaVu
+Sans Mono in a Debian 12 container on the M3 Pro. The table shows a
+repeat of the same 172 × 43 replay after all builds had finished.
+With Noto CJK installed, the updated host used **43% less CPU time**
+for the test process. Scene construction took less time in each pair.
 
-| Font coverage | Build | Frame median | Frame p95 |
-| --- | --- | ---: | ---: |
-| Noto CJK installed | `7a506b11` | 4.516 | 8.356 |
-| Noto CJK installed | Reused words | 2.435 | 5.039 |
-| No face for 界 | `7a506b11` | 433.312 | 570.229 |
-| No face for 界 | Reused words | 2.059 | 2.273 |
+| Font coverage | Mirin build | Median ms | p95 ms | CPU ms | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Noto CJK installed | `7a506b11` | 3.458 | 3.707 | 2,607 | 32.4 |
+| Noto CJK installed | `3b180042` | 1.879 | 2.616 | 1,490 | 32.5 |
+| No face for 界 | `7a506b11` | 425.532 | 499.218 | 306,600 | 54.3 |
+| No face for 界 | `3b180042` | 1.761 | 1.918 | 1,304 | 58.8 |
 
-The last two rows are one run each with 380 faces listed by fontconfig
+The first two rows use medians of four runs per build, reversing the
+order each pair. Frame times exclude warmup. CPU and RSS cover the
+whole test process, including startup and warmup. We used the sum of
+user and system time and the high water mark from Linux `wait4`.
+An earlier run alongside other builds measured 4.516 and 2.435 ms
+per frame respectively, with Noto CJK available.
+
+The last two rows are a single pair with 380 faces listed by fontconfig
 and no match for `fc-list ':charset=754c'`. They illustrate the cost of
-repeating a failed search. A machine with coverage should use the first
+repeating a failed search. Peak RSS was 4.5 MiB higher in this pair.
+A machine with coverage should use the first
 two rows for comparison. To reproduce, check the installed fonts with
 `fc-match monospace` and `fc-list ':charset=754c'` before running both
 binaries under the same font configuration.
+
+On X11 and on Wayland under Dashi, the release host at `3b180042`
+matched `7a506b11` on all 240 Latty scenes per platform. The compiled
+app also ran on each. These checks used software rendering in the same
+container and do not measure Linux display cadence.
 
 ### Frame construction with Bun 1.5 (2026-12-19)
 
