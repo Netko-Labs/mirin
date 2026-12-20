@@ -28,6 +28,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::emoji::Presentation; // mirin: emoji presentation
 
+mod words; // mirin: bounded reuse of uniform, left-to-right words
+
 pub struct CosmicTextSystem {
     state: RwLock<CosmicTextSystemState>,
     // mirin: the system's fonts are read on a thread of their own, started
@@ -65,6 +67,7 @@ struct LoadedFontKey {
 struct CosmicTextSystemState {
     font_system: FontSystem,
     scratch: ShapeBuffer,
+    words: words::Words, // mirin:
     swash_scale_context: ScaleContext,
     pending_glyph_images: HashMap<RenderGlyphParams, swash::scale::image::Image>,
     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
@@ -240,6 +243,7 @@ impl CosmicTextSystem {
             state: RwLock::new(CosmicTextSystemState {
                 font_system,
                 scratch: ShapeBuffer::default(),
+                words: words::Words::default(), // mirin:
                 swash_scale_context: ScaleContext::new(),
                 pending_glyph_images: HashMap::default(),
                 loaded_fonts: Vec::new(),
@@ -281,6 +285,7 @@ impl CosmicTextSystem {
             state: RwLock::new(CosmicTextSystemState {
                 font_system,
                 scratch: ShapeBuffer::default(),
+                words: words::Words::default(), // mirin:
                 swash_scale_context: ScaleContext::new(),
                 pending_glyph_images: HashMap::default(),
                 loaded_fonts: Vec::new(),
@@ -496,6 +501,7 @@ impl CosmicTextSystemState {
     #[profiling::function]
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.font_ids_by_family_cache.clear();
+        self.words = words::Words::default(); // mirin: previously missing glyphs may now exist
         self.emoji_family = None; // mirin: emoji presentation
         self.text_families.clear();
         let db = self.font_system.db_mut();
@@ -1066,19 +1072,25 @@ impl CosmicTextSystemState {
                     Presentation::Text(ch) => self.text_family(ch),
                 };
                 if let Some(family) = family {
-                    attrs_list.add_span(range, &properties.attributes(run.font_id, &*family));
+                    attrs_list.add_span(range, &properties.attributes(run.font_id, &family));
                 }
             }
             offs = run_end;
         }
 
-        let line = ShapeLine::new(
-            &mut self.font_system,
-            text,
-            &attrs_list,
-            cosmic_text::Shaping::Advanced,
-            4,
-        );
+        // mirin: try the bounded word cache only for a single, plain face.
+        let line = self
+            .words
+            .shape(&mut self.font_system, text, &attrs_list)
+            .unwrap_or_else(|| {
+                ShapeLine::new(
+                    &mut self.font_system,
+                    text,
+                    &attrs_list,
+                    cosmic_text::Shaping::Advanced,
+                    4,
+                )
+            });
         let mut layout_lines = Vec::with_capacity(1);
         line.layout_to_buffer(
             &mut self.scratch,
