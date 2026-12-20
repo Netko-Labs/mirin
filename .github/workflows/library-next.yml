@@ -1,0 +1,55 @@
+name: Publish tested Metal and Dashi prereleases
+on:
+  push:
+    branches: [integrate-yuzu-nexus]
+    paths: [.github/workflows/library-next.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  next:
+    if: github.actor == 'PejeDev' && github.event.before == 'cca2886fcd82d17c4d094b1dd68053b20a401376'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: cca2886fcd82d17c4d094b1dd68053b20a401376
+          path: mirin
+          persist-credentials: false
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          repository: Netko-Labs/dashiOS
+          ref: 81c9699cad5feb23dcabb40503c1ab379ec658a6
+          path: dashiOS
+          persist-credentials: false
+      - name: Verify packed contents match the tested files
+        run: |
+          mkdir dist
+          pack() {
+            local archive digest
+            archive=$(npm pack "./$1" --silent --ignore-scripts --pack-destination dist)
+            test "$archive" = "$2"
+            mkdir unpack
+            tar -xzf "dist/$archive" -C unpack
+            digest=$(cd unpack && find package -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+            test "$digest" = "$3" || { echo "$archive failed content verification"; exit 1; }
+            rm -r unpack
+          }
+          pack dashiOS/packages/schema dashi-schema-0.10.1-next.0.tgz b4e00d2f7de09e6a2b563c367e3fea009cdeab15b657ee4712f5861345334c64
+          pack dashiOS/packages/sdk dashi-sdk-0.10.1-next.0.tgz f703095ae5816deceb0b67a65b98d8d7d5b1592a063801fbb8e19b52462947b0
+          pack dashiOS/packages/ui dashi-ui-0.10.1-next.0.tgz a8d89e155029f14dba6560832f63086e356641ceedd5b28852773e1282ecb51d
+          pack mirin/packages/metal mirinjs-metal-0.1.0-alpha.2.tgz 668e878e89db306b940ccf9102815c30e153a65c3840bbf7f609724e8d03cc06
+          pack mirin/packages/metal-ui mirinjs-metal-ui-0.2.0-alpha.2.tgz 524fd453217df44b86ee54aced646e7a952c8882ea24d27751fcb009fc608a94
+      - name: Publish only the verified packages to next
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          cd dist
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/next.npmrc"
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          npm whoami --registry=https://registry.npmjs.org/ > /dev/null
+          for archive in mirinjs-metal-0.1.0-alpha.2.tgz mirinjs-metal-ui-0.2.0-alpha.2.tgz dashi-schema-0.10.1-next.0.tgz dashi-ui-0.10.1-next.0.tgz dashi-sdk-0.10.1-next.0.tgz; do
+            npm publish "./$archive" --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
+          done
