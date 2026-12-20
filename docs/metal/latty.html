@@ -349,7 +349,7 @@ footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-
       <div class="eyebrow">01 &nbsp;/&nbsp; Local measurements</div>
       <h2>What did one update cost?</h2>
     </div>
-    <p>A cursor move leaves all 43 rows intact. A full redraw tests the opposite extreme. Pick a workload and a stage to see which change helped.</p>
+    <p>A cursor move leaves all 43 rows intact. A full redraw tests the opposite extreme. Compare the stages here or <a href="latty-120.html">see what reached the screen at 120 Hz</a>.</p>
   </div>
   <div class="compare">
     <div class="case-control">
@@ -391,7 +391,8 @@ footer { margin-top:44px;padding-top:16px;border-top:1px solid var(--rule);font-
     </div>
   </div>
   <div class="benchmark page-only" id="validation">
-    <p class="caption">19 December follow-up · With the same 172 × 43 recording, <a href="engine.md#frame-construction-with-bun-15-2026-12-19">the next pair of hosts</a> built alternating screens in 2.17 and 1.62 ms at the median. For whole-app CPU, memory and observed updates, open the <a href="../../../latty/docs/benchmarks/resources.html">120 Hz study</a> in the sibling Latty checkout. The chart above keeps the earlier runs.</p>
+    <p class="caption">19 December follow-up · With the same 172 × 43 recording, <a href="engine.md#frame-construction-with-bun-15-2026-12-19">the next pair of hosts</a> built alternating screens in 2.17 and 1.62 ms at the median. The chart above keeps the earlier runs.</p>
+    <p class="caption">20 December · The <a href="latty-120.html">live measurements</a> compare CPU, memory and visible updates at two window sizes. A separate replay isolates the Rust host. See the <a href="latty-120.md">method and build details</a>.</p>
     <details open>
       <summary>How the comparison works</summary>
       <p>Latty launched a deterministic program in a real PTY. Each row has 28 styled runs, a wide character and a closing line glyph. The driver captured two 172 × 43 screens, then replayed a moving caret, last-row edits, alternating screens and a stream of unique values. Every driver run produced the same input digest. The first grid rollout reduced the initial tree from 480,700 to 84,056 bytes.</p>
@@ -445,8 +446,8 @@ bun scripts/bench/smoke.tsx "$HOST"</code></pre>
       <p>Each session owns a <a href="store.html#api">Mirin store</a>. Cursor, geometry and row components read separate selections. A hidden tab still parses the PTY and reports activity. It skips building frames until it becomes visible again. Unchanged rows keep their references even across full redraws. Keyed subscriptions are useful for shared selection. A terminal row benefits from stable span data instead.</p>
     </article>
     <article>
-      <h3><span class="step">03</span>Send one row at a time</h3>
-      <p>Hosts that advertise <code>textGrid</code> receive one grid node per row. Older hosts keep styled spans. The renderer skips structural bookkeeping for value-only patches. The <a href="../../crates/mirin-metal/src/patch/index.rs">Rust index</a> checks a remembered position against the node ID before it uses it.</p>
+      <h3><span class="step">03</span>Group rows during full redraws</h3>
+      <p>On hosts with <code>textGrid</code>, single edits send one row. After two dense redraws, Latty groups up to eight rows per grid. A sparse edit splits the affected group. Older hosts keep styled spans. The <a href="../../crates/mirin-metal/src/patch/index.rs">Rust index</a> checks a remembered position against the node ID before it uses it.</p>
     </article>
     <article>
       <h3><span class="step">04</span>Draw through Sumi</h3>
@@ -478,7 +479,7 @@ bun scripts/bench/smoke.tsx "$HOST"</code></pre>
 <section id="sources" aria-labelledby="references-heading">
   <div class="section-title">
     <div><div class="eyebrow">04 &nbsp;/&nbsp; Field notes</div><h2 id="references-heading">What we borrowed</h2></div>
-    <p>These projects informed the decisions below. This page measures work inside Latty. The <a href="../../../latty/docs/benchmarks/resources.html">desktop comparison</a> in the sibling Latty checkout measures Latty, Alacritty, Ghostty, Rio and WezTerm on two grid sizes.</p>
+    <p>These projects informed the decisions below. This page measures work inside Latty. Choose Rankings in the <a href="latty-120.html">desktop comparison</a> to compare Latty, Alacritty, Ghostty, Rio and WezTerm at two window sizes.</p>
   </div>
   <dl class="refs">
     <div><dt><a href="https://github.com/anomalyco/rune">Rune UI</a><a href="https://rune.build/blog/rune-is-now-open-source">Rune editor</a></dt>

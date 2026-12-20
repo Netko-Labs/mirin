@@ -350,6 +350,23 @@ layouts, glyph-inclusive scenes, retained output, focus, scrolling and
 reopen behaviour at the desktop's scale. Keep the default Wayland run for
 forced scales, layer-surface races and subpixel output.
 
+## Latty at 120 Hz
+
+[Compare both grids](latty-120.html) or [read the measurements](latty-120.md).
+In eight pairs per size on an M3 Pro, Latty used the same compiled driver
+and PTY engine with the Rust hosts at `79a0fa17` and `3640fe94`.
+At 172 × 43 the updated host used 20.6% less CPU time, with a saving
+in all eight pairs. At 93 × 23 its median was 3.2% lower, with a saving
+in four. Whole-app CPU fell 0.6% on the wide grid and rose 2.1% on
+the smaller one.
+
+The updated host showed 9,441 and 9,554 of 9,600 writes per size at
+the compositor. The median gap was close to 8.33 ms on both grids,
+but median write-to-visible delay was 29.37 ms and 19.15 ms. The
+[replay without React](latty-120.md#replay-without-the-driver-or-pty)
+used an earlier pair of builds and different input. Fewer host
+instructions there did not yield a consistent CPU saving.
+
 ## Presenting a changed window on macOS
 
 A 2 ms CPU draw can still take several refreshes to show up. On macOS 14
