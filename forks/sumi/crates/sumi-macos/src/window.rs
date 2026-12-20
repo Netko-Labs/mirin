@@ -672,6 +672,8 @@ struct MacWindowState {
     // `None` until a callback is registered, so notifications during
     // construction are not queued for delivery to a callback registered later.
     last_visibility: Option<WindowVisibility>,
+    // mirin: AppKit can order a window in before reporting its first occlusion state.
+    received_occlusion: bool,
     resize_callback: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved_callback: Option<Box<dyn FnMut()>>,
     display_changed_callback: Option<Box<dyn FnMut()>>,
@@ -1167,6 +1169,7 @@ impl MacWindow {
                 activate_callback: None,
                 visibility_callback: None,
                 last_visibility: None,
+                received_occlusion: false,
                 resize_callback: None,
                 moved_callback: None,
                 display_changed_callback: None,
@@ -3162,10 +3165,17 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
 }
 
 fn visibility(state: &MacWindowState) -> WindowVisibility {
-    let is_visible = state
-        .native_window()
-        .occlusionState()
-        .contains(NSWindowOcclusionState::Visible);
+    // mirin: until AppKit's first notification an ordered window can still
+    // have empty occlusion flags. Seeding both caches with Hidden then loses
+    // an immediate minimize if the queued notifications coalesce to Hidden.
+    let window = state.native_window();
+    let is_visible = if state.received_occlusion {
+        window
+            .occlusionState()
+            .contains(NSWindowOcclusionState::Visible)
+    } else {
+        window.isVisible()
+    };
     if is_visible {
         WindowVisibility::Visible
     } else {
@@ -3208,6 +3218,8 @@ fn report_visibility(window_state: &Rc<Mutex<MacWindowState>>) {
 extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
+    // mirin: after this point coverage wins even while the window is ordered in.
+    lock.received_occlusion = true;
     if lock
         .native_window()
         .occlusionState()

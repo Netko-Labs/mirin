@@ -1396,6 +1396,12 @@ Space) through its compositor's `suspend` request. An app that polls stops
 meanwhile (Dashi's Activity Monitor); GPUI keeps drawing as before, which
 costs nothing while the compositor sends no frame callbacks.
 
+On macOS the same events follow AppKit's occlusion notifications. A
+window that opens and minimizes immediately still sends `false` and
+then `true` when focused again. This lets the driver pause polling
+even if the first frame never reached the screen. See the
+[macOS presentation notes](metal/engine.md#presenting-a-changed-window-on-macos).
+
 ## 2b. `@mirinjs/metal-ui`: behaviors without a look
 
 `packages/mirin-metal-ui` gives Metal apps behaviors without a look: focus,
