@@ -57,8 +57,8 @@ fn general(line: &str) -> Result<Vec<PatchOp>, serde_json::Error> {
 /// The renderer often sends a whole screen of textgrid sets. Both tagged
 /// enums buffer a generic copy of the nested spans before deserializing them.
 /// Recognize only the exact envelope emitted by TreeSync, including its
-/// numeric IDs. A simple row has a fixed field sequence. All other props
-/// go through Serde. A mixed commit or error retries the entire patch.
+/// numeric IDs. Grids with an unfamiliar header go through Serde.
+/// A mixed commit or error retries the entire patch.
 fn grid_sets(line: &str) -> Option<Vec<PatchOp>> {
     let mut rest = line.strip_prefix(r#"{"patch":["#)?;
     let mut sets = Vec::new();
@@ -73,15 +73,15 @@ fn grid_sets(line: &str) -> Option<Vec<PatchOp>> {
         if !rest.starts_with('{') {
             return None;
         }
-        let (props, tail) = match grid::row(rest, last_length) {
-            Some(row) => row,
+        let (props, tail) = match grid::props(rest, last_length) {
+            Some(grid) => grid,
             None => {
                 let mut stream = serde_json::Deserializer::from_str(rest)
                     .into_iter::<crate::tree::TextGridProps>();
                 (stream.next()?.ok()?, rest.get(stream.byte_offset()..)?)
             }
         };
-        last_length = props.lines.first().map_or(0, Vec::len);
+        last_length = props.lines.last().map_or(0, Vec::len);
         let node = NodeSpec::TextGrid { props };
         rest = tail.strip_prefix("}}")?;
         sets.push(PatchOp::Set {
