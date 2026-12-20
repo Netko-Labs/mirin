@@ -8,7 +8,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Netko-Labs/mirin.git",
-    "directory": "packages/mirin-metal-ui"
+    "directory": "packages/metal-ui"
   },
   "bugs": "https://github.com/Netko-Labs/mirin/issues",
   "keywords": [

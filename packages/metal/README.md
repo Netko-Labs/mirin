@@ -53,7 +53,7 @@ main-thread ownership question is settled (see the crate README).
 
 ```sh
 cd crates/mirin-metal && cargo build --bin mirin-metal-host
-cd packages/mirin-metal && bun demo/counter.tsx
+cd packages/metal && bun demo/counter.tsx
 ```
 
 ## Starting an app

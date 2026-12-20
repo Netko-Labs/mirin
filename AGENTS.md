@@ -71,9 +71,9 @@ the same change.
   typed app APIs.
 - `packages/mirin-cli` - dev/build/release/init tooling.
 - `packages/create-mirin` - project scaffold package.
-- `packages/mirin-metal` - `@mirinjs/metal`, the React renderer for Metal (write
+- `packages/metal` - `@mirinjs/metal`, the React renderer for Metal (write
   normal JSX, rendered as GPU UI through `crates/mirin-metal`).
-- `packages/mirin-metal-ui` - `@mirinjs/metal-ui`, behaviors without a look
+- `packages/metal-ui` - `@mirinjs/metal-ui`, behaviors without a look
   for Metal: unstyled parts (menus, dialogs, selects, forms, …) styled with
   style objects or Tailwind classes, on UI SDK's model (`docs/metal.md` §2b).
 - `packages/native-*` - prebuilt native packages.
@@ -106,9 +106,9 @@ the same change.
 - Metal crate (outside the workspace), from `crates/mirin-metal`: `cargo fmt
   --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and
   `cargo build --release --bin mirin-metal-host` for the host
-- Metal UI tests alone: `bun test packages/mirin-metal-ui/test`
+- Metal UI tests alone: `bun test packages/metal-ui/test`
 - Metal engine gates (a host against the one before a change), from
-  `packages/mirin-metal`: `bun bench/gates.ts <host> --reference=<host>`
+  `packages/metal`: `bun bench/gates.ts <host> --reference=<host>`
   (`docs/metal.md` section 6, "Validate an engine change")
 
 ## Verification

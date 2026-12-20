@@ -1,6 +1,6 @@
 //! mirin-metal-host: stdio bridge for the alpha React renderer.
 //! The driver process (the React reconciler running in Bun — see
-//! `packages/mirin-metal`) writes newline-delimited JSON element trees on
+//! `packages/metal`) writes newline-delimited JSON element trees on
 //! stdin; interaction events go back as newline-delimited JSON on stdout.
 //! This stands in for the eventual in-process FFI wiring.
 
