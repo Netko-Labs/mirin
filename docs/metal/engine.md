@@ -124,11 +124,11 @@ the completed frame. Run it on macOS or Linux from `crates/mirin-metal`.
 cargo test --locked --lib --release grid_frame_time -- --ignored --nocapture --test-threads=1
 ```
 
-Both tests rewrite 43 rows of 172 cells at 2× scale. The first uses one
-grid per row and the grouped test sends the same contents in one grid.
-Each row has coloured hex digits, box drawing and double-width characters. A unit test
-checks the numeric IDs and field order against both grid decoders and
-compares the result with Serde. The replay uses the native text system
+The tests rewrite 43 rows of 172 cells at 2× scale. They use one grid per
+row, one grid for the whole screen, or six grids with a moving cursor.
+Each row has coloured hex digits, box drawing and double-width characters.
+A unit test checks the numeric IDs and field order against both grid
+decoders and compares the result with Serde. The replay uses the native text system
 and a test atlas. It warms 64 frames, times the next 640 and checks that
 the last scene contains at least the expected number of digits.
 
@@ -169,6 +169,45 @@ For the same single grid, the reader cut decode time by 56% and total
 frame time by 23%. Separate rows still have a benefit when only one
 changes. A set replaces the entire grid, so a typing workload can send
 much less data by keeping independently changing rows separate.
+
+### Redrawing a grid and moving the cursor
+
+A block cursor can move, change its letter or insert and remove its
+label as it crosses a space. Those operations often share a patch with
+the changing rows. In `674e3b9f` one cursor update made the host decode
+every grid again through the general parser.
+
+The [patch reader](../../crates/mirin-metal/src/patch/ops.rs) now reads
+each compact grid directly and uses Serde for its neighbours. It keeps
+the original operation order. A view containing another view still uses
+the complete parser so that the enclosing patch counts towards the JSON
+nesting limit. [Tests](../../crates/mirin-metal/src/patch/ops/mixed.rs)
+compare mixed patches with the general parser and cover truncated input,
+duplicate fields, invalid strings and edited delimiters.
+
+The row reader checks column numbers as it accumulates a `u32`. A second
+digit after zero or an overflow leaves the row to Serde. Inlining the
+unescaped string reader keeps the field names constant in the span loop.
+
+We ran the [replay](#from-a-patch-to-a-new-scene) eight times per case on
+the same Mac. The moving cursor test updates six grids of up to eight rows
+and one view over the last row. We backported the same fixture to the
+earlier build. The single-grid test has no cursor. Each case ran twice
+in each position. Frame time includes decode, apply and draw. CPU time
+covers the whole process, including setup and warmup.
+
+| Host | Patch | Decode µs | Frame µs | Frame p95 µs | CPU ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `674e3b9f` | Six grids and cursor | 507.2 | 860.0 | 889.7 | 650 |
+| Updated | Six grids and cursor | 84.6 | 436.5 | 446.8 | 350 |
+| `674e3b9f` | One grid | 106.8 | 436.8 | 449.6 | 350 |
+| Updated | One grid | 83.7 | 413.8 | 419.9 | 325 |
+
+The moving-cursor workload used 46% less CPU. Drawing still took about
+325 µs. In a separate decode-only replay of a Latty recording, the cursor
+crossed spaces and double-width cells as all 43 rows changed. Median
+decode time over eight runs fell from 526.9 to 112.2 µs. A cursor moving
+on its own took 1.6 and 1.8 µs respectively.
 
 ### Font fallback in the Linux renderer
 

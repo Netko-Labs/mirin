@@ -22,15 +22,15 @@ impl<'a> Fields<'a> {
 
     #[inline]
     fn value<T: Deserialize<'a>>(&mut self) -> Option<T> {
-        let mut stream = serde_json::Deserializer::from_str(self.0).into_iter::<T>();
-        let value = stream.next()?.ok()?;
-        self.0 = self.0.get(stream.byte_offset()..)?;
+        let (value, tail) = super::value(self.0)?;
+        self.0 = tail;
         Some(value)
     }
 
     // JSON's unescaped string form only. A special byte hands the
     // complete row back to Serde. UTF-8 was checked when reading the line.
-    #[inline]
+    // Keep the three field prefixes constant inside the span loop.
+    #[inline(always)]
     fn string(&mut self, prefix: &str) -> Option<String> {
         self.take(prefix)?;
         self.take("\"")?;
@@ -52,19 +52,18 @@ impl<'a> Fields<'a> {
     #[inline]
     fn column(&mut self, prefix: &str) -> Option<u32> {
         self.take(prefix)?;
-        // Ten digits fit in u64. Require a comma and check the range
-        // before advancing. JSON disallows an empty field and leading zeros.
-        let mut value = 0_u64;
-        for (index, byte) in self.0.bytes().take(11).enumerate() {
-            match byte {
-                b'0'..=b'9' => value = value * 10 + u64::from(byte - b'0'),
-                b',' if index > 0 && (index == 1 || !self.0.starts_with('0')) => {
-                    let column = u32::try_from(value).ok()?;
-                    self.0 = &self.0[index..];
-                    return Some(column);
-                }
-                _ => return None,
+        // Reject a second digit after zero. Checked arithmetic also
+        // bounds the scan, since eleven digits cannot fit in a u32.
+        let mut value = 0_u32;
+        for (index, byte) in self.0.bytes().enumerate() {
+            if byte == b',' && index > 0 {
+                self.0 = &self.0[index..];
+                return Some(value);
             }
+            if !byte.is_ascii_digit() || (index > 0 && value == 0) {
+                break;
+            }
+            value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
         }
         None
     }
@@ -223,6 +222,21 @@ mod tests {
             assert!(parse(&bad, 0).is_none(), "{bad}");
             assert!(parse_patch(&input).is_err(), "{bad}");
             assert!(general(&input).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn compact_columns_are_unsigned_json_integers_followed_by_a_comma() {
+        use super::Fields;
+
+        for n in (0..=999).chain([1_000_000_000, u32::MAX - 1, u32::MAX]) {
+            let input = format!("x:{n},next");
+            let mut fields = Fields(&input);
+            assert_eq!(fields.column("x:"), Some(n));
+            assert_eq!(fields.0, ",next");
+        }
+        for input in ["0", ",", "00,", "01,", "4294967296,", "99999999999,"] {
+            assert_eq!(Fields(input).column(""), None, "{input}");
         }
     }
 
