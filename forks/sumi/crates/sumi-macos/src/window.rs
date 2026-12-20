@@ -1169,7 +1169,7 @@ impl MacWindow {
                 activate_callback: None,
                 visibility_callback: None,
                 last_visibility: None,
-                received_occlusion: false,
+                received_occlusion: false, // mirin: start with NSWindow.isVisible.
                 resize_callback: None,
                 moved_callback: None,
                 display_changed_callback: None,
