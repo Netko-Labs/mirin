@@ -87,14 +87,22 @@ fn update(tick: usize, height: usize, cursor: bool) -> String {
     format!(r#"{{"patch":[{sets}]}}"#)
 }
 
-// Changing an ID or adding an escaped string can silently switch the replay
-// to the general decoder. Keep both levels of the driver format under test.
+// Check both levels of the driver format. Changing an ID or field order
+// can silently switch a replay to the general decoder.
 #[test]
 fn replay_uses_the_driver_grid_decoders() {
     let moving = update(1, 8, true);
     let ops = super::grid_sets(&moving).expect("grids with a cursor");
     assert_eq!(ops.len(), ROWS.div_ceil(8) + 1);
     assert_eq!(ops, super::general(&moving).unwrap());
+    assert_eq!(moving.matches(BLANK).count(), ROWS);
+    for label in [QUOTED, DIM] {
+        let wire = moving.replace(BLANK, label);
+        assert_eq!(
+            super::grid_sets(&wire).unwrap(),
+            super::general(&wire).unwrap()
+        );
+    }
     for height in [1, 8, ROWS] {
         let wire = update(1, height, false);
         let ops = super::grid_sets(&wire).expect("numeric grid sets");
@@ -123,22 +131,40 @@ fn report(label: &str, mut samples: Vec<u128>) {
 #[test]
 #[ignore = "opt-in measurement of full-screen grid updates in release mode"]
 fn grid_frame_time() {
-    replay(1, false);
+    replay(1, false, None);
 }
 
 #[test]
 #[ignore = "opt-in measurement of full-screen updates in one grid"]
 fn grid_frame_time_grouped() {
-    replay(ROWS, false);
+    replay(ROWS, false, None);
 }
 
 #[test]
 #[ignore = "opt-in measurement of grouped updates with a moving cursor"]
 fn grid_frame_time_moving_caret() {
-    replay(8, true);
+    replay(8, true, None);
 }
 
-fn replay(height: usize, cursor: bool) {
+// Give the four trailing cells of each row a quoted value or a
+// dim link. Only the last span differs from the moving cursor case.
+const BLANK: &str = r#""width":4,"text":"    "}"#;
+const QUOTED: &str = r#""width":4,"text":"\"ok\""}"#;
+const DIM: &str = r#""width":4,"text":"link","underline":"single","opacity":0.6}"#;
+
+#[test]
+#[ignore = "opt-in measurement of quoted strings near the ends of rows"]
+fn grid_frame_time_quotes() {
+    replay(8, true, Some(QUOTED));
+}
+
+#[test]
+#[ignore = "opt-in measurement of underlined and dimmed grid spans"]
+fn grid_frame_time_dim() {
+    replay(8, true, Some(DIM));
+}
+
+fn replay(height: usize, cursor: bool, label: Option<&str>) {
     #[cfg(target_os = "macos")]
     let text = sumi_apple::AppleTextSystem::new();
     #[cfg(target_os = "linux")]
@@ -147,7 +173,14 @@ fn replay(height: usize, cursor: bool) {
         TestAppContext::build_with_text_system(TestDispatcher::new(0), None, Arc::new(text));
     let tree = parse_tree(&mount(height, cursor)).expect("grid tree");
     let updates: Vec<String> = (1..=WARMUP)
-        .map(|tick| update(tick, height, cursor))
+        .map(|tick| {
+            let wire = update(tick, height, cursor);
+            if let Some(label) = label {
+                wire.replace(BLANK, label)
+            } else {
+                wire
+            }
+        })
         .collect();
     let (tx, _rx) = mpsc::channel();
     let map = LayoutMap::default();

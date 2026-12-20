@@ -64,6 +64,44 @@ test("a grid is one node with its spans as the host names them", async () => {
   root.unmount();
 });
 
+test("the renderer writes styled spans in the compact grid field order", async () => {
+  const host = patchingHost();
+  const span: TextGridSpan = {
+    opacity: 0.6,
+    underline: "dotted",
+    lineThrough: true,
+    underlineColor: "#fff",
+    italic: true,
+    bold: true,
+    backgroundColor: "#000",
+    color: "#abc",
+    text: '"ok"',
+    width: 4,
+    x: 0,
+  };
+  const grid = createElement(TextGrid, { ...CELL, opacity: 0.8, lines: [[span]] });
+  const root = render(createElement(View, null, grid), host);
+  try {
+    await nextCommit();
+    const { children } = JSON.parse(host.sent.at(-1) ?? "");
+    const props = children[0].props;
+    expect(JSON.stringify(props.lines[0][0])).toBe(
+      String.raw`{"x":0,"width":4,"text":"\"ok\"","color":"#abc","background":"#000","bold":true,"italic":true,"underline":"dotted","underlineColor":"#fff","lineThrough":true,"opacity":0.6}`,
+    );
+    expect(Object.keys(props)).toEqual([
+      "id",
+      "columns",
+      "cellWidth",
+      "cellHeight",
+      "lines",
+      "size",
+      "opacity",
+    ]);
+  } finally {
+    root.unmount();
+  }
+});
+
 test("a dense grid preserves row order and independent styles around empty rows", async () => {
   const host = patchingHost();
   const line = Array.from({ length: 172 }, (_, x) => ({
