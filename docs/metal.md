@@ -425,7 +425,8 @@ patches change it in place, in order (section "Patches").
   `MIRIN_METAL_TEXT_GRID`); one from before refuses a tree with it.
   `@mirinjs/metal`: `<TextGrid columns cellWidth cellHeight fontSize color
   lines opacity />`, its spans with `backgroundColor`. See the
-  [Latty replay](metal/latty.html#measure) and
+  [Latty replay](metal/latty.html#measure),
+  [120 Hz results](metal/latty-120.html) and
   [Sumi cache limits](metal/engine.md#terminal-rendering-2026-12-18).
   The host now walks glyph positions once for successive wide characters.
   On macOS, a system Menlo row can reuse its shaped layout as letters and

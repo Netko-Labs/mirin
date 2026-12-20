@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en" class="study">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Measured CPU time, memory, visible redraws and delay at 120 Hz in Latty, with separate Rust runs and five terminal comparisons.">
+<title>Latty at 120 Hz · Mirin Metal</title>
+<style>
+* { box-sizing:border-box }
+body, h1, h2, figure, p { margin:0 }
+.study { color-scheme:light dark; background:light-dark(#f7f6f0,#16191b) }
+:root {
+  --ink:var(--foreground,light-dark(#1e2525,#f1efe7));
+  --low:var(--muted-foreground,light-dark(#535e5d,#adb9b7));
+  --line:var(--border,light-dark(#d1d4ca,#393f41));
+  --sea:var(--chart-2,light-dark(#036558,#75dabe));
+  --wash:var(--secondary,light-dark(#e9ede5,#232a2b));
+  --fixed:var(--font-mono,"SFMono-Regular",Consolas,"Liberation Mono",monospace);
+}
+main { max-width:840px; margin:auto; color:var(--ink); font:14px/1.5 var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif); font-variant-numeric:tabular-nums }
+.page { display:none }
+.study .page { display:block }
+.study main { padding:clamp(15px,4vw,44px) }
+a { color:inherit; text-underline-offset:4px; text-decoration-color:var(--sea) }
+a:hover { color:var(--sea) }
+h1 { font:normal clamp(40px,6vw,60px)/1.06 "Iowan Old Style",Georgia,serif; letter-spacing:-.045em; margin:24px 0 12px }
+h1 em { color:var(--sea) }
+header p { font-size:16px; max-width:68ch; margin-bottom:24px; text-wrap:pretty }
+@media(forced-colors:active) { .track { border:1px solid } .track i, .swatch { background:CanvasText; forced-color-adjust:none } button[aria-pressed=true] { border-width:2px; text-decoration:underline } }
+footer { border-top:1px solid var(--line); margin-top:24px; padding:15px 0 0; font-size:13px }
+footer p { max-width:75ch; margin:10px 0 }
+nav, .line, .legend, .group, .selectors { display:flex; align-items:center; flex-wrap:wrap }
+nav, .line, .legend { justify-content:space-between }
+nav { gap:10px; margin:0 0 14px }
+.group { gap:3px }
+.selectors { gap:6px; max-width:100% }
+button, select { cursor:pointer; color:inherit; font:inherit; font-size:13px; border:1px solid var(--line); background:transparent; padding:6px 9px; max-width:100%; border-radius:7px }
+button { color:var(--low); border-color:transparent; font-weight:540 }
+button[aria-pressed=true] { background:var(--wash); border-color:var(--line); color:var(--ink) }
+button:hover, select:hover { background:var(--muted,var(--wash)); color:var(--ink) }
+select, option { background:var(--background, light-dark(#fffefa,#202427)) }
+:focus-visible { outline:2px solid var(--ring,var(--sea)); outline-offset:2px }
+.legend, figcaption, footer, header .line { color:var(--low); font-size:13px }
+.legend { gap:5px 14px; padding-bottom:9px; border-bottom:1px solid var(--line) }
+.legend span:last-child { margin-left:auto }
+.swatch { display:inline-block; margin-right:6px; width:10px; height:10px; border-radius:2px; background:var(--tone) }
+.before { --tone:color-mix(in srgb,var(--low) 68%,var(--line)) }
+.after { --tone:var(--sea) }
+.reading { padding:10px 0 12px; border-bottom:1px solid var(--line) }
+.line { gap:4px 12px }
+h2 { font:inherit; font-weight:600 }
+.delta, .value, .place { font:12px/1.4 var(--fixed); white-space:nowrap }
+.delta { color:var(--low) }
+.value { text-align:right }
+.bars, .ranking { display:grid; align-items:center; gap:4px 14px }
+.bars { grid-template-columns:minmax(0,1fr) auto; margin-top:5px }
+.track { background:color-mix(in srgb,var(--line) 55%,transparent); border-radius:2px; height:10px; overflow:hidden }
+.track i { display:block; background:var(--tone); height:100%; border-radius:2px }
+.ranking { grid-template-columns:max-content minmax(0,1fr) auto; row-gap:23px; padding:19px 0 24px; border-bottom:1px solid var(--line) }
+.ranking .track { height:14px }
+.place { margin-right:10px; color:var(--low) }
+.ranking .after { font-weight:660 }
+figcaption { margin-top:12px; text-wrap:pretty }
+figcaption strong { color:var(--ink) }
+.sr-only { position:absolute; overflow:hidden; clip-path:inset(50%); width:1px; height:1px; white-space:nowrap }
+@media(max-width:540px) {
+  .group { gap:3px; width:100% }
+  button { flex:1 0 22%; padding:6px 1px; min-height:35px; font-size:12px }
+  .bars, .ranking { column-gap:8px }
+  .ranking .value, .legend, figcaption, .delta { font-size:12px }
+  .legend { gap:6px 10px }
+  .place { margin-right:6px }
+  header p { font-size:15px }
+  header .line { font-size:12px }
+}
+.plot { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin:22px 0 18px; font:11px/1.4 var(--fixed); color:var(--low) }
+.plot svg { display:block; width:100%; height:170px; overflow:visible; cursor:crosshair }
+.plot polyline { fill:none; vector-effect:non-scaling-stroke; stroke:var(--tone); stroke-width:2.5 }
+.plot .before { stroke:var(--low); stroke-dasharray:5 4; stroke-width:2 }
+.plot .rule { stroke:var(--line); stroke-width:1 }
+.plot .mark { stroke:var(--ink); stroke-width:1; stroke-dasharray:3 3 }
+.axis, .times { display:flex; justify-content:space-between }
+.axis { flex-direction:column }
+.times { grid-column:2; position:relative }
+.times span:nth-child(2) { position:absolute; left:65.714%; transform:translateX(-50%) }
+@media(max-width:340px) { .times span:nth-child(2) { left:60% } }
+</style>
+</head>
+<body>
+<main>
+<header class="page">
+  <div class="line"><a href="latty.html#measure">← Latty study</a><span>20 December 2026 · M3 Pro</span></div>
+  <h1>Latty at <em>120 Hz</em></h1>
+  <p>With the same React driver and terminal engine, Rust host CPU fell from 260.82 to 207.14 ms/s on a 172 × 43 grid. The compositor showed 118.01 distinct updates per second, down from 118.86. Median delay from a write to a visible update rose from 28.67 to 29.37 ms.</p>
+</header>
+<nav aria-label="Choose a comparison">
+  <div role="group" aria-label="Measurements" class="group">
+    <button data-view="swap" aria-pressed="true">Host only</button>
+    <button data-view="host" aria-pressed="false">App CPU</button>
+    <button data-view="rate" aria-pressed="false">Delivery</button>
+    <button data-view="rank" aria-pressed="false">Rankings</button>
+    <button data-view="memory" aria-pressed="false">Memory</button>
+    <button data-view="rows" aria-pressed="false">Rows only</button>
+    <button data-view="cursor" aria-pressed="false">Cursor</button>
+    <button data-view="direct" aria-pressed="false">Replay</button>
+  </div>
+  <div class="selectors">
+    <select id="size" aria-label="Window size in cells"><option value="wide">172 × 43 cells</option><option value="small">93 × 23 cells</option></select>
+    <select id="scope" aria-label="Builds to compare" hidden><option value="swap">Host only</option><option value="app">Whole app</option></select>
+    <select id="work" aria-label="Cursor workload" hidden><option value="cursor">Moving cursor</option><option value="styles">Styled quotes</option></select>
+    <select id="series" aria-label="Memory measure" hidden></select>
+    <select id="point" aria-label="Sample time" hidden></select>
+    <select id="metric" aria-label="Rank terminals by" hidden></select>
+  </div>
+</nav>
+<figure aria-live="polite" aria-atomic="true">
+  <div id="chart"></div>
+  <figcaption id="note"></figcaption>
+</figure>
+<noscript>Enable JavaScript for the charts. See the <a href="latty-120.md">results and method</a> for the tables.</noscript>
+<footer class="page">
+  <strong>How to read the results</strong>
+  <p>Each observed 120 Hz stream sends 1,200 updates in ten seconds. A colour marker identifies each one at the compositor. Host only keeps the compiled Latty app and PTY engine fixed. App CPU includes the driver and engine changes. Delivery covers both comparisons. Replay skips the app and feeds recorded data directly to Rust. Gaps measure the time between visible changes. Delay starts at the write. Neither includes physical panel scanout.</p>
+  <p>CPU and memory come from separate intervals with capture off. One busy core costs 1,000 ms/s. Latty’s app figures include the host, driver and PTY engine. Each metric has its own scale. Memory shows resident memory (RSS) and the physical footprint macOS charges to the processes. Changes use unrounded values. Differences in coverage use percentage points (pp).</p>
+  <p><a href="latty-120.md">Builds, test procedure and limitations</a> · <a href="latty.html#system">Rendering design</a></p>
+</footer>
+</main>
+<script>
+// Release results from Latty. Counts include every scheduled ID in a run.
+const samples = {
+  wide: {
+    app: {
+      before: {"host": 290.39776455, "cpu": 444.1312521, "mips": 2227.5448506, "hRss": 104.84375, "rss": 163.703125, "visibleHz": 112.125, "blockPct": 0, "medianGap": 8.35016667, "gap99": 17.4215, "onePct": 0.02083333, "withinPct": 47.875, "median": 12.46683333, "p95": 20.49666667, "seen": 4485},
+      after: {"host": 200.3441, "cpu": 395.9388312, "mips": 1109.65296575, "hRss": 101.6015625, "rss": 166.1015625, "visibleHz": 119.05, "blockPct": 50, "medianGap": 8.3231875, "gap99": 10.585125, "onePct": 0, "withinPct": 1.20833333, "median": 26.75591667, "p95": 35.43416667, "seen": 4762}
+    },
+    swap: {
+      before: {"host": 260.8202042, "mips": 1862.36114295, "cpu": 415.3140688, "hRss": 104.1015625, "visibleHz": 118.8625, "median": 28.67170833, "p95": 33.51279167, "blockPct": 47.5, "medianGap": 8.33416667, "gap99": 13.94158333, "onePct": 0, "withinPct": 11.02083333, "seen": 9509},
+      after: {"host": 207.14354375, "mips": 1105.7085607, "cpu": 412.6613167, "hRss": 101.5234375, "visibleHz": 118.0125, "median": 29.36625, "p95": 35.91145833, "blockPct": 46.25, "medianGap": 8.336875, "gap99": 16.40020833, "onePct": 1.97916667, "withinPct": 14.0625, "seen": 9441}
+    },
+    rows: {
+      before: {"host60": 163.85236665, "host": 232.9170313, "cpu60": 301.7561583, "cpu": 421.6049938, "visibleHz": 118.55, "seen": 4742},
+      after: {"host60": 138.44133335, "host": 209.36934995, "cpu60": 257.96185005, "cpu": 418.8507209, "visibleHz": 118.275, "seen": 4731}
+    },
+    terminals: {
+      Latty: {"visibleHz": 118.16, "cpu": 395, "rss": 165.25, "median": 27.12245833, "p95": 36.02008333, "withinPct": 25.35, "blockPct": 44, "medianGap": 8.32629167, "gap": 9.129375, "gap99": 16.32470833, "key": 11.58422917, "busy": 12.0805},
+      Ghostty: {"visibleHz": 112.46, "cpu": 380, "rss": 133.734375, "median": 19.05629167, "p95": 22.585, "withinPct": 11.68333333, "blockPct": 4, "medianGap": 8.357, "gap": 15.46504167, "gap99": 16.870125, "key": 19.8830625, "busy": 19.94575},
+      Alacritty: {"visibleHz": 113.94, "cpu": 210, "rss": 107.390625, "median": 13.06095833, "p95": 19.38391667, "withinPct": 87.9, "blockPct": 66, "medianGap": 8.33816667, "gap": 16.04175, "gap99": 16.89758333, "key": 10.81816667, "busy": 10.708125},
+      Rio: {"visibleHz": 119.76, "cpu": 381, "rss": 106.453125, "median": 29.80014583, "p95": 31.43495833, "withinPct": 0, "blockPct": 82, "medianGap": 8.328375, "gap": 8.91220833, "gap99": 9.63695833, "key": 14.38814583, "busy": 23.17575},
+      WezTerm: {"visibleHz": 39.78, "cpu": 364, "rss": 293.265625, "median": 22.1295, "p95": 28.23620833, "withinPct": 9.7, "blockPct": 0, "medianGap": 25.0106875, "gap": 33.49941667, "gap99": 33.812875, "key": 30.07635417, "busy": 42.85997917}
+    },
+    memory: {
+      footprint: [[73.5721,235.8847,132.7519,216.5800,186.2050,215.9863,103.6035,215.9706,103.4238,215.1738,102.9550,214.6503,136.7441,214.7831,136.8613,215.4628,149.6582,103.6425,102.8457,102.8457,102.8457,102.8457,102.8457,102.8457,102.8457,102.8457,102.8457,102.8457], [73.3768,236.8926,101.3301,212.0566,177.5801,210.8926,191.2988,210.5801,191.2285,211.4473,99.0488,210.6973,181.2754,211.3223,139.4238,211.6348,139.1113,109.0801,98.3301,98.3301,98.3301,98.3301,98.3301,98.3301,98.3301,98.3301,98.3301,98.3301]],
+      hostFootprint: [[63.6727,201.8759,118.5321,202.3837,172.6728,202.0790,90.5009,202.3837,90.5165,202.2665,90.5165,202.3525,124.4775,202.1806,124.4931,203.0947,137.5165,91.5165,90.7900,90.7900,90.7900,90.7900,90.7900,90.7900,90.7900,90.7900,90.7900,90.7900], [63.5165,199.2822,87.7119,199.0400,165.7119,199.3447,179.8681,199.2587,179.8759,200.1181,87.6962,199.3056,169.8759,199.2744,127.7040,199.5869,127.6962,97.6806,86.9775,86.9775,86.9775,86.9775,86.9775,86.9775,86.9775,86.9775,86.9775,86.9775]],
+      rss: [[124.1797,161.2656,161.3125,162.3047,162.2734,163.7109,163.7109,166.2734,166.2813,166.6094,166.5859,167.5938,167.6016,167.9688,167.9688,168.4297,168.4219,168.4063,167.8359,167.8359,167.8359,167.8359,167.8359,167.8359,167.8359,167.8359,167.8359,167.8359], [124.0625,165.8750,165.9531,166.3281,166.3594,166.3984,166.3594,166.3750,166.3906,166.6406,166.6719,166.7109,166.7266,167.4141,167.3906,167.9922,167.9453,167.9297,167.3984,167.3984,167.3984,167.3984,167.3984,167.3984,167.3984,167.3984,167.3984,167.3984]],
+      hRss: [[95.8750,104.9063,104.8594,104.8906,104.8438,104.8672,104.8359,104.8594,104.8359,104.8516,104.8125,104.7891,104.7734,104.8047,104.7891,105.2344,105.2031,105.2031,104.6719,104.6719,104.6719,104.6719,104.6719,104.6719,104.6719,104.6719,104.6719,104.6719], [95.7813,102.0938,102.0703,102.1016,102.0703,102.0938,102.0469,102.0703,102.0547,102.0547,102.0547,102.0547,102.0547,102.0859,102.0625,102.0859,102.0547,102.0391,101.5391,101.5391,101.5391,101.5391,101.5391,101.5391,101.5391,101.5391,101.5391,101.5391]]
+    }
+  },
+  small: {
+    app: {
+      before: {"host": 235.52605, "cpu": 342.79859375, "mips": 901.54819925, "hRss": 99.0078125, "rss": 151.984375, "visibleHz": 113.475, "blockPct": 0, "medianGap": 8.32458333, "gap99": 19.72583333, "onePct": 0.72916667, "withinPct": 68.4375, "median": 14.11566667, "p95": 22.228375, "seen": 4539},
+      after: {"host": 206.10401665, "cpu": 327.90751245, "mips": 482.89225785, "hRss": 98.7890625, "rss": 153.8828125, "visibleHz": 118.525, "blockPct": 35, "medianGap": 8.31241667, "gap99": 15.96233333, "onePct": 0, "withinPct": 37.3125, "median": 22.651625, "p95": 26.23745833, "seen": 4741}
+    },
+    swap: {
+      before: {"host": 235.96994795, "mips": 696.8101861, "cpu": 357.06562295, "hRss": 99.0859375, "visibleHz": 118.975, "median": 17.34939583, "p95": 26.961125, "blockPct": 55, "medianGap": 8.31497917, "gap99": 11.794625, "onePct": 0.02083333, "withinPct": 43.09375, "seen": 9518},
+      after: {"host": 228.45544375, "mips": 482.1810444, "cpu": 364.70925415, "hRss": 98.6328125, "visibleHz": 119.425, "median": 19.14804167, "p95": 30.56641667, "blockPct": 66.25, "medianGap": 8.30245833, "gap99": 11.36679167, "onePct": 0.33333333, "withinPct": 35.25, "seen": 9554}
+    },
+    rows: {
+      before: {"host60": 172.6598458, "host": 241.80966875, "cpu60": 261.197075, "cpu": 380.69428755, "visibleHz": 118.075, "seen": 4723},
+      after: {"host60": 162.62543335, "host": 223.4386479, "cpu60": 253.4475833, "cpu": 357.27261045, "visibleHz": 119.55, "seen": 4782}
+    },
+    terminals: {
+      Latty: {"visibleHz": 119.52, "cpu": 362, "rss": 153.484375, "median": 19.6681875, "p95": 28.494125, "withinPct": 36.53333333, "blockPct": 68, "medianGap": 8.3125, "gap": 10.48795833, "gap99": 11.33625, "key": 10.95879167, "busy": 11.9560625},
+      Ghostty: {"visibleHz": 106.42, "cpu": 309, "rss": 131.046875, "median": 17.376625, "p95": 20.06458333, "withinPct": 39.65, "blockPct": 4, "medianGap": 8.39397917, "gap": 16.10275, "gap99": 17.799, "key": 19.77152083, "busy": 19.5205},
+      Alacritty: {"visibleHz": 114.76, "cpu": 143, "rss": 103.90625, "median": 10.00772917, "p95": 17.85325, "withinPct": 78.51666667, "blockPct": 18, "medianGap": 8.32583333, "gap": 10.66004167, "gap99": 18.19741667, "key": 10.860875, "busy": 11.0160625},
+      Rio: {"visibleHz": 118.34, "cpu": 368, "rss": 104.6875, "median": 27.83779167, "p95": 32.19808333, "withinPct": 9.18333333, "blockPct": 60, "medianGap": 8.30385417, "gap": 10.604, "gap99": 12.87791667, "key": 14.21395833, "busy": 22.42885417},
+      WezTerm: {"visibleHz": 39.92, "cpu": 292, "rss": 213.296875, "median": 17.64604167, "p95": 25.35233333, "withinPct": 12.21666667, "blockPct": 0, "medianGap": 24.98220833, "gap": 33.33416667, "gap99": 34.0545, "key": 30.1495625, "busy": 38.44629167}
+    },
+    memory: {
+      footprint: [[46.7283,165.8144,96.0097,164.6503,119.6738,165.6738,127.1816,165.4863,145.3378,165.5410,145.2988,165.4316,109.3222,165.4160,109.3144,165.4785,141.3691,73.3847,72.6660,72.5566,72.5566,72.5566,64.5566,56.4160,56.4160,56.4160,56.4160,56.4160], [46.7596,163.9159,76.5175,163.5409,71.3769,162.2988,83.4081,162.4316,87.3535,162.3222,105.3456,162.4238,73.3691,162.6113,87.3847,162.7128,117.4160,71.4628,70.4785,70.3691,70.3691,62.3691,62.3691,62.3691,54.3691,54.3691,54.3691,54.3691]],
+      hostFootprint: [[37.5008,153.8056,85.5321,153.8056,109.4931,155.4540,117.1962,155.4696,135.3212,155.4306,135.2978,155.4384,99.3290,155.4228,99.3290,155.4931,131.3837,63.3837,62.6571,62.6571,62.6571,62.6571,54.6571,46.5165,46.5165,46.5165,46.5165,46.5165], [37.5712,151.9462,65.1728,152.0400,61.1728,152.1259,73.2353,152.1884,77.2665,152.1962,95.2743,152.3368,63.2743,152.5165,77.2821,152.5478,107.3056,61.3056,60.3212,60.3212,60.3212,52.3212,52.3212,52.3212,44.3212,44.3212,44.3212,44.3212]],
+      rss: [[123.0391,146.0781,146.0469,151.2813,151.1875,152.0000,151.9609,152.6016,152.5469,152.8984,152.8516,153.1719,153.1563,153.2578,153.2578,153.3281,153.3125,153.3359,152.8125,152.7578,152.7578,152.7578,152.7578,152.7578,152.7578,152.7578,152.7578,152.7578], [123.1406,147.5469,147.4922,152.9063,152.8906,154.0313,153.9766,155.2266,155.2266,155.5391,155.5391,155.8438,155.8359,155.8984,155.9063,156.0078,155.9922,156.0547,155.5234,155.4531,155.4531,155.4531,155.4531,155.4531,155.4531,155.4531,155.4531,155.4531]],
+      hRss: [[95.4375,99.0781,99.0391,99.0781,98.9844,99.2500,99.2109,99.2500,99.1953,99.2422,99.1953,99.2422,99.2266,99.2344,99.2344,99.3047,99.2891,99.2891,98.7578,98.7578,98.7578,98.7578,98.7578,98.7578,98.7578,98.7578,98.7578,98.7578], [95.6328,98.8203,98.7656,98.8359,98.8125,98.9063,98.8516,98.9063,98.9063,98.9063,98.9063,98.9063,98.8906,98.9063,98.9063,98.9375,98.9219,98.9219,98.3906,98.3906,98.3906,98.3906,98.3906,98.3906,98.3906,98.3906,98.3906,98.3906]]
+    }
+  },
+  cursor: {
+    before: {"host": 251.74689585, "cpu": 417.7048188, "mips": 1805.3168506, "visibleHz": 119.225, "median": 24.06945833, "p95": 27.958125, "seen": 4769},
+    after: {"host": 218.4237021, "cpu": 422.9410604, "mips": 1143.2698708, "visibleHz": 118.275, "median": 26.90279167, "p95": 35.62820833, "seen": 4731}
+  },
+  styles: {
+    before: {"host": 244.7814812, "cpu": 413.5870353, "mips": 1657.01972765, "visibleHz": 119.375, "median": 21.40983333, "p95": 27.350875, "seen": 4775},
+    after: {"host": 199.7828854, "cpu": 390.0065792, "mips": 1154.13439455, "visibleHz": 118.925, "median": 21.3965, "p95": 33.128, "seen": 4757}
+  },
+  direct: {
+    before: {"host": 362.8377396, "mips": 1825.9097284, "visibleHz": 119.91666667, "withinPct": 72.15972222, "median": 15.0910625, "p95": 31.78366667, "seen": 14390},
+    after: {"host": 368.1558646, "mips": 1061.033427, "visibleHz": 119.775, "withinPct": 74.88194444, "median": 14.93966667, "p95": 27.58470833, "seen": 14373}
+  }
+};
+const measures = {
+  host: ["Rust host CPU at 120 Hz", " ms/s", 1],
+  cpu: ["App CPU at 120 Hz", " ms/s", 1],
+  mips: ["Host instructions", " M/s", 0],
+  hRss: ["Host resident memory", " MiB", 1],
+  rss: ["App resident memory", " MiB", 1],
+  footprint: ["App physical footprint", " MiB", 1],
+  hostFootprint: ["Host physical footprint", " MiB", 1],
+  visibleHz: ["Distinct updates", "/s", 3],
+  medianGap: ["Median update gap", " ms", 2],
+  gap: ["95th percentile gap", " ms", 2],
+  gap99: ["99th percentile gap", " ms", 2],
+  blockPct: ["Blocks with all 120 updates", "%", 2],
+  onePct: ["Delivered in 8.33 ms", "%", 2],
+  withinPct: ["Delivered in 16.67 ms", "%", 1],
+  median: ["Median delay", " ms", 2],
+  p95: ["95th percentile delay", " ms", 2],
+  key: ["Key to screen", " ms", 2],
+  busy: ["Key under load", " ms", 2],
+  host60: ["Rust host CPU at 60 Hz", " ms/s", 1],
+  cpu60: ["App CPU at 60 Hz", " ms/s", 1]
+};
+const panels = {
+  host: ["host","cpu","mips","hRss","rss"],
+  rate: ["visibleHz","blockPct","medianGap","gap99","onePct","withinPct","median","p95"],
+  memory: ["footprint","hostFootprint","rss","hRss"],
+  rank: ["visibleHz","cpu","rss","median","p95","withinPct","blockPct","medianGap","gap","gap99","key","busy"],
+  swap: ["host","mips","cpu","hRss","visibleHz","median","p95"],
+  rows: ["host60","host","cpu60","cpu","visibleHz"],
+  cursor: ["host","cpu","mips","visibleHz","median","p95"],
+  direct: ["host","mips","visibleHz","withinPct","median","p95"]
+};
+const byId = id => document.getElementById(id);
+const [size, work, metric, chart, note] = ["size","work","metric","chart","note"].map(byId);
+const scope = byId("scope"), series = byId("series"), point = byId("point");
+const buttons = document.querySelectorAll("button[data-view]");
+let view = "swap";
+const precision = key => view === "rank" && key === "visibleHz" ? 2 : measures[key][2];
+const format = (key,n) => {
+  const digits = precision(key);
+  return n.toLocaleString("en-US", {minimumFractionDigits:digits, maximumFractionDigits:digits}) + measures[key][1];
+};
+function element(tag, cls, text) {
+  const el = document.createElement(tag);
+  el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+function bar(value, max, tone) {
+  const track = element("div", "track " + tone);
+  const fill = element("i", "");
+  fill.style.width = (max ? Math.min(100, 100 * value / max) : 0) + "%";
+  track.setAttribute("aria-hidden", "true");
+  track.append(fill);
+  return track;
+}
+function scale(key, values) {
+  if (key === "visibleHz") return 120;
+  if (key.endsWith("Pct")) return 100;
+  return Math.max(...values) * 1.03;
+}
+function change(key, x, y) {
+  const coverage = key.endsWith("Pct"), rate = key === "visibleHz";
+  const delta = coverage || rate ? y - x : (y - x) * 100 / x;
+  const digits = rate ? precision(key) : coverage || Math.abs(delta) < 0.1 ? 2 : 1;
+  const text = Number(delta.toFixed(digits));
+  if (text === 0 && delta !== 0 && !coverage && !rate) return (delta < 0 ? "Down" : "Up") + " <0.01%";
+  return (text > 0 ? "+" : "") + text.toFixed(digits) + (coverage ? " pp" : rate ? "/s" : "%");
+}
+function row(key, before, after) {
+  const values = [before[key], after[key]];
+  const max = scale(key, values);
+  const group = element("section", "reading");
+  const line = element("div", "line");
+  line.append(element("h2", "", measures[key][0]), element("span", "delta", change(key, ...values)));
+  const bars = element("div", "bars");
+  values.forEach((value, i) => {
+    const label = element("span", "value", format(key, value));
+    label.prepend(element("span", "sr-only", i ? "After " : "Before "));
+    bars.append(bar(value, max, i ? "after" : "before"), label);
+  });
+  group.append(line, bars);
+  return group;
+}
+// The eight bursts each take ten seconds, with five seconds of rest between them.
+const seconds = [0, ...Array.from({length:8}, (_,i) => [15*i + 10, 15*i + 15]).flat(),
+  ...Array.from({length:11}, (_,i) => 125 + 5*i)];
+const phase = i => i === 0 ? "Initial idle" : i > 15 ? seconds[i]-115+" s after burst 8" :
+  i%2 ? "End of burst "+(i+1)/2 : "5 s after burst "+i/2;
+function memory(grid) {
+  const [before,after] = grid.memory[series.value], key = series.value;
+  const selected = point.selectedIndex, max = Math.ceil(Math.max(...before, ...after)/20)*20;
+  const label = element("div","legend");
+  label.append(element("strong","",measures[key][0]),element("span","","Two windows per build · 120 Hz"));
+  const guide = element("div","axis");
+  guide.append(element("span","",max+" MiB"),element("span","","0 MiB"));
+  const box = element("div","plot");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 700 170");
+  svg.setAttribute("preserveAspectRatio","none");
+  svg.setAttribute("aria-hidden","true");
+  const line = (vertices,tone) => {
+    const trace = document.createElementNS(svg.namespaceURI,"polyline");
+    trace.setAttribute("points",vertices);
+    trace.setAttribute("class",tone);
+    svg.append(trace);
+  };
+  for (const y of [0,85,170]) line("0,"+y+" 700,"+y,"rule");
+  for (const [t,style] of [[115,"rule"],[seconds[selected],"mark"]]) line(4*t+",0 "+4*t+",170",style);
+  for (const values of [before,after])
+    line(values.map((v,i)=>[4*seconds[i],170*(1-v/max)].join(",")).join(" "), values === before ? "before" : "after");
+  svg.onclick = event => {
+    const rect = svg.getBoundingClientRect();
+    const t = 175*(event.clientX-rect.left)/rect.width;
+    point.selectedIndex = seconds.reduce((best,v,i) => Math.abs(v-t)<Math.abs(seconds[best]-t) ? i : best,0);
+    draw();
+  };
+  const axis = element("div","times");
+  axis.append(element("span","","Idle"),element("span","","Burst 8"),element("span","","+60 s"));
+  box.append(guide,svg,axis);
+  const legend = element("div","legend");
+  for (const name of ["Before", "After"]) {
+    const entry = element("span", "", name + " " + format(key,(name === "Before" ? before : after)[selected]));
+    entry.prepend(element("i","swatch "+name.toLowerCase()));
+    legend.append(entry);
+  }
+  legend.append(element("span","delta",change(key,before[selected],after[selected])));
+  chart.replaceChildren(label,box,legend);
+  note.textContent = phase(selected) + ". Pick a sample on the plot or use the time menu. Dashes show the starting build. Each line joins medians from two launches at the same scheduled time. The last minute has no new output.";
+}
+function rank(terminals) {
+  const key = metric.value;
+  const high = key === "visibleHz" || key === "withinPct" || key === "blockPct";
+  const names = Object.keys(terminals);
+  const score = name => terminals[name][key];
+  names.sort((a,b) => (score(b) - score(a)) * (high ? 1 : -1));
+  const max = scale(key, names.map(score));
+  const legend = element("div", "legend");
+  legend.append(element("strong", "", measures[key][0]), element("span", "", high ? "Higher is better" : "Lower is better"));
+  const list = element("div", "ranking");
+  for (const name of names) {
+    const tone = name === "Latty" ? "after" : "before";
+    const place = 1 + names.findIndex(other => score(other) === score(name));
+    const label = element("span", tone, name);
+    label.prepend(element("span", "place", place + " "));
+    list.append(label, bar(score(name), max, tone), element("span", "value " + tone, format(key, score(name))));
+  }
+  chart.replaceChildren(legend, list);
+  note.textContent = key === "blockPct" ? "We split each launch into ten blocks of 120 writes. The chart shows how many of the 50 blocks per terminal had every ID, including late updates." : "Five launches per terminal on the same Mac. Each received 6,000 writes. Missing IDs count against delivery and deadline coverage. The same process sampler measured CPU and memory for all five. Rankings use unrounded results.";
+}
+function draw() {
+  for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.view === view);
+  size.hidden = view === "direct" || view === "cursor";
+  scope.hidden = view !== "rate";
+  work.hidden = view !== "cursor";
+  metric.hidden = view !== "rank";
+  point.hidden = series.hidden = view !== "memory";
+  const grid = samples[size.value];
+  if (view === "memory") return memory(grid);
+  if (view === "rank") return rank(grid.terminals);
+  const hostOnly = view === "swap" || (view === "rate" && scope.value === "swap");
+  const pair = view === "direct" ? samples.direct : view === "cursor" ? samples[work.value] : hostOnly ? grid.swap : view === "rows" ? grid.rows : grid.app;
+  const legend = element("div", "legend");
+  for (const name of ["Before","After"]) {
+    const key = element("span", "", name);
+    key.prepend(element("i", "swatch " + name.toLowerCase()));
+    legend.append(key);
+  }
+  legend.append(element("span", "", (view === "direct" ? "12" : hostOnly ? "8" : "4") + " pairs · 120 writes/s"));
+  chart.replaceChildren(legend, ...panels[view].map(key => row(key, pair.before, pair.after)));
+  const seen = pair.after.seen.toLocaleString("en-US");
+  const notes = {
+    host: "Each bar shows the median across four launches with capture off. One busy core costs 1,000 ms/s. This run updates the Rust host to b2882219, adjusts the PTY timer and groups React rows.",
+    swap: "Only the Rust host changed, from 79a0fa17 to 3640fe94. The same app and PTY engine processed 9,600 writes per build across eight windows. The new host showed " + seen + " updates. One busy core costs 1,000 ms/s.",
+    rate: "The compositor showed " + seen + (hostOnly ? " of 9,600 writes after changing only the host." : " of 4,800 writes in the updated app.") + " A full block has no missing IDs in 120 scheduled writes. Late updates still count. Gaps run between visible updates. Delay starts at the PTY write. Missing IDs count against both deadlines.",
+    rows: "These pairs hold the host and PTY timer fixed. The first driver sends a grid per row. The second groups up to eight rows during dense redraws.",
+    cursor: "Only the host changed. " + (work.value === "cursor" ? "The cursor moves as 42 lines change." : "Each of the 42 lines ends with dimmed, underlined quotes and the cursor moves.") + " Each 172 × 43 test compares one decoder change with the preceding host.",
+    direct: "The observer saw " + seen + " of 14,400 updates from the new Rust host. Both builds replay the same 172 × 43 recording without React or a PTY. CPU comes from separate passes with capture off."
+  };
+  note.textContent = notes[view];
+}
+for (const key of panels.memory) series.add(new Option(measures[key][0], key));
+for (let i=0;i<seconds.length;i++) point.add(new Option(phase(i),i));
+point.selectedIndex = 15;
+for (const key of panels.rank) metric.add(new Option(measures[key][0], key));
+for (const button of buttons) button.onclick = () => { view = button.dataset.view; draw(); };
+for (const select of [size, scope, work, metric, series, point]) select.onchange = draw;
+draw();
+</script>
+</body>
+</html>
