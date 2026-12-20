@@ -28,6 +28,7 @@ mod glass;
 pub mod gpu;
 mod grid;
 mod height;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod idle;
 mod ime;
 mod input;

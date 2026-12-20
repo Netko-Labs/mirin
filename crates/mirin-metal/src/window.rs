@@ -26,6 +26,9 @@ use crate::titlebar::TitleBar;
 use crate::tree::{collect_inputs, collect_key_ids, collect_scroll_ids, NodeSpec};
 use crate::value::sync_input;
 
+#[cfg(test)]
+mod idle_tests;
+
 /// Options for the alpha native-UI window. All fields have sensible defaults.
 #[derive(Debug, Clone)]
 pub struct NativeUiOptions {
@@ -235,6 +238,7 @@ pub(crate) struct RootView {
     /// The accessibility tree, published after each paint (`access/`); none when turned off.
     pub(crate) access: Option<Rc<RefCell<Accessibility>>>,
     /// Trims the heap once the window has gone quiet (`idle.rs`).
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     idle: crate::idle::IdleTrim,
     /// Which field or view the keyboard goes to with Tab and the arrows (`focus/`).
     pub(crate) focus: crate::focus::FocusState,
@@ -305,6 +309,7 @@ impl RootView {
             placeholder,
             content_painted: false,
             access: None,
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
             idle: crate::idle::IdleTrim::default(),
             focus: crate::focus::FocusState::new(cx),
             boundaries: crate::retain::Boundaries::default(),
@@ -571,6 +576,7 @@ impl Render for RootView {
         // be read and listeners attached while walking it.
         let started = std::time::Instant::now();
         let counted = crate::counters::read();
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
         self.idle.frame_drawn(cx);
         // By where the last frame painted them, before this one moves anything.
         self.reveal_pending(window);

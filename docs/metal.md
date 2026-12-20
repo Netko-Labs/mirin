@@ -4057,9 +4057,13 @@ Where it went, and what changed (fork changes in `forks/gpui/MIRIN.md` and
   is now loaded when a text picks it. The scan of the system's fonts (7 ms)
   runs on a thread while the GPU context starts.
 - **Threads.** GPUI's background pool was a thread per core (24); it is four.
-- **The heap.** A window that has drawn nothing for three seconds gives its
-  freed memory back (`malloc_trim`, `idle.rs`): 0.5 MB after the counter's
-  start, 1.7 MB after the browser's. An idle window schedules nothing.
+- **The heap.** On glibc Linux the host checks every three seconds after
+  a draw. When a whole interval passes without another draw it calls
+  `malloc_trim` once in the background. This freed 0.5 MB after the
+  counter's start and 1.7 MB after the browser's. Other targets skip
+  the frame counter, timer and background task entirely. The
+  [idle test](../crates/mirin-metal/src/window/idle_tests.rs) checks
+  both the first frame and a redraw after a quiet spell.
 - **The rest of the start.** The compose table (~2 ms) is read at the first
   key press. Where the session doesn't set `VK_LOADER_DRIVERS_SELECT`
   (Dashi's does), the probe of the Vulkan loader finding above cost 18 ms of

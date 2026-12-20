@@ -49,7 +49,6 @@ impl IdleTrim {
 }
 
 /// Return the heap's free pages to the kernel.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn trim() {
     extern "C" {
         fn malloc_trim(pad: usize) -> std::ffi::c_int;
@@ -65,7 +64,3 @@ fn trim() {
         released == 1
     ));
 }
-
-/// Other allocators keep their own counsel.
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn trim() {}
