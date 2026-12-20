@@ -1,5 +1,5 @@
-//! Compare with Cosmic Text on the same two bundled faces, including the
-//! missing glyphs. No installed font or display is needed for these checks.
+//! mirin: compare with Cosmic Text on two bundled faces, including missing
+//! glyphs. No installed font or display is needed for these checks.
 
 use super::*;
 use cosmic_text::{Attrs, Family, fontdb};
