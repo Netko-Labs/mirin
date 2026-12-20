@@ -60,6 +60,30 @@ test("an ordinary line is written as JSON writes it", () => {
   expect(wireJson(node)).toBe(JSON.stringify(node));
 });
 
+test("the word null in a grid does not serialize every span twice", () => {
+  let visits = 0;
+  const span = {
+    toJSON() {
+      visits++;
+      return { text: "null" };
+    },
+  };
+  expect(wireJson({ lines: [[span, { text: "nullable" }]] })).toBe(
+    '{"lines":[[{"text":"null"},{"text":"nullable"}]]}',
+  );
+  expect(visits).toBe(1);
+});
+
+test("a null value still triggers repair at every JSON boundary", () => {
+  expect(wireJson(null)).toBeUndefined();
+  expect(wireJson(Number.NEGATIVE_INFINITY)).toBeUndefined();
+  for (const list of [[null], [null, 1], [1, null], [1, null, 2]]) {
+    expect(wireJson({ text: "null", list })).toBe('{"text":"null"}');
+  }
+  expect(wireJson({ first: null, text: "null", last: null })).toBe('{"text":"null"}');
+  expect(wireJson({ text: "null\udc00" })).toBe('{"text":"null�"}');
+});
+
 test("a panel's exclusive zone goes as a whole number, -1 or more, as the host reads it", () => {
   expect(exclusiveZoneLine(42)).toBe('{"exclusiveZone":42}');
   // A bar's height at a text size can come out fractional: the host refuses a fraction.

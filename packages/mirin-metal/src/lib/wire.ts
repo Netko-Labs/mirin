@@ -10,12 +10,18 @@
  * out whole, since its entries are read by position) or replaced (U+FFFD).
  */
 
+// Compact JSON puts a null at the root, after a colon or in a list.
+// Token-shaped text such as "[null]" can still take the safe path.
+const NULL_VALUE = /^null$|[[:,]null[,\]}]/;
+
 /** `JSON.stringify(value)`, without what the host cannot read. */
 export function wireJson(value: unknown): string | undefined {
   const text = JSON.stringify(value);
-  // The common line has neither; only one that might is written again, slowly.
-  if (text === undefined || !(text.includes("null") || text.includes("\\ud"))) return text;
-  return JSON.stringify(value, wireSafe);
+  if (text === undefined) return text;
+  if (text.includes("\\ud") || (text.includes("null") && NULL_VALUE.test(text))) {
+    return JSON.stringify(value, wireSafe);
+  }
+  return text;
 }
 
 /**
