@@ -1,7 +1,6 @@
-//! One complete row in the field order emitted by serializeTextGrid.
-//! Recognize only simple spans with unsigned columns and unescaped strings.
-//! Serde reads the header and any row outside that subset in full. No part
-//! of a row is published before its enclosing patch is valid.
+//! One complete grid in the field order emitted by serializeTextGrid.
+//! Serde reads the header and any row with escapes or more complex spans.
+//! No part of a grid is published before its enclosing patch is valid.
 
 use crate::text_grid::{GridSpan, TextGridProps};
 use serde::Deserialize;
@@ -18,6 +17,11 @@ impl<'a> Fields<'a> {
     #[inline]
     fn field<T: Deserialize<'a>>(&mut self, prefix: &str) -> Option<T> {
         self.take(prefix)?;
+        self.value()
+    }
+
+    #[inline]
+    fn value<T: Deserialize<'a>>(&mut self) -> Option<T> {
         let mut stream = serde_json::Deserializer::from_str(self.0).into_iter::<T>();
         let value = stream.next()?.ok()?;
         self.0 = self.0.get(stream.byte_offset()..)?;
@@ -84,9 +88,26 @@ impl<'a> Fields<'a> {
         self.take("}")?;
         Some(span)
     }
+
+    fn simple_line(&mut self, hint: usize) -> Option<Vec<GridSpan>> {
+        self.take("[")?;
+        if self.take("]").is_some() {
+            return Some(Vec::new());
+        }
+        // Size from a previously decoded row, never a column count from the wire.
+        let mut line = Vec::with_capacity(hint.min(128));
+        loop {
+            line.push(self.span()?);
+            if self.take(",").is_none() {
+                break;
+            }
+        }
+        self.take("]")?;
+        Some(line)
+    }
 }
 
-pub(super) fn row(input: &str, last_length: usize) -> Option<(TextGridProps, &str)> {
+pub(super) fn props(input: &str, last_length: usize) -> Option<(TextGridProps, &str)> {
     let mut fields = Fields(input);
     let mut props = TextGridProps {
         id: Some(fields.field(r#"{"id":"#)?),
@@ -95,18 +116,25 @@ pub(super) fn row(input: &str, last_length: usize) -> Option<(TextGridProps, &st
         cell_height: fields.field(r#","cellHeight":"#)?,
         ..TextGridProps::default()
     };
-    fields.take(r#","lines":[["#)?;
-    // Use only the previous verified span count as a sizing hint, never
-    // a column count from the wire. The first row starts empty.
-    let mut line = Vec::with_capacity(last_length.min(128));
+    fields.take(r#","lines":["#)?;
+    let mut hint = last_length;
     loop {
-        line.push(fields.span()?);
+        // Keep the row boundary until every span has parsed. A quoted string
+        // or an underline late in the grid should only retry its own row.
+        let mut row = Fields(fields.0);
+        let line = if let Some(line) = row.simple_line(hint) {
+            fields = row;
+            line
+        } else {
+            fields.value()?
+        };
+        hint = line.len();
+        props.lines.push(line);
         if fields.take(",").is_none() {
             break;
         }
     }
-    props.lines.push(line);
-    fields.take("]]")?;
+    fields.take("]")?;
     if fields.0.starts_with(r#","size":"#) {
         props.size = Some(fields.field(r#","size":"#)?);
     }
@@ -119,7 +147,7 @@ pub(super) fn row(input: &str, last_length: usize) -> Option<(TextGridProps, &st
 
 #[cfg(test)]
 mod tests {
-    use super::row;
+    use super::props as parse;
     use crate::patch::ops::{general, grid_sets, parse_patch};
     use crate::text_grid::TextGridProps;
 
@@ -133,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn a_complete_row_matches_serde_including_the_exact_end_of_the_object() {
+    fn a_complete_grid_matches_serde_including_the_exact_end_of_the_object() {
         for props in [
             PROPS.to_owned(),
             PROPS.replace("abc ", "🦀💻"),
@@ -142,7 +170,7 @@ mod tests {
             PROPS.replace(r#""x":4"#, r#""x":4294967295"#),
         ] {
             let input = format!("{props}}},");
-            let (value, rest) = row(&input, usize::MAX).unwrap();
+            let (value, rest) = parse(&input, usize::MAX).unwrap();
             assert_eq!(
                 value,
                 serde_json::from_str::<TextGridProps>(&props).unwrap()
@@ -154,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn other_valid_props_use_the_complete_decoder() {
+    fn exceptional_rows_stay_inside_the_grid_decoder() {
         for other in [
             PROPS.replace("abc ", r#"\\\n\"}\u00e9"#),
             PROPS.replace("abc ", r#"\ud83d\ude00"#),
@@ -163,9 +191,38 @@ mod tests {
             PROPS.replace(r#""bold":true"#, r#""bold":false"#),
             PROPS.replace(r#""x":0,"width":4"#, r#""width":4,"x":0"#),
         ] {
-            assert!(row(&other, 4).is_none());
+            assert_eq!(
+                parse(&other, 4).unwrap(),
+                (serde_json::from_str(&other).unwrap(), "")
+            );
             let line = patch(&other);
             assert_eq!(parse_patch(&line).unwrap(), general(&line).unwrap());
+        }
+    }
+
+    #[test]
+    fn blank_simple_and_styled_rows_can_share_one_set() {
+        let mixed = PROPS.replace("]],", r#"],[],[{"x":3,"width":2,"text":"\"],[]","underline":"curly"}],[{"x":0,"width":2,"text":"界"}],[]],"#);
+        for props in [mixed.clone(), PROPS.replace("[[{", "[[],[{")] {
+            let (parsed, tail) = parse(&props, 2).unwrap();
+            assert_eq!(tail, "");
+            assert_eq!(parsed, serde_json::from_str(&props).unwrap());
+            assert_eq!(
+                grid_sets(&patch(&props)).unwrap(),
+                general(&patch(&props)).unwrap()
+            );
+        }
+        for bad in [
+            mixed.replace("curly", "invalid"),
+            mixed.replace("curly\"", "curly\",\"underline\":\"double\""),
+            mixed.replace("],[],", "],,"),
+            mixed.replace("],[]],", "],[],],"),
+            mixed.replace("],[]],", "],[{\"unknown\":0}]],"),
+        ] {
+            let input = patch(&bad);
+            assert!(parse(&bad, 0).is_none(), "{bad}");
+            assert!(parse_patch(&input).is_err(), "{bad}");
+            assert!(general(&input).is_err(), "{bad}");
         }
     }
 
@@ -183,7 +240,7 @@ mod tests {
             "10000000000",
         ] {
             let props = PROPS.replace(r#""x":4"#, &format!(r#""x":{bad}"#));
-            assert!(row(&props, 0).is_none());
+            assert!(parse(&props, 0).is_none());
             assert!(parse_patch(&patch(&props)).is_err(), "{bad}");
         }
         for props in [
@@ -196,19 +253,20 @@ mod tests {
             PROPS.replace("]],", ",]],"),
             PROPS.replace("true", "true0"),
         ] {
-            assert!(row(&props, 0).is_none());
+            assert!(parse(&props, 0).is_none());
             assert!(parse_patch(&patch(&props)).is_err(), "{props}");
         }
     }
 
     #[test]
     fn no_truncation_or_delimiter_edit_bypasses_serde() {
-        for (i, ch) in PROPS.char_indices() {
-            assert!(row(&PROPS[..i], 0).is_none());
+        let props = PROPS.replace("]],", r#"],[],[{"text":"quoted \\"}]],"#);
+        for (i, ch) in props.char_indices() {
+            assert!(parse(&props[..i], 0).is_none());
             for replacement in ["", ",", "]", "}", "\"", "\\", "+", "0", "\t", "\0"] {
-                let mut changed = PROPS.to_owned();
+                let mut changed = props.clone();
                 changed.replace_range(i..i + ch.len_utf8(), replacement);
-                if let Some((parsed, tail)) = row(&changed, 3) {
+                if let Some((parsed, tail)) = parse(&changed, 3) {
                     let value = &changed[..changed.len() - tail.len()];
                     assert_eq!(
                         parsed,

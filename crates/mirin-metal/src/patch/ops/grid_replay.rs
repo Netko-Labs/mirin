@@ -20,7 +20,7 @@ const COLORS: [&str; 6] = ["b5bd68", "f0c674", "81a2be", "b294bb", "8abeb7", "cc
 
 // Match the driver's numeric IDs and field order. Colour changes, a one-cell border,
 // ASCII, a space and a two-cell ideograph recur every eight cells.
-fn row(y: usize, tick: usize) -> String {
+fn line(y: usize, tick: usize) -> String {
     let mut spans = String::new();
     for i in 0..21 {
         let x = i * 8;
@@ -33,22 +33,41 @@ fn row(y: usize, tick: usize) -> String {
         )
         .unwrap();
     }
+    format!(r#"[{spans}{{"x":168,"width":4,"text":"    "}}]"#)
+}
+
+fn grid(y: usize, tick: usize, height: usize) -> String {
+    let lines = (y..ROWS.min(y + height))
+        .map(|index| line(index, tick))
+        .collect::<Vec<_>>()
+        .join(",");
     format!(
-        r##"{{"type":"textgrid","props":{{"id":"{y}","columns":172,"cellWidth":8,"cellHeight":18,"lines":[[{spans}{{"x":168,"width":4,"text":"    "}}]],"size":13,"color":"#e4e8f7"}}}}"##
+        r##"{{"type":"textgrid","props":{{"id":"{y}","columns":172,"cellWidth":8,"cellHeight":18,"lines":[{lines}],"size":13,"color":"#e4e8f7"}}}}"##
     )
 }
 
-fn mount() -> String {
+fn mount(height: usize) -> String {
     let rows = (0..ROWS)
-        .map(|y| format!(r#"{{"type":"view","props":{{"id":"w{y}","height":18,"shrink":false}},"children":[{}]}}"#, row(y, 0)))
+        .step_by(height)
+        .map(|y| {
+            let pixels = (ROWS - y).min(height) * 18;
+            let child = grid(y, 0, height);
+            format!(r#"{{"type":"view","props":{{"id":"w{y}","height":{pixels},"shrink":false}},"children":[{child}]}}"#)
+        })
         .collect::<Vec<_>>()
         .join(",");
     format!(r#"{{"type":"view","props":{{"id":"root","fill":true}},"children":[{rows}]}}"#)
 }
 
-fn update(tick: usize) -> String {
+fn update(tick: usize, height: usize) -> String {
     let sets = (0..ROWS)
-        .map(|y| format!(r#"{{"op":"set","id":"{y}","node":{}}}"#, row(y, tick)))
+        .step_by(height)
+        .map(|y| {
+            format!(
+                r#"{{"op":"set","id":"{y}","node":{}}}"#,
+                grid(y, tick, height)
+            )
+        })
         .collect::<Vec<_>>()
         .join(",");
     format!(r#"{{"patch":[{sets}]}}"#)
@@ -58,15 +77,18 @@ fn update(tick: usize) -> String {
 // to the general decoder. Keep both levels of the driver format under test.
 #[test]
 fn replay_uses_the_driver_grid_decoders() {
-    let wire = update(1);
-    let ops = super::grid_sets(&wire).expect("numeric grid sets");
-    assert_eq!(ops.len(), ROWS);
-    assert_eq!(ops, super::general(&wire).unwrap());
-    for y in 0..ROWS {
-        let node = row(y, 1);
-        let (_, props) = node.split_once(r#""props":"#).unwrap();
-        let (_, rest) = super::grid::row(props, 0).expect("single-line grid");
-        assert_eq!(rest, "}");
+    for height in [1, 8, ROWS] {
+        let wire = update(1, height);
+        let ops = super::grid_sets(&wire).expect("numeric grid sets");
+        assert_eq!(ops.len(), ROWS.div_ceil(height));
+        assert_eq!(ops, super::general(&wire).unwrap());
+        for y in (0..ROWS).step_by(height) {
+            let node = grid(y, 1, height);
+            let (_, props) = node.split_once(r#""props":"#).unwrap();
+            let (parsed, rest) = super::grid::props(props, 0).expect("grid");
+            assert_eq!(rest, "}");
+            assert_eq!(parsed.lines.len(), height.min(ROWS - y));
+        }
     }
 }
 
@@ -83,14 +105,24 @@ fn report(label: &str, mut samples: Vec<u128>) {
 #[test]
 #[ignore = "opt-in measurement of full-screen grid updates in release mode"]
 fn grid_frame_time() {
+    replay(1);
+}
+
+#[test]
+#[ignore = "opt-in measurement of full-screen updates in one grid"]
+fn grid_frame_time_grouped() {
+    replay(ROWS);
+}
+
+fn replay(height: usize) {
     #[cfg(target_os = "macos")]
     let text = sumi_apple::AppleTextSystem::new();
     #[cfg(target_os = "linux")]
     let text = sumi_wgpu::CosmicTextSystem::new("DejaVu Sans");
     let mut cx =
         TestAppContext::build_with_text_system(TestDispatcher::new(0), None, Arc::new(text));
-    let tree = parse_tree(&mount()).expect("grid tree");
-    let updates: Vec<String> = (1..=WARMUP).map(update).collect();
+    let tree = parse_tree(&mount(height)).expect("grid tree");
+    let updates: Vec<String> = (1..=WARMUP).map(|tick| update(tick, height)).collect();
     let (tx, _rx) = mpsc::channel();
     let map = LayoutMap::default();
     let events = EventSender::new(tx, map.clone());

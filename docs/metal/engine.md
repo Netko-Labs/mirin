@@ -84,10 +84,12 @@ A 120 Hz display gives the whole pipeline 8.33 ms between refreshes.
 The host can save work at three different points.
 
 - The [patch reader](../../crates/mirin-metal/src/patch/ops/grid.rs)
-  accepts the renderer's single-line grid form with unsigned cell
-  indices and unescaped strings. Serde decodes the header and any row
-  outside that form. The entire patch must parse before it can change
-  the document. This leaves the wire format and negotiation unchanged.
+  reads one or more rows in the renderer's field order. Simple spans
+  have unsigned cell indices and unescaped strings. Serde decodes the
+  header and retries individual rows with escapes or additional styles.
+  A blank row occupies a line without allocating span storage. The
+  entire patch must parse before it can change the document. This
+  leaves the wire format and negotiation unchanged.
 - The host sizes a grid canvas directly and keeps the wrapper when a
   grid needs opacity. Row canvases created together can share one pen
   at the same scale, cell dimensions and type size. Horizontal positions
@@ -122,8 +124,9 @@ the completed frame. Run it on macOS or Linux from `crates/mirin-metal`.
 cargo test --locked --lib --release grid_frame_time -- --ignored --nocapture --test-threads=1
 ```
 
-Every patch rewrites 43 rows of 172 cells at 2× scale. Each row has
-coloured hex digits, box drawing and double-width characters. A unit test
+Both tests rewrite 43 rows of 172 cells at 2× scale. The first uses one
+grid per row and the grouped test sends the same contents in one grid.
+Each row has coloured hex digits, box drawing and double-width characters. A unit test
 checks the numeric IDs and field order against both grid decoders and
 compares the result with Serde. The replay uses the native text system
 and a test atlas. It warms 64 frames, times the next 640 and checks that
@@ -148,6 +151,24 @@ The totals time each whole frame. Adding stage medians can give a
 different number. This measurement excludes the PTY, React, transport,
 GPU and display. For visible delivery Latty can replay grid updates at
 fixed deadlines and match row markers to compositor timestamps.
+
+### Several rows in one patch
+
+The same Mac ran eight trials of each case below, with each case in
+each position twice. We took the medians of the eight runs and used the
+same fixture in the earlier build. CPU includes setup and warmup.
+
+| Build and grid layout | Decode µs | Frame µs | Frame p95 µs | CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| `172bb2e7`, 43 grids | 114.8 | 598.2 | 623.9 | 460 |
+| Updated reader, 43 grids | 115.7 | 599.7 | 622.5 | 460 |
+| `172bb2e7`, one grid | 241.6 | 572.0 | 598.4 | 440 |
+| Updated reader, one grid | 107.2 | 438.1 | 459.5 | 345 |
+
+For the same single grid, the reader cut decode time by 56% and total
+frame time by 23%. Separate rows still have a benefit when only one
+changes. A set replaces the entire grid, so a typing workload can send
+much less data by keeping independently changing rows separate.
 
 ### Font fallback in the Linux renderer
 
