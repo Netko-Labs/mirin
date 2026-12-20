@@ -3,6 +3,8 @@
 mod grid;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod grid_replay;
+#[cfg(test)]
+mod mixed;
 
 use serde::Deserialize;
 
@@ -54,45 +56,77 @@ fn general(line: &str) -> Result<Vec<PatchOp>, serde_json::Error> {
     serde_json::from_str::<PatchLine>(line).map(|line| line.patch)
 }
 
-/// The renderer often sends a whole screen of textgrid sets. Both tagged
-/// enums buffer a generic copy of the nested spans before deserializing them.
-/// Recognize only the exact envelope emitted by TreeSync, including its
-/// numeric IDs. Grids with an unfamiliar header go through Serde.
-/// A mixed commit or error retries the entire patch.
+/// The renderer often sends a screen of grids alongside a cursor move.
+/// A tagged PatchOp followed by a tagged NodeSpec would buffer every
+/// grid span. Read TreeSync's compact grids directly and let Serde
+/// decode neighbouring operations. On failure, retry the whole patch
+/// before anything reaches the document.
 fn grid_sets(line: &str) -> Option<Vec<PatchOp>> {
     let mut rest = line.strip_prefix(r#"{"patch":["#)?;
-    let mut sets = Vec::new();
-    let mut last_length = 0;
+    let mut ops = Vec::new();
+    let mut last_length = None;
     loop {
-        rest = rest.strip_prefix(r#"{"op":"set","id":""#)?;
-        let (id, tail) = rest.split_once('"')?;
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        rest = tail.strip_prefix(r#","node":{"type":"textgrid","props":"#)?;
-        if !rest.starts_with('{') {
-            return None;
-        }
-        let (props, tail) = match grid::props(rest, last_length) {
-            Some(grid) => grid,
-            None => {
-                let mut stream = serde_json::Deserializer::from_str(rest)
-                    .into_iter::<crate::tree::TextGridProps>();
-                (stream.next()?.ok()?, rest.get(stream.byte_offset()..)?)
+        let (op, tail) = if let Some((id, body)) = grid_header(rest) {
+            let (props, tail) =
+                grid::props(body, last_length.unwrap_or(0)).or_else(|| value(body))?;
+            last_length = Some(props.lines.last().map_or(0, Vec::len));
+            let node = Box::new(NodeSpec::TextGrid { props });
+            (
+                PatchOp::Set {
+                    id: id.to_owned(),
+                    node,
+                },
+                tail.strip_prefix("}}")?,
+            )
+        } else {
+            // Do not deserialize ordinary patches twice. Only search
+            // ahead when the first operation is not a compact grid.
+            if ops.is_empty() && !rest.contains(GRID_PROPS) {
+                return None;
             }
+            sibling(rest)?
         };
-        last_length = props.lines.last().map_or(0, Vec::len);
-        let node = NodeSpec::TextGrid { props };
-        rest = tail.strip_prefix("}}")?;
-        sets.push(PatchOp::Set {
-            id: id.to_owned(),
-            node: Box::new(node),
-        });
-        if rest == "]}" {
-            return Some(sets);
+        ops.push(op);
+        if tail == "]}" {
+            return last_length.map(|_| ops);
         }
-        rest = rest.strip_prefix(',')?;
+        rest = tail.strip_prefix(',')?;
     }
+}
+
+const GRID_PROPS: &str = r#","node":{"type":"textgrid","props":"#;
+
+fn grid_header(input: &str) -> Option<(&str, &str)> {
+    let rest = input.strip_prefix(r#"{"op":"set","id":""#)?;
+    let (id, tail) = rest.split_once('"')?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let body = tail.strip_prefix(GRID_PROPS)?;
+    body.starts_with('{').then_some((id, body))
+}
+
+fn sibling(input: &str) -> Option<(PatchOp, &str)> {
+    let (op, tail) = value::<PatchOp>(input)?;
+    // A cursor can insert a view containing a text leaf. Leave recursive
+    // view trees to the full decoder with its usual JSON nesting limit.
+    let node = match &op {
+        PatchOp::Insert { node, .. } | PatchOp::Set { node, .. } => Some(node.as_ref()),
+        PatchOp::Move { .. } | PatchOp::Remove { .. } => None,
+    };
+    if matches!(node, Some(NodeSpec::View { children, .. })
+        if children.iter().any(|child| matches!(child, NodeSpec::View { .. })))
+    {
+        return None;
+    }
+    Some((op, tail))
+}
+
+#[inline]
+fn value<'a, T: Deserialize<'a>>(input: &'a str) -> Option<(T, &'a str)> {
+    let mut stream = serde_json::Deserializer::from_str(input).into_iter::<T>();
+    let parsed = stream.next()?.ok()?;
+    Some((parsed, input.get(stream.byte_offset()..)?))
 }
 
 #[cfg(test)]
@@ -115,11 +149,11 @@ mod tests {
     }
 
     #[test]
-    fn mixed_or_differently_written_patches_take_the_regular_path() {
+    fn patches_without_a_compact_grid_take_the_regular_path() {
         let first = set("1");
         let last = r#"{"op":"remove","id":"z"}"#;
         let inputs = [
-            format!("{first},{last}"),
+            last.to_owned(),
             set("r1"),
             set(r#"a\"b"#),
             format!(" {first} "),

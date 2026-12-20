@@ -407,13 +407,14 @@ patches change it in place, in order (section "Patches").
   their cells, not glyphs: lines join from row to row at any cell height. Text is
   in the `mono` family. A screen reader hears a grid as one text, a line a
   row. A patch sets a whole node, and a view holding a grid is a retained
-  subtree, so a screen whose rows change apart is a view and a grid a row:
-  one row typed in is one small patch and one row built. For a batch of
-  numeric-ID grid sets in the renderer's exact format, the Rust reader parses
-  each payload straight into the same strict `TextGridProps` type. This
-  avoids buffering every span through two tagged enums. A mixed batch,
-  different spelling or invalid payload goes through the full patch parser.
-  Nothing changes on the wire or in rollback and resync.
+  subtree. A separate grid per row lets a single edit send and rebuild
+  one row. Grouping rows that change together saves work on a full redraw.
+  The Rust reader decodes compact numeric-ID grid sets directly into
+  `TextGridProps`, avoiding two tagged enums per grid. Serde reads
+  [other operations in the same patch](metal/engine.md#redrawing-a-grid-and-moving-the-cursor),
+  including cursor updates. A nested view tree, an unsupported envelope
+  or a failed decode sends the entire patch through the general parser.
+  Wire format, operation order, rollback and resync stay the same.
   A 172 × 43 screen
   of four-character spans, all of it new 60 times a second, took 4.2 ms a
   frame and 32% of a core against 10 ms and 70% as a view and a text a span;

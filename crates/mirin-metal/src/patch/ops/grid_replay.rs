@@ -46,8 +46,16 @@ fn grid(y: usize, tick: usize, height: usize) -> String {
     )
 }
 
-fn mount(height: usize) -> String {
-    let rows = (0..ROWS)
+// One view over the bottom row, as in a terminal with a moving block cursor.
+fn caret(tick: usize) -> String {
+    let left = (tick % 172) * 8;
+    format!(
+        r##"{{"type":"view","props":{{"id":"90","width":8,"height":18,"absolute":true,"top":756,"left":{left},"background":"#cc4c15"}}}}"##
+    )
+}
+
+fn mount(height: usize, cursor: bool) -> String {
+    let mut rows = (0..ROWS)
         .step_by(height)
         .map(|y| {
             let pixels = (ROWS - y).min(height) * 18;
@@ -56,11 +64,14 @@ fn mount(height: usize) -> String {
         })
         .collect::<Vec<_>>()
         .join(",");
+    if cursor {
+        write!(rows, ",{}", caret(0)).unwrap();
+    }
     format!(r#"{{"type":"view","props":{{"id":"root","fill":true}},"children":[{rows}]}}"#)
 }
 
-fn update(tick: usize, height: usize) -> String {
-    let sets = (0..ROWS)
+fn update(tick: usize, height: usize, cursor: bool) -> String {
+    let mut sets = (0..ROWS)
         .step_by(height)
         .map(|y| {
             format!(
@@ -70,6 +81,9 @@ fn update(tick: usize, height: usize) -> String {
         })
         .collect::<Vec<_>>()
         .join(",");
+    if cursor {
+        write!(sets, r#",{{"op":"set","id":"90","node":{}}}"#, caret(tick)).unwrap();
+    }
     format!(r#"{{"patch":[{sets}]}}"#)
 }
 
@@ -77,8 +91,12 @@ fn update(tick: usize, height: usize) -> String {
 // to the general decoder. Keep both levels of the driver format under test.
 #[test]
 fn replay_uses_the_driver_grid_decoders() {
+    let moving = update(1, 8, true);
+    let ops = super::grid_sets(&moving).expect("grids with a cursor");
+    assert_eq!(ops.len(), ROWS.div_ceil(8) + 1);
+    assert_eq!(ops, super::general(&moving).unwrap());
     for height in [1, 8, ROWS] {
-        let wire = update(1, height);
+        let wire = update(1, height, false);
         let ops = super::grid_sets(&wire).expect("numeric grid sets");
         assert_eq!(ops.len(), ROWS.div_ceil(height));
         assert_eq!(ops, super::general(&wire).unwrap());
@@ -105,24 +123,32 @@ fn report(label: &str, mut samples: Vec<u128>) {
 #[test]
 #[ignore = "opt-in measurement of full-screen grid updates in release mode"]
 fn grid_frame_time() {
-    replay(1);
+    replay(1, false);
 }
 
 #[test]
 #[ignore = "opt-in measurement of full-screen updates in one grid"]
 fn grid_frame_time_grouped() {
-    replay(ROWS);
+    replay(ROWS, false);
 }
 
-fn replay(height: usize) {
+#[test]
+#[ignore = "opt-in measurement of grouped updates with a moving cursor"]
+fn grid_frame_time_moving_caret() {
+    replay(8, true);
+}
+
+fn replay(height: usize, cursor: bool) {
     #[cfg(target_os = "macos")]
     let text = sumi_apple::AppleTextSystem::new();
     #[cfg(target_os = "linux")]
     let text = sumi_wgpu::CosmicTextSystem::new("DejaVu Sans");
     let mut cx =
         TestAppContext::build_with_text_system(TestDispatcher::new(0), None, Arc::new(text));
-    let tree = parse_tree(&mount(height)).expect("grid tree");
-    let updates: Vec<String> = (1..=WARMUP).map(|tick| update(tick, height)).collect();
+    let tree = parse_tree(&mount(height, cursor)).expect("grid tree");
+    let updates: Vec<String> = (1..=WARMUP)
+        .map(|tick| update(tick, height, cursor))
+        .collect();
     let (tx, _rx) = mpsc::channel();
     let map = LayoutMap::default();
     let events = EventSender::new(tx, map.clone());
