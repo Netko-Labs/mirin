@@ -149,6 +149,44 @@ different number. This measurement excludes the PTY, React, transport,
 GPU and display. For visible delivery Latty can replay grid updates at
 fixed deadlines and match row markers to compositor timestamps.
 
+### Font fallback in the Linux renderer
+
+A missing glyph can make Cosmic Text search the installed fonts again
+for every new row. An otherwise identical line with a changed counter
+does not hit the complete line cache. Sumi's
+[word cache](../../forks/sumi/crates/sumi-wgpu/src/cosmic_text_system/words.rs)
+keeps the glyphs and advances of short non-ASCII words and blanks. A hit
+copies the result, shifting the glyphs' byte indices to the word's new
+location. This also reuses the result of an unsuccessful font search.
+
+The cache holds at most 128 words of up to 32 bytes each for one set of
+font attributes. Adding fonts clears it. Lines over 512 bytes, ASCII-only
+lines, mixed styles, control characters, bidirectional runs and punctuation
+that can form a ligature across a break keep the full shaping path.
+The [tests](../../forks/sumi/crates/sumi-wgpu/src/cosmic_text_system/words/tests.rs)
+compare shaped glyphs, font IDs, advances and byte ranges with Cosmic Text
+and check invalidation when new fonts become available.
+
+We ran `grid_frame_time` on Linux ARM64 with Rust 1.99.0, DejaVu
+Sans Mono and the same 172 × 43 input as above. With Noto CJK present,
+four alternating release pairs gave these medians in ms. This was a
+Debian container on the M3 Pro with concurrent build work. These
+measurements cover scene construction without presentation.
+
+| Font coverage | Build | Frame median | Frame p95 |
+| --- | --- | ---: | ---: |
+| Noto CJK installed | `7a506b11` | 4.516 | 8.356 |
+| Noto CJK installed | Reused words | 2.435 | 5.039 |
+| No face for 界 | `7a506b11` | 433.312 | 570.229 |
+| No face for 界 | Reused words | 2.059 | 2.273 |
+
+The last two rows are one run each with 380 faces listed by fontconfig
+and no match for `fc-list ':charset=754c'`. They illustrate the cost of
+repeating a failed search. A machine with coverage should use the first
+two rows for comparison. To reproduce, check the installed fonts with
+`fc-match monospace` and `fc-list ':charset=754c'` before running both
+binaries under the same font configuration.
+
 ### Frame construction with Bun 1.5 (2026-12-19)
 
 We compared `350d7b01` with `10d9d709` on the same M3 Pro. Latty sent

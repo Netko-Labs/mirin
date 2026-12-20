@@ -71,11 +71,13 @@ changes) run from here, on Linux, and CI's `metal` job runs them:
 
 ```sh
 cd forks/sumi
-cargo test --locked --workspace --lib --tests   # 620 tests, 3 ignored
+cargo test --locked --workspace --lib --tests
+cargo test --locked -p sumi-wgpu --lib   # font fallback, atlas and renderer tests
 ```
 
-`--workspace` matters: the platform crates' tests need `sumi`'s
-`test-support`, which only the whole workspace turns on. This workspace has
+Use `--workspace` for the full suite so the platform tests share Sumi's
+`test-support` feature. The WGPU backend also enables it as a development
+dependency, so its tests can run alone. This workspace has
 a `Cargo.lock` of its own for them (the crates' dev-dependencies are not in
 `crates/mirin-metal`'s); when a manifest here changes, bring it up to date
 with `cargo metadata --format-version 1 > /dev/null` and commit it. It
