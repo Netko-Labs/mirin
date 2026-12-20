@@ -1117,7 +1117,10 @@ node stress bench a card's highlight is ~0.2 KB instead of 1.3 MB (5b).
   list holding one is left out whole: its entries are read by position), and
   half of a surrogate pair in a string goes out as U+FFFD. (JSON would write
   `null` for the first two and a `\ud83d` escape for the third; the host
-  takes neither.) The host still does not answer a line it rejects with
+  takes neither.) The driver checks the delimiters around `null` in compact
+  JSON before rewriting a line. A terminal printing the word `null` can
+  send its grid in one pass. Text such as `[null]` still takes the slower
+  path and keeps its contents. The host still does not answer a line it rejects with
   `resync`: a third-party driver that sends one is out of step until a later
   patch fails to apply.
 - **Suspense.** A boundary shows its fallback and then what it waited for.
