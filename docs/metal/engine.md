@@ -84,9 +84,10 @@ A 120 Hz display gives the whole pipeline 8.33 ms between refreshes.
 The host can save work at three different points.
 
 - The [patch reader](../../crates/mirin-metal/src/patch/ops/grid.rs)
-  reads one or more rows in the renderer's field order. Simple spans
-  have unsigned cell indices and unescaped strings. Serde decodes the
-  header and retries individual rows with escapes or additional styles.
+  reads one or more rows in the renderer's field order. It scans
+  unsigned cell indices and unescaped strings directly. Serde reads
+  header values, escaped strings, underline details and opacity. A
+  different field order within a span retries just that row.
   A blank row occupies a line without allocating span storage. The
   entire patch must parse before it can change the document. This
   leaves the wire format and negotiation unchanged.
@@ -208,6 +209,38 @@ The moving-cursor workload used 46% less CPU. Drawing still took about
 crossed spaces and double-width cells as all 43 rows changed. Median
 decode time over eight runs fell from 526.9 to 112.2 µs. A cursor moving
 on its own took 1.6 and 1.8 µs respectively.
+
+### Quotes, links and dimmed output
+
+One escaped string in a log entry or an underline late in a row used
+to cost two passes over its earlier spans. The compact reader now lets
+Serde read the string from its opening quote or a single style value.
+The host also accepts the opacity at the end of the grid without
+reading the lines again. The [renderer test](../../packages/mirin-metal/test/text-grid.test.ts)
+checks the field order used for this path. The [host tests](../../crates/mirin-metal/src/patch/ops/grid/tests.rs)
+compare decorated rows with Serde and reject malformed escapes,
+truncation, invalid numbers and repeated properties.
+
+The [headless replay](#from-a-patch-to-a-new-scene) includes two more
+versions of the moving cursor case. For each we changed the four trailing
+cells on all 43 rows. One ends with the literal text `"ok"`, the other
+with `link` underlined at 60% opacity. The control ends with four spaces.
+We ran the same fixtures on `540bb6fd` and the updated reader on the
+same Mac. Each row reports the median of eight release runs. For each
+case the new build ran first four times. CPU covers process startup,
+64 warmup frames and 640 measured frames.
+
+| End of row | Decode µs | Frame µs | Frame p95 µs | Process CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| Quoted text | 341.2 → 81.5 | 700.0 → 441.9 | 711.1 → 448.9 | 530 → 345 |
+| Dim link | 344.6 → 80.5 | 705.4 → 442.9 | 713.3 → 450.0 | 540 → 350 |
+| Spaces | 86.2 → 80.0 | 437.4 → 433.2 | 443.5 → 440.6 | 340 → 340 |
+
+In a separate Latty recording we wrote an underlined, dimmed `"ok"`
+to the last four cells and moved the cursor as the screen changed.
+The median time to parse and drop a patch fell from 385.5 to 107.4 µs
+for a full screen and from 9.4 to 3.0 µs for a single row. Moving just
+the cursor took 1.8 µs on both. That test excludes drawing and display.
 
 ### Font fallback in the Linux renderer
 

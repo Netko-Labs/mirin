@@ -410,7 +410,9 @@ patches change it in place, in order (section "Patches").
   subtree. A separate grid per row lets a single edit send and rebuild
   one row. Grouping rows that change together saves work on a full redraw.
   The Rust reader decodes compact numeric-ID grid sets directly into
-  `TextGridProps`, avoiding two tagged enums per grid. Serde reads
+  `TextGridProps`, avoiding two tagged enums per grid. It reads
+  [escaped text and styles](metal/engine.md#quotes-links-and-dimmed-output)
+  without restarting the row. Serde reads
   [other operations in the same patch](metal/engine.md#redrawing-a-grid-and-moving-the-cursor),
   including cursor updates. A nested view tree, an unsupported envelope
   or a failed decode sends the entire patch through the general parser.
