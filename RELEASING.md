@@ -2,7 +2,7 @@
 
 Releases are cut by pushing a `v*` tag from a commit already merged into `main`;
 GitHub Actions builds the native artifacts and publishes to the registry.
-Nothing is published until you tag.
+The separate Metal prereleases are described below.
 
 ## One-time setup
 
@@ -49,9 +49,23 @@ published.
 Each package is packed with `bun pm pack` and uploaded with `bun publish
 <tarball>` using `NPM_CONFIG_TOKEN`. Stable versions use the `latest` registry
 tag. Prereleases use their channel (`alpha`, `beta`, `rc`, and so on); unknown
-prerelease channels use `next`, so a prerelease can never replace `latest`.
+prerelease channels use `next`. Check both tags after a first publication.
 
 Pre-release tags (`-alpha`/`-beta`) are marked as GitHub pre-releases.
+
+## Metal libraries
+
+`@mirinjs/metal` and `@mirinjs/metal-ui` have independent versions outside
+the platform release. Bump every changed library in its merge and update
+Metal UI's exact Metal dependency when Metal changes. Run `bun install`,
+`bun scripts/check-library-versions.ts BASE`, typecheck and tests.
+Update the corresponding Dashi pins and lockfile together.
+
+After approval, pack and verify the two packages independently. Publish
+Metal first, then Metal UI with `npm publish ARCHIVE --access public --tag next`.
+Check both dist-tags and install the exact versions in an empty directory.
+npm also set `latest` on the first releases even with `--tag next`.
+The Rust host remains separate.
 
 ## What ships where
 
