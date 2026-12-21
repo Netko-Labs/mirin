@@ -1,5 +1,11 @@
 # Latty at 120 Hz
 
+The [follow-up on latency](latty-latency.md) repeats the host test,
+compares complete builds and checks CPU with capture off. We corrected
+the key probe after finding that the old one wrote in bursts while
+waiting for input. The separate 60 and 120 Hz redraw tests below used
+their own clocks.
+
 The [interactive comparison](latty-120.html) covers the live app and
 a direct replay. See [how Latty renders the terminal](latty.html#system)
 for the path from the PTY through React to [Sumi](engine.md).

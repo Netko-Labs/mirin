@@ -1,0 +1,152 @@
+# Latency from the PTY to the compositor
+
+On a 120 Hz Mac display, Latty's wide window showed 119.48 distinct
+updates per second after the changes. Median time to first observation
+fell from 29.59 to 16.42 ms. Much of the difference came from
+[when Sumi draws](engine.md#presenting-a-changed-window-on-macos)
+and how long submitted frames wait. The new app used more CPU
+during sustained 120 Hz output. Typing at rest changed little.
+
+## Whole app
+
+Six pairs per grid alternated the launch order. Each build received
+7,200 full-screen writes per grid. The clock starts before a PTY
+write and ends when ScreenCaptureKit reports the first compositor
+display time of that marker. The median and p95 pool visible markers.
+Seen/s and the two-refresh deadline count every scheduled write.
+CPU columns report median milliseconds per second over launches,
+with capture off. One fully busy core uses 1,000 ms/s.
+
+| Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 × 43 | Before | 7,082 | 118.033 | 29.59 | 35.51 | 5.90% | 202.7 | 392.9 |
+| 172 × 43 | Updated | 7,169 | 119.483 | 16.42 | 23.15 | 52.03% | 201.1 | 399.0 |
+| 93 × 23 | Before | 7,118 | 118.633 | 21.01 | 29.11 | 12.92% | 216.8 | 341.9 |
+| 93 × 23 | Updated | 7,175 | 119.583 | 16.04 | 19.93 | 66.56% | 235.8 | 369.8 |
+
+Median delay fell in all twelve pairs, and p95 fell in nine. The
+updated app missed 31 markers on the wide grid and 25 at the default
+size. No 120 Hz write in the updated build appeared within 8.33 ms.
+A rate close to 120 updates per second can coexist with several
+updates in flight. We did not measure physical scanout or panel response.
+
+At 60 Hz the full-screen median changed from 13.03 to 12.76 ms
+on the wide grid and 11.31 to 11.59 ms on the default grid.
+App CPU fell from 296.1 to 271.3 and 266.7 to 264.4 ms/s respectively.
+At 120 Hz app RSS changed from 166.6 to 165.8 MiB and 154.5 to
+152.8 MiB. The physical footprints changed by less than 0.5 MiB.
+
+## Same driver and engine, different Rust host
+
+These four pairs per grid used the updated engine and driver throughout.
+Each host received 4,800 writes per grid. The control is the release
+just before the transport and scheduling changes. Only the driver
+uses the new transport code.
+
+| Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 × 43 | Before | 4,780 | 119.500 | 31.68 | 36.17 | 5.56% | 196.2 | 385.8 |
+| 172 × 43 | Updated | 4,771 | 119.275 | 17.04 | 21.92 | 33.23% | 230.1 | 445.4 |
+| 93 × 23 | Before | 4,796 | 119.900 | 26.72 | 32.62 | 0.06% | 235.5 | 372.0 |
+| 93 × 23 | Updated | 4,784 | 119.600 | 18.82 | 21.91 | 5.42% | 261.9 | 406.3 |
+
+The median fell in all eight pairs and the p95 fell in seven. The
+change cost nine visible IDs on the wide grid and twelve on the
+default grid. The default grid's 16.67 ms share for identical updated
+binaries was 5.42% here and 66.56% in the whole-app comparison.
+A different phase between the producer and display can put most
+of a launch on the other side of a deadline. Compare pairs within
+each experiment.
+
+The [earlier trace](latty-120.md#how-much-time-a-frame-spends-waiting)
+locates the waits. The median time to acquire a drawable fell from
+6.37 to 0.03 ms. More of the wait now happens before drawing, while
+the host can still accept a newer patch. Median time from submission
+to the compositor fell from 19.14 to 10.84 ms. The instrumented
+trace includes engine changes and cannot isolate the effect of
+the host on its own.
+
+## CPU in separate launches
+
+We repeated each comparison in eight fresh pairs with capture off,
+without posting keys. These are median CPU times in ms/s for the
+120 Hz phase. Host M inst/s counts millions of instructions per
+second in the Rust GUI process.
+
+| Comparison | Build | App CPU | Host CPU | Host M inst/s |
+| --- | --- | ---: | ---: | ---: |
+| Wide app | Before | 367.3 | 183.9 | 1,054.2 |
+| Wide app | Updated | 384.9 | 193.1 | 1,103.2 |
+| Default app | Before | 292.5 | 182.4 | 453.9 |
+| Default app | Updated | 315.9 | 201.5 | 477.6 |
+| Wide host | Before | 377.5 | 191.4 | 1,108.2 |
+| Wide host | Updated | 383.9 | 195.0 | 1,104.4 |
+| Default host | Before | 397.9 | 258.8 | 477.8 |
+| Default host | Updated | 401.9 | 260.4 | 477.1 |
+
+On the wide grid the updated app used more CPU in every pair.
+On the default grid its median CPU rose 8.0%. Changing only the host
+increased median app CPU by 1.7% and 1.0% on the two grids.
+The large increase on the default grid in the [first four pairs](latty-120.md)
+did not recur. In that repeat app CPU changes ranged from −70.7
+to +71.9 ms/s across pairs. Host instructions differed by less than
+0.5% on both grids in the host comparison. Core placement and
+energy use were outside the test.
+
+## Typing during output
+
+The original macOS probe used `poll` on `/dev/tty`. This returned
+`POLLNVAL`, so the next read blocked until a key arrived and the
+scheduled background writes arrived in bursts. The old key-under-load
+numbers describe those bursts. The frame producer for the other
+workloads used independent deadlines.
+
+The new probe uses `pselect` and records each background write. Over
+24 launches in the whole-app comparison, 3,945 writes gave a median
+interval close to 16.6 ms in each group. One interval exceeded
+33.33 ms. Each build received 180 targeted keys at rest and 180
+during redraws per grid. Timing starts at the synthetic key post.
+
+| Grid | Median at rest, ms | Median during output, ms | p95 during output, ms |
+| --- | ---: | ---: | ---: |
+| 172 × 43 | 11.07 → 11.26 | 20.01 → 19.58 | 28.46 → 27.77 |
+| 93 × 23 | 10.86 → 10.91 | 18.48 → 18.58 | 27.25 → 26.61 |
+
+We traced another 60 keys per condition in two wide launches.
+With output running, the median time from event post to the native
+key handler was 6.08 ms. From there through the host output thread,
+Bun and the PTY engine to the test program took 0.59 ms. From
+receipt to the visible echo took 11.37 ms. Each value describes
+one segment. The median over the complete path was 19.14 ms.
+The trace adds instrumentation, and the first segment includes
+macOS event delivery.
+
+## Reproduce the comparisons
+
+We used macOS 27.0.1 on an M3 Pro with a 2× 120 Hz display,
+Bun 1.5.0 and Rust 1.99.0. These are the SHA-256 prefixes for the
+compiled drivers, PTY engines and release hosts.
+
+| Build | Latty driver | Latty engine | Mirin host |
+| --- | --- | --- | --- |
+| Before | `f7acb2dc9d62` | `14445482c559` | `b8da76751be4` |
+| Updated | `721b6e5c3663` | `70b667841ef1` | `3091fb851ac3` |
+| Host control | `721b6e5c3663` | `70b667841ef1` | `ca5eb0cec014` |
+
+The earlier bundle used Latty code at `0f0d5f8` and Mirin `3640fe94`.
+The updated driver uses Mirin `c09988e6` with Latty `582a064`.
+That version avoids a second serialization pass on terminal text
+containing the word `null`. The test stream did not contain that word.
+The engine at `8410bc5` collects split writes for up to 200 µs and
+allows a visible PTY update to arrive early without advancing the
+following deadline. Build the updated host at `d9a50f21` and
+the control at `431fbb1b`.
+
+Run the [paired desktop test](latty-120.md#repeat-the-live-comparison)
+with the corrected Latty probe at `375987e` or later. For the full app
+set all three `LATTY_BASE_*` paths to the earlier bundle and use six
+rounds. For the host comparison change only `LATTY_BASE_HOST` from the
+updated bundle and use four rounds. Start with `base,aot` on the
+wide grid and `aot,base` on the default grid. For CPU-only repeats,
+reverse each starting order, remove `--visual-only --long-visual`
+and use eight rounds.
