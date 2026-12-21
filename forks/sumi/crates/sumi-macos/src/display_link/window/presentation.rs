@@ -44,10 +44,9 @@ impl Presentation {
             .is_some_and(|at| now.duration_since(at) <= self.period * 3 / 2)
     }
 
-    // With consecutive draws, allow the next invalidation to arrive up
-    // to half a period early. Charge it to its original refresh slot.
-    // A paused link can start a burst locally. Once the clock has a
-    // deadline, pausing the link cannot give the window another slot.
+    // mirin: a paused link can start a burst locally. Once a deadline
+    // exists, either link state can draw up to half a period early.
+    // Charge the draw to its original slot so pausing adds no extra frame.
     pub(super) fn ready(&self, now: Instant, paused: bool) -> bool {
         self.next.map_or(paused, |due| now + self.period / 2 >= due)
     }
