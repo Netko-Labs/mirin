@@ -6,6 +6,8 @@ fell from 29.59 to 16.42 ms. Much of the difference came from
 [when Sumi draws](engine.md#presenting-a-changed-window-on-macos)
 and how long submitted frames wait. The new app used more CPU
 during sustained 120 Hz output. Typing at rest changed little.
+A [later display link change](#typing-during-continuous-output)
+reduced typing delay during continuous output.
 
 ## Whole app
 
@@ -120,6 +122,71 @@ receipt to the visible echo took 11.37 ms. Each value describes
 one segment. The median over the complete path was 19.14 ms.
 The trace adds instrumentation, and the first segment includes
 macOS event delivery.
+
+## Typing during continuous output
+
+We changed when Sumi pauses the macOS display link and repeated
+the test on 21 December. The control already had the presentation
+clock and Metal queue handling described above. Both sides used
+the same compiled driver and PTY engine. We alternated the two
+release hosts for four pairs on each grid.
+
+Each launch posted 30 keys at rest, 30 during 60 Hz output and
+30 during 120 Hz output in the same foreground window. The
+observer waited for each echo before scheduling the next key.
+Here are the median and p95 from key post to the compositor in ms.
+
+| Grid | Build | Idle | During 60 Hz | During 120 Hz |
+| --- | --- | ---: | ---: | ---: |
+| 172 × 43 | Previous | 10.58 / 15.86 | 20.54 / 28.84 | 31.34 / 44.73 |
+| 172 × 43 | Updated | 10.97 / 20.11 | 16.46 / 27.61 | 23.78 / 35.68 |
+| 93 × 23 | Previous | 10.50 / 18.37 | 18.64 / 26.97 | 27.37 / 36.95 |
+| 93 × 23 | Updated | 10.77 / 17.74 | 15.20 / 23.62 | 24.21 / 35.80 |
+
+Median typing delay fell in all eight pairs during
+60 Hz output and six of eight at 120 Hz. The p95
+fell in seven and six respectively. At rest, median delay rose
+0.39 ms on the wide grid and 0.27 ms at the default size.
+The wide grid's idle p95 also rose by 4.25 ms.
+
+At 120 Hz the median time from posting the key until the program
+read it changed from 6.30 to 3.49 ms on the wide grid and
+from 6.73 to 3.07 ms at the default size. At 60 Hz the
+same segment changed from 5.72 to 1.51 ms and from 5.28 to 1.94 ms.
+The time to show the reply can move independently of input delivery.
+
+Each host also received 4,800 full-screen updates per grid at 120 Hz
+with no key events. CPU is in ms/s during the separate capture-free
+part of each launch.
+
+| Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 × 43 | Previous | 4,772 | 119.300 | 19.32 | 24.85 | 32.15% | 252.8 | 483.9 |
+| 172 × 43 | Updated | 4,786 | 119.650 | 19.33 | 22.14 | 1.17% | 197.0 | 392.3 |
+| 93 × 23 | Previous | 4,734 | 118.350 | 18.14 | 26.67 | 32.19% | 269.7 | 414.0 |
+| 93 × 23 | Updated | 4,771 | 119.275 | 19.45 | 21.61 | 34.40% | 196.2 | 316.1 |
+
+The updated host showed 51 more markers over the two grids. The
+p95 improved in six of eight pairs. The median was nearly unchanged
+on the wide grid and rose 1.31 ms on the default grid. On the wide
+grid, just 1.17% of updated writes met the two-refresh deadline.
+The alignment between the writer and the display matters at this rate.
+The shorter p95 does not guarantee more writes by a fixed deadline.
+
+App CPU time fell in seven of the eight 120 Hz pairs. Host instructions
+per second changed by less than 1% in each grid's median. At 60 Hz
+the app used 12.0% less CPU time on the wide grid and 14.5% more
+at the default size. Treat these CPU differences as observations
+from these launches. Processor scheduling also affects time per
+instruction.
+
+To repeat this comparison, use Latty's probe at `0622d42` with
+`--busy-hz=both` in addition to the host comparison options below.
+Use the updated driver and engine from the table below, host
+`3091fb851ac3` as the previous build and `75092afbfa7b` for the
+new host. Start with `base,aot` on the wide grid and `aot,base`
+at the default size. The earlier tests on this page used one
+background rate.
 
 ## Reproduce the comparisons
 

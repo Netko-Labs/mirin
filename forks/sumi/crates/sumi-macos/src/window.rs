@@ -2883,6 +2883,10 @@ extern "C" fn handle_key_event(
 
     match event {
         PlatformInput::KeyDown(key_down_event) => {
+            // mirin: the per-window clock only needs the time of the key.
+            if let FrameSource::Window(frames) = &lock.frame_source {
+                frames.record_key();
+            }
             // For certain keystrokes, macOS will first dispatch a "key equivalent" event.
             // If that event isn't handled, it will then dispatch a "key down" event. GPUI
             // makes no distinction between these two types of events, so we need to ignore

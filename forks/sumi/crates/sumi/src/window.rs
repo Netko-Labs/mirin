@@ -2301,6 +2301,9 @@ impl Window {
                         if window.invalidator.is_dirty()
                             || !window.next_frame_callbacks.borrow().is_empty()
                             || window.scene_animation_interval.get().is_some()
+                            // mirin: the macOS link can stay paused on a
+                            // single draw. Keep the high-rate input tail.
+                            || (cfg!(target_os = "macos") && high_rate_input)
                         {
                             window.platform_window.schedule_frame();
                         }
