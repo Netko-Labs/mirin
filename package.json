@@ -21,6 +21,7 @@
     "@types/bun": "^1.5.0"
   },
   "overrides": {
+    "hast-util-raw": "^9.2.2",
     "postcss": "^8.5.25",
     "nanoid": "^3.3.17",
     "semver": "^6.3.2",
