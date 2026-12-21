@@ -455,6 +455,18 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        self.draw_with_presentation(scene, || None::<fn()>);
+    }
+
+    /// mirin: the macOS window can observe presentation without retaining
+    /// the drawable or blocking the main thread. Metal chooses the thread.
+    /// Count only successful, asynchronous draws. A resize or an error
+    /// must not leave a presentation permanently outstanding.
+    pub fn draw_with_presentation<F: Fn() + Send + Sync + 'static>(
+        &mut self,
+        scene: &Scene,
+        track: impl FnOnce() -> Option<F>,
+    ) {
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
@@ -492,6 +504,15 @@ impl MetalRenderer {
             command_buffer.waitUntilScheduled();
             drawable.present();
         } else {
+            if let Some(presented) = track() {
+                let block =
+                    RcBlock::new(move |_: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                        presented();
+                    });
+                // SAFETY: the live block matches MTLDrawablePresentedHandler.
+                // Metal copies it, and it owns only thread-safe, static data.
+                unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&block)) };
+            }
             command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
             command_buffer.commit();
         }
@@ -1728,7 +1749,9 @@ mod tests {
         renderer.draw(&Scene::default());
         renderer.set_presents_with_transaction(true);
         renderer.update_drawable_size(size(DevicePixels(80), DevicePixels(72)));
-        renderer.draw(&Scene::default());
+        renderer.draw_with_presentation(&Scene::default(), || -> Option<fn()> {
+            panic!("a synchronous resize cannot enqueue presentation feedback");
+        });
         renderer.set_presents_with_transaction(false);
         let image = renderer.render_to_image(&Scene::default())?;
         assert_eq!(image.dimensions(), (80, 72));

@@ -7,7 +7,13 @@ use objc2::{
 use objc2_app_kit::NSWindow;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::CADisplayLink;
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    time::{Duration, Instant},
+};
+
+mod presentation;
+use presentation::Presentation;
 
 struct Tick {
     callback: Box<dyn Fn()>,
@@ -35,6 +41,8 @@ define_class!(
 
 pub(crate) struct WindowLink {
     link: Retained<CADisplayLink>,
+    // mirin: a fresh source gets its own queue and refresh interval.
+    presentation: Option<Presentation>,
     _main: MainThreadMarker,
 }
 
@@ -57,7 +65,16 @@ impl WindowLink {
         // SAFETY: the marker guarantees we are on the main run loop, which
         // outlives this source. Common modes include drag tracking.
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
-        Self { link, _main: main }
+        let presentation = window
+            .screen()
+            .map(|screen| screen.maximumFramesPerSecond())
+            .filter(|hz| *hz > 60)
+            .map(|hz| Presentation::new(Duration::from_secs(1) / hz as u32));
+        Self {
+            link,
+            presentation,
+            _main: main,
+        }
     }
 
     pub(crate) fn set_paused(&self, value: bool) {
@@ -75,20 +92,32 @@ impl Drop for WindowLink {
     }
 }
 
+// mirin: the first request sets the kind of work. App::flush_effects
+// also asks for a tick for an already dirty window, and an animation
+// request can be followed by the invalidator's generic wakeup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Demand {
+    #[default]
+    Idle,
+    Redraw,
+    Tick,
+}
+
 // mirin: a native tick can beat a posted main-queue turn. Consume the
-// request at the start of either callback. Only new requests during the
-// callback should keep the link running if it has nothing to present.
+// request at the start of either callback so a turn cannot run twice.
 #[derive(Default)]
 pub(crate) struct WindowFrames {
     source: RefCell<Option<WindowLink>>,
     local: Cell<bool>,
-    woken: Cell<bool>,
+    demand: Cell<Demand>,
+    in_callback: Cell<bool>,
     drew: Cell<bool>,
 }
 
 impl WindowFrames {
     pub(crate) fn replace(&self, source: Option<WindowLink>) {
         self.begin_frame();
+        self.in_callback.set(false);
         drop(self.source.replace(source));
     }
 
@@ -96,19 +125,35 @@ impl WindowFrames {
         self.source.borrow().is_some()
     }
 
-    /// True exactly once when invalidation resumes an idle display link.
+    /// True once when a dirty window can present on the main queue.
     /// A request for an animation tick should always wait for that tick.
     pub(crate) fn wake(&self, allow_local: bool) -> bool {
-        self.woken.set(true);
-        let source = self.source.borrow();
-        if let Some(link) = source.as_ref()
-            && link.is_paused()
-        {
-            link.set_paused(false);
-            self.local.set(allow_local);
-            return allow_local;
+        let pending = self.demand.get() != Demand::Idle;
+        if !pending {
+            self.demand.set(if allow_local {
+                Demand::Redraw
+            } else {
+                Demand::Tick
+            });
         }
-        false
+        let source = self.source.borrow();
+        let Some(link) = source.as_ref() else {
+            return false;
+        };
+        if link.is_paused() {
+            link.set_paused(false);
+        } else if !allow_local
+            || pending
+            || self.in_callback.get()
+            || !link
+                .presentation
+                .as_ref()
+                .is_some_and(|queue| queue.ready(Instant::now()))
+        {
+            return false;
+        }
+        self.local.set(allow_local);
+        allow_local
     }
 
     pub(crate) fn local_frame_pending(&self) -> bool {
@@ -116,22 +161,54 @@ impl WindowFrames {
     }
 
     pub(crate) fn begin_frame(&self) {
+        self.in_callback.set(true);
         self.local.set(false);
-        self.woken.set(false);
+        self.demand.set(Demand::Idle);
         self.drew.set(false);
     }
 
+    // mirin: only coalesce work begun by an invalidation. Leave the
+    // source running and the demand intact until the next tick.
+    pub(crate) fn defer_redraw(&self) -> bool {
+        if self.demand.get() == Demand::Redraw
+            && let Ok(mut source) = self.source.try_borrow_mut()
+            && let Some(link) = source.as_mut()
+            && let Some(queue) = &mut link.presentation
+            && queue.defer(Instant::now())
+        {
+            self.local.set(false);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn track_draw(&self) -> Option<impl Fn() + Send + Sync + use<>> {
+        let mut source = self.source.try_borrow_mut().ok()?;
+        let queue = source.as_mut()?.presentation.as_mut()?;
+        queue.submit(Instant::now())
+    }
+
     pub(crate) fn presented(&self) {
+        // mirin: App::flush_effects can request a tick while the current
+        // dirty frame is still being prepared. This draw satisfies that
+        // request. Sumi re-arms any animation callbacks after presentation.
+        if self.in_callback.get() && self.demand.get() == Demand::Tick {
+            self.demand.set(Demand::Idle);
+        }
         self.drew.set(true);
     }
 
     fn idle(&self) -> bool {
-        !self.woken.get() && !self.drew.get()
+        self.demand.get() == Demand::Idle && !self.drew.get()
     }
 
     pub(crate) fn end_frame(&self) {
+        self.in_callback.set(false);
         if self.idle()
             && let Some(source) = self.source.borrow().as_ref()
+            // mirin: keep the link live between consecutive fast draws.
+            // An empty tick after the burst pauses it.
+            && !source.presentation.as_ref().is_some_and(|queue| queue.active(Instant::now()))
         {
             source.set_paused(true);
         }
@@ -143,7 +220,7 @@ impl WindowFrames {
             "kind": "CADisplayLink",
             "attached": source.is_some(),
             "paused": source.as_ref().map(WindowLink::is_paused),
-            "woken": self.woken.get(),
+            "woken": self.demand.get() != Demand::Idle,
             "local_frame_pending": self.local_frame_pending(),
         })
     }
@@ -152,6 +229,38 @@ impl WindowFrames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_follow_up_wake_keeps_the_original_reason() {
+        let frames = WindowFrames::default();
+        frames.wake(true);
+        frames.wake(false);
+        assert_eq!(frames.demand.get(), Demand::Redraw);
+        frames.begin_frame();
+        frames.wake(false);
+        frames.wake(true);
+        assert_eq!(frames.demand.get(), Demand::Tick);
+        frames.replace(None);
+        assert_eq!(frames.demand.get(), Demand::Idle);
+    }
+
+    #[test]
+    fn a_tick_for_the_current_dirty_frame_does_not_mask_the_next_redraw() {
+        let frames = WindowFrames::default();
+        frames.begin_frame();
+        frames.wake(false);
+        frames.presented();
+        frames.end_frame();
+        frames.wake(true);
+        assert_eq!(frames.demand.get(), Demand::Redraw);
+
+        frames.begin_frame();
+        frames.presented();
+        frames.wake(false);
+        frames.end_frame();
+        frames.wake(true);
+        assert_eq!(frames.demand.get(), Demand::Tick);
+    }
 
     #[test]
     fn presentation_and_reentrant_requests_keep_the_source_running() {

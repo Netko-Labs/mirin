@@ -379,11 +379,36 @@ the Core Animation transaction. Older systems retain the shared
 `CVDisplayLink` path.
 
 The [window link](../../forks/sumi/crates/sumi-macos/src/display_link/window.rs)
-pauses after a tick with no presentation or follow-up work. A dirty
-window waking from idle can present on the next main-queue turn. A native
-tick, occlusion or detachment cancels that pending turn. Animation requests
-use the display tick. Both routes pass through the same Sumi callback
-and respect the power, thermal and inactive-window limits.
+can present a dirty window on the next main-queue turn when waking from
+idle. A native tick, occlusion or detachment cancels the pending turn.
+An animation requests a display tick. Both paths use the same Sumi
+callback and respect the power, thermal and inactive-window limits.
+Sumi can ask for another tick while preparing an already dirty window.
+Presentation consumes that request. Any remaining animation callbacks
+request their own tick afterwards.
+
+On screens above 60 Hz, consecutive draws no more than 1½ refresh
+intervals apart can also use a local turn while the link is running.
+The [window's presentation clock](../../forks/sumi/crates/sumi-macos/src/display_link/window/presentation.rs)
+can start half a refresh early and charges the draw to its original
+slot. An empty tick pauses the link after the burst. A single redraw
+or a steady 60 Hz stream on a 120 Hz screen needs no presentation
+callbacks.
+
+A window drawing at 120 Hz can still be several frames behind. Sumi
+samples every eighth fast submission with a [Metal presentation handler](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler%28_%3A%29).
+Before drawing the third successor, it checks whether Metal has
+acknowledged the sample. Two consecutive late samples suggest all three
+drawable slots are occupied. Sumi keeps the redraw pending so the next
+callback can draw the newest state. It waits at most 1½ intervals before
+accepting another turn, and cannot start another hold for 500 ms.
+A superseded update can therefore go unseen.
+
+Only a monotonic sequence number crosses threads. The handler never
+retains a window, scene or drawable. A new display link gets a fresh
+counter. Resize transactions and failed draws cannot leave an outstanding
+sample. The acknowledgement is a scheduling hint. For user-visible
+timing we measure when the compositor first shows a given update.
 
 AppKit can put a window on screen before it reports any occlusion
 flags. Sumi seeds visibility from `NSWindow.isVisible` until the first
