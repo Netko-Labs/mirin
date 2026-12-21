@@ -1,6 +1,6 @@
 {
   "name": "@mirinjs/metal-ui",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0-alpha.2",
   "description": "Behaviors without a look for mirin metal: menus, dialogs, selects, sliders, lists, forms and more as unstyled parts on UI SDK's model, styled with style objects or Tailwind classes.",
   "type": "module",
   "license": "MIT",

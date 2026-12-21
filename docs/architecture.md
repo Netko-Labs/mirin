@@ -117,6 +117,13 @@ before waiting for a choice. The driver keeps a bounded set of notification
 callbacks keyed by request ID and only dispatches actions from the accepted
 menu revision. It shares one idle guard across concurrent jobs.
 
+On macOS the UI thread owns a single backdrop per window. A root
+`veil` material on macOS 26 or later puts an autoresizing
+`NSGlassEffectView` below the input view and any embedded web content.
+The host removes it on a material change or window teardown. Other
+materials use sumi's behind-window blur. Reduce Transparency restores the
+solid fallback on the next render. See [macOS glass](metal.md#glass-macos).
+
 Linux publishes its incremental accessibility tree through AT-SPI.
 On macOS and Windows, sumi owns the platform adapter. While a client is
 active, the host renders the complete tree with the same roles, field

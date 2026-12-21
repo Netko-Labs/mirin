@@ -66,34 +66,10 @@ impl Material {
     }
 }
 
-/// AppKit places its native effect behind the entire content view. Only
-/// the root can opt into that backdrop. Nested panes keep their solid fill.
 #[cfg(target_os = "macos")]
-pub(crate) fn update_backdrop(view: &mut crate::window::RootView, window: &Window) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use sumi::WindowBackgroundAppearance::{Blurred, Opaque};
-
-    let requested = matches!(view.tree.tree().as_ref(),
-        crate::tree::NodeSpec::View { props, .. } if props.material.is_some());
-    if !requested && !view.blurred {
-        return;
-    }
-    if !matches!(
-        HasWindowHandle::window_handle(window).map(|h| h.as_raw()),
-        Ok(RawWindowHandle::AppKit(_))
-    ) {
-        return;
-    }
-    let drawing = requested
-        && !objc2_app_kit::NSWorkspace::sharedWorkspace()
-            .accessibilityDisplayShouldReduceTransparency();
-    if drawing != view.blurred {
-        window.set_background_appearance(if drawing { Blurred } else { Opaque });
-        view.blurred = drawing;
-        view.events.glass(drawing, None, true);
-        crate::trace::log(format_args!("glass: AppKit backdrop {drawing}"));
-    }
-}
+mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::{update_backdrop, Backdrop};
 
 /// The fraction of a view's fallback fill to draw over its material.
 pub(crate) fn background_alpha(
@@ -108,7 +84,7 @@ pub(crate) fn background_alpha(
         return 0.0;
     }
     #[cfg(target_os = "macos")]
-    if _view.blurred
+    if _view.backdrop.drawing()
         && matches!(_view.tree.tree().as_ref(),
         crate::tree::NodeSpec::View { props: root, .. } if std::ptr::eq(root.as_ref(), props))
     {

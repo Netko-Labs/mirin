@@ -780,7 +780,8 @@ export interface ViewProps extends AccessibilityProps {
    * the window, blurred and tinted), rounded at the style's `borderRadius`,
    * in the same frame that draws the view, so a panel that resizes never
    * shows glass a frame behind on Dashi. On macOS a root material uses
-   * AppKit's behind-window blur. Nested views and windows with Reduce
+   * AppKit's behind-window blur. On macOS 26 and later, a root `veil`
+   * uses native Liquid Glass. Nested views and windows with Reduce
    * Transparency keep the solid fallback. Where the host draws no glass, the
    * view paints its `backgroundColor` instead: give it the material's solid
    * twin. Needs a host whose `protocol` event says `glass` (an older one

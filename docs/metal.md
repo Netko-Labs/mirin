@@ -1759,12 +1759,16 @@ places them (below).
 
 ### Glass (macOS)
 
-A root `View` with `material` requests a blurred window background. The host
-switches sumi to `WindowBackgroundAppearance::Blurred` on the UI thread.
-AppKit draws an `NSVisualEffectView` behind the Metal layer, with the
-behind-window blending mode. Solid children shield page content and other
-parts of the window. Nested material views keep their fallback fills.
-There is no separate blur of content inside the window.
+A root `View` with `material="veil"` uses AppKit's native Liquid Glass
+(`NSGlassEffectView`) on macOS 26 or later. The host places the effect
+behind the Metal content on the UI thread and sizes it with the window.
+On older macOS versions, or for other root materials, sumi uses
+`WindowBackgroundAppearance::Blurred` with an `NSVisualEffectView` in
+behind-window blending mode.
+
+Opaque children shield page content and nested material views keep their
+fallback fills. Neither effect blurs content inside the window. Switching
+between two active effects preserves the current `drawing` state.
 
 AppKit controls the blur radius. The root's `backgroundColor` supplies a
 tint at 20, 35, 55, 75 or 90 percent of its alpha for `veil`, `thin`,

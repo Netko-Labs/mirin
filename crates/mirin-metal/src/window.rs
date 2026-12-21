@@ -223,7 +223,7 @@ pub(crate) struct RootView {
     /// Until this window's first paint, which is reported (`frame`).
     first_frame: bool,
     #[cfg(target_os = "macos")]
-    pub(crate) blurred: bool,
+    pub(crate) backdrop: crate::glass::Backdrop,
     /// AppKit's original unified window controls, before the driver moves them.
     #[cfg(target_os = "macos")]
     pub(crate) native_controls: Option<crate::titlebar::Controls>,
@@ -300,7 +300,7 @@ impl RootView {
             motions: crate::motion::Motions::default(),
             first_frame: true,
             #[cfg(target_os = "macos")]
-            blurred: false,
+            backdrop: Default::default(),
             #[cfg(target_os = "macos")]
             native_controls: None,
             #[cfg(target_os = "windows")]
