@@ -6,6 +6,62 @@ for the path from the PTY through React to [Sumi](engine.md).
 These runs used a 2× 120 Hz display on an M3 Pro, macOS 27.0.1,
 Rust 1.99.0 and Bun 1.5.0 on 20 December 2026.
 
+## How much time a frame spends waiting
+
+We repeated the live comparison on 20 December 2026 after changing
+[how Sumi schedules macOS redraws](engine.md#presenting-a-changed-window-on-macos).
+The driver (`721b6e5c3663`) and engine (`70b667841ef1`) were identical
+within each pair. The release hosts were `431fbb1b` (`ca5eb0cec014`) and
+`d9a50f21` (`3091fb851ac3`). The strings in parentheses are SHA-256
+prefixes. The intervening transport change affects the driver only.
+
+Four pairs per grid alternated the launch order. Each build received
+4,800 full-screen writes per grid at 120 Hz. Delay runs from the start
+of the PTY write to the first matching ID at the compositor. The median
+and p95 pool observed IDs. The rate and deadline share include all
+scheduled writes. CPU is the median across launches, in ms/s with
+capture off. One fully occupied core uses 1,000 ms/s.
+
+| Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 × 43 | Before | 4,785 | 119.625 | 31.64 | 39.48 | 0.02% | 236.9 | 461.5 |
+| 172 × 43 | Updated | 4,765 | 119.125 | 17.50 | 23.11 | 25.17% | 227.0 | 437.1 |
+| 93 × 23 | Before | 4,792 | 119.800 | 27.57 | 35.27 | 9.88% | 220.5 | 344.6 |
+| 93 × 23 | Updated | 4,787 | 119.675 | 19.21 | 22.66 | 42.25% | 287.9 | 437.2 |
+
+On the wide grid the median and p95 fell in all four pairs. The
+updated host showed 20 fewer IDs, or half an update per second.
+It met the two-refresh deadline for 1,208 writes, up from one.
+Median host CPU fell 4.2% but only two pairs used less. At 60 Hz
+the wide median changed from 13.11 to 13.92 ms, with 3,199 of
+3,200 writes observed in both builds.
+
+At 93 × 23 the median fell in three pairs and the p95 fell in
+all four. The app used more CPU in three pairs. Host instruction
+count stayed close to 478 million per second, and the median cycles
+per millisecond of host CPU time fell from 2.09 to 1.74 million.
+We did not measure core placement or energy. At 60 Hz the small
+window took longer to show a full screen in all four pairs, with
+pooled medians of 10.72 and 11.52 ms.
+
+These are separate effects. When an update comes in on time, the
+window can start drawing before the next display callback. If the
+drawable queue stays full, Sumi can instead keep the redraw pending
+and take a newer update. In two instrumented wide pairs we matched
+2,328 of 2,400 writes before and 2,321 after. The median wait to
+acquire a drawable fell from 6.37 to 0.03 ms, and the time from
+invalidation to frame callback rose from 0.02 to 5.02 ms. The largest
+change came after submission. Median time to the compositor fell
+from 19.14 to 10.84 ms. The instrumented comparison also changes
+engine pacing. It locates the waits. The table isolates the host.
+
+To repeat the table, build Latty at `8410bc5` using Mirin `c09988e6`
+for both drivers. Keep the compiled driver and engine fixed, build
+the two release hosts above and run the [paired commands](#repeat-the-live-comparison)
+with four rounds. Start with `base,aot` on the wide grid and
+`aot,base` on the default grid. The [earlier comparison](#only-the-rust-host-changed)
+uses different executables and eight rounds.
+
 ## Only the Rust host changed
 
 Latty ran with a live PTY. The same compiled React driver
