@@ -1,0 +1,48 @@
+name: Publish tested @dashios prereleases
+on:
+  push:
+    branches: [integrate-yuzu-nexus]
+    paths: [.github/workflows/library-next.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  next:
+    if: github.actor == 'PejeDev' && github.event.before == 'bda35bf24e9cda4cd64ae40cf69c50037d3bf071'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          repository: Netko-Labs/dashiOS
+          ref: 7919fa30227d060b598da0368b4c2c5500514413
+          path: dashiOS
+          persist-credentials: false
+      - name: Verify packed contents match the tested files
+        run: |
+          mkdir dist
+          pack() {
+            local archive digest
+            archive=$(npm pack "./$1" --silent --ignore-scripts --pack-destination dist)
+            test "$archive" = "$2"
+            mkdir unpack
+            tar -xzf "dist/$archive" -C unpack
+            digest=$(cd unpack && find package -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+            test "$digest" = "$3" || { echo "$archive failed content verification"; exit 1; }
+            rm -r unpack
+          }
+          pack dashiOS/packages/schema dashios-schema-0.10.1-next.1.tgz de6980dcece176a978229d132a3afef47b66e74d59be923345eccdbf2fc977bc
+          pack dashiOS/packages/sdk dashios-sdk-0.10.1-next.1.tgz 3b1315eeccaee1b0cf5b3639ecd5bd457068dbae564ca11ab4de96b356dcd084
+          pack dashiOS/packages/ui dashios-ui-0.10.1-next.1.tgz ba84f66d9af8e5a918b0d77cf27a4a2e98a437d41d422d49c2db5ce039a74273
+      - name: Publish only the verified packages to next
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          cd dist
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/next.npmrc"
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          npm whoami --registry=https://registry.npmjs.org/ > /dev/null
+          for archive in dashios-schema-0.10.1-next.1.tgz dashios-ui-0.10.1-next.1.tgz dashios-sdk-0.10.1-next.1.tgz; do
+            npm publish "./$archive" --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
+          done
