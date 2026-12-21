@@ -9,6 +9,7 @@
 
 import type {
   Color,
+  Cursor,
   Dimension,
   GridPlacement,
   GridTrack,
@@ -90,6 +91,7 @@ export interface ViewNodeProps {
   onContextMenu?: boolean;
   pressOnRelease?: boolean;
   passRightPress?: boolean;
+  cursor?: Cursor;
   onKeyDown?: boolean;
   onWheel?: boolean;
   onScroll?: boolean;
@@ -248,6 +250,7 @@ const ORDER = [
   "pointerHover",
   "pressOnRelease",
   "passRightPress",
+  "cursor",
 ] as const satisfies ReadonlyArray<keyof ViewNodeProps>;
 
 type Field = (typeof ORDER)[number];
@@ -260,6 +263,7 @@ const MATERIALS: ReadonlySet<string> = new Set<Material>([
   "paper",
   "veil",
 ]);
+const CURSORS: ReadonlySet<string> = new Set<Cursor>(["col-resize", "row-resize"]);
 const SLOT = Object.fromEntries(ORDER.map((field, slot) => [field, slot])) as Record<Field, number>;
 
 /** `"field":`, by slot. */
@@ -583,6 +587,8 @@ export interface HeadSays {
   pressOnRelease?: boolean;
   /** It takes `passRightPress`. */
   passRightPress?: boolean;
+  /** It shows a view's `cursor`. */
+  cursor?: boolean;
 }
 
 /**
@@ -599,6 +605,8 @@ export function viewHeadJson(
 ): string {
   const scrolls = says.scrolls === true;
   if (props.style) styleProps(props.style);
+  const cursor = props.style?.cursor;
+  if (says.cursor && cursor !== undefined && CURSORS.has(cursor)) put(SLOT.cursor, cursor);
   let accessible = false;
   for (const key in props) {
     switch (key) {

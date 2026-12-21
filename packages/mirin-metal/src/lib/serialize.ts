@@ -215,6 +215,7 @@ export interface HeadOptions {
   readOnly?: boolean;
   pressOnRelease?: boolean;
   passRightPress?: boolean;
+  cursor?: boolean;
 }
 
 /**

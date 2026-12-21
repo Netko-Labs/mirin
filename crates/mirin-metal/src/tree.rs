@@ -216,6 +216,8 @@ pub struct ViewProps {
     /// Clip overflowing children.
     pub clip: bool,
     pub opacity: Option<f32>,
+    /// The pointer's shape over this view (needs `id`).
+    pub cursor: Option<Cursor>,
     /// The opacity in a loop, a few steps a second, still under Reduce
     /// Motion (`pulse.rs`); multiplies `opacity`.
     pub pulse: Option<crate::pulse::Pulse>,
@@ -357,6 +359,14 @@ pub struct ViewProps {
     /// The name another node's accessibility relations call it by
     /// (React Native's `nativeID`; `access/relations.rs`).
     pub native_id: Option<String>,
+}
+
+/// The pointer shapes a view can ask for, by their CSS names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Cursor {
+    ColResize,
+    RowResize,
 }
 
 /// The files a view drags (`dragFiles`), and the image under the pointer.

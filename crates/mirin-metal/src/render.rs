@@ -16,7 +16,8 @@ use crate::input::render_input;
 use crate::media::{render_image, render_svg};
 use crate::press::DragAction;
 use crate::tree::{
-    parse_color, Align, Direction, Justify, NodeSpec, TextAlign, TextProps, ViewProps, Weight,
+    parse_color, Align, Cursor, Direction, Justify, NodeSpec, TextAlign, TextProps, ViewProps,
+    Weight,
 };
 use crate::window::RootView;
 
@@ -613,6 +614,12 @@ fn render_view_content(
             }),
         );
     }
+    // Last: `onPress` asks for the pointing hand.
+    element = match props.cursor {
+        Some(Cursor::ColResize) => element.cursor_col_resize(),
+        Some(Cursor::RowResize) => element.cursor_row_resize(),
+        None => element,
+    };
     element.into_any_element()
 }
 
@@ -632,6 +639,7 @@ fn interactive(props: &ViewProps) -> bool {
         || props.on_window_key
         || props.scroll
         || props.scroll_x
+        || props.cursor.is_some()
         || looks::has_looks(props)
 }
 

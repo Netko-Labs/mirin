@@ -931,6 +931,8 @@ fn main() {
     // above is at `json!`'s recursion limit.
     protocol["pressOnRelease"] = true.into();
     protocol["passRightPress"] = true.into();
+    // This host shows a view's `cursor`; one from before refuses a tree with it.
+    protocol["cursor"] = true.into();
     // This host draws `textgrid` nodes in one paint (`text_grid.rs`).
     protocol["textGrid"] = true.into();
     // Correlated desktop requests. A platform may lack individual operations.

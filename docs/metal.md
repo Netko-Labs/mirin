@@ -210,7 +210,9 @@ patches change it in place, in order (section "Patches").
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
   below), `transitionMs` (offsets and opacity eased to new ones, "Motion"
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
-  draws, "Glass (Dashi)" and "Glass (macOS)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
+  draws, "Glass (Dashi)" and "Glass (macOS)" in §4), `cursor`
+  (`col-resize|row-resize`: the arrows a divider shows under the pointer).
+  `id` is required for `onPress`, `hoverBackground`, `cursor`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
   every node.
 - Looks for a state (`src/render/looks.rs`), drawn by the host with no round
@@ -330,6 +332,10 @@ patches change it in place, in order (section "Patches").
   tree with either, so a driver sends each only to a host that said so
   (`src/press.rs`, `press/gpui_tests.rs`; `packages/mirin-metal`
   `test/menu-presses.test.ts`).
+- `cursor`: a host that shows it says `"cursor":true` in its `protocol` line.
+  An older one refuses a tree with it, so `@mirinjs/metal` sends
+  `style.cursor` only to a host that said so. It wins over the pointing hand
+  an `onPress` view gets, and the view needs its `id`.
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
   100 to 900), `mono` (the family
