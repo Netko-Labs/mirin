@@ -92,6 +92,7 @@ figcaption strong { color:var(--ink) }
   <div class="line"><a href="latty.html#measure">← Latty study</a><span>20 December 2026 · M3 Pro</span></div>
   <h1>Latty at <em>120 Hz</em></h1>
   <p>With the same React driver and terminal engine, Rust host CPU fell from 260.82 to 207.14 ms/s on a 172 × 43 grid. The compositor showed 118.01 distinct updates per second, down from 118.86. Median delay from a write to a visible update rose from 28.67 to 29.37 ms.</p>
+  <p>These results precede the change to macOS frame scheduling. See the <a href="latty-latency.md">later latency tests</a> for the new host and continuous output during typing.</p>
 </header>
 <nav aria-label="Choose a comparison">
   <div role="group" aria-label="Measurements" class="group">
@@ -213,7 +214,7 @@ const measures = {
   median: ["Median delay", " ms", 2],
   p95: ["95th percentile delay", " ms", 2],
   key: ["Key to screen", " ms", 2],
-  busy: ["Key under load", " ms", 2],
+  busy: ["Key during bursts", " ms", 2],
   host60: ["Rust host CPU at 60 Hz", " ms/s", 1],
   cpu60: ["App CPU at 60 Hz", " ms/s", 1]
 };
