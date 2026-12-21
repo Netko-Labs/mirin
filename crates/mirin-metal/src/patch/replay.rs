@@ -11,7 +11,7 @@ use crate::tree::parse_tree;
 fn record(rows: usize, workload: &str) -> String {
     let output = Command::new("bun")
         .env("NODE_ENV", "production")
-        .arg("../../packages/mirin-metal/bench/store/record.tsx")
+        .arg("../../packages/metal/bench/store/record.tsx")
         .arg(rows.to_string())
         .arg(workload)
         .output()

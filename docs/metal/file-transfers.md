@@ -1,6 +1,6 @@
 # Native file transfers
 
-Run `bun demo/file-transfers.tsx` from `packages/mirin-metal` with a debug
+Run `bun demo/file-transfers.tsx` from `packages/metal` with a debug
 host built. The example starts with two demo source files. Drop a selection
 on the light panel to replace them, then drag the dark panel into another
 application. Escape cancels the drag. The demo displays filenames and

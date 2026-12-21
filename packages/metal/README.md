@@ -4,12 +4,15 @@ Write native desktop windows in React with hooks, state and flexbox styles.
 Mirin Metal uses sumi, Mirin’s fork of [GPUI](https://www.gpui.rs), to draw
 the UI on the GPU.
 
+Install the renderer with `bun add @mirinjs/metal@next react@19`. The host is
+a separate executable: pass its path to `spawnNativeHost`.
+
 From the repository root, build the host and run the counter.
 
 ```sh
 bun install
 cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --bin mirin-metal-host
-bun packages/mirin-metal/demo/counter.tsx
+bun packages/metal/demo/counter.tsx
 ```
 
 The counter uses a single view as the root of the window.
@@ -96,13 +99,13 @@ See `docs/metal.md`, section 6.
 
 ## Desktop applications
 
-Run `bun packages/mirin-metal/demo/editor.tsx` from the repository root
+Run `bun packages/metal/demo/editor.tsx` from the repository root
 after building the host. The two-window text editor demonstrates
 `createApplication`, cancellable quit, native file dialogs, the clipboard,
 selectable read-only text, undo, single-instance launches and application
 menus. Choose **Window → Remember** to save the outer frame.
 The demo restores it on an available display when the window reopens.
-Run `bun packages/mirin-metal/demo/background.tsx` to try a tray menu,
+Run `bun packages/metal/demo/background.tsx` to try a tray menu,
 notification activation and a scoped idle guard. The
 [file transfer example](demo/file-transfers.tsx) demonstrates native drops.
 The [desktop guide](../../docs/metal/desktop.md)

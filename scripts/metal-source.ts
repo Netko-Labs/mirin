@@ -30,7 +30,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { $ } from "bun";
 
-import manifest from "../packages/mirin-metal/package.json";
+import manifest from "../packages/metal/package.json";
 import {
   cargoConfig,
   isToolchainFile,

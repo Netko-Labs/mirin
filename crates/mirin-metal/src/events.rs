@@ -98,11 +98,14 @@ pub enum EventKind {
         modifiers: Modifiers,
     },
     /// Right-click on a `view` with `onContextMenu`, in window coordinates,
-    /// with the modifiers held.
+    /// with the modifiers held; on an `input` with `onContextMenu`, also the
+    /// UTF-16 offset nearest the pointer (where a left click would put the
+    /// caret; the caret doesn't move).
     ContextMenu {
         x: f32,
         y: f32,
         modifiers: Modifiers,
+        offset: Option<usize>,
     },
     /// A key went down in a `view` with `onKeyDown`.
     KeyDown(KeyDown),
@@ -547,7 +550,34 @@ impl EventSender {
     }
 
     pub(crate) fn context_menu(&self, node_id: &str, x: f32, y: f32, modifiers: Modifiers) {
-        self.send(node_id, EventKind::ContextMenu { x, y, modifiers });
+        self.send(
+            node_id,
+            EventKind::ContextMenu {
+                x,
+                y,
+                modifiers,
+                offset: None,
+            },
+        );
+    }
+
+    /// A right press in a field with `onContextMenu`: where, and the offset nearest the pointer.
+    pub(crate) fn field_menu(
+        &self,
+        node_id: &str,
+        at: (f32, f32),
+        offset: usize,
+        modifiers: Modifiers,
+    ) {
+        self.send(
+            node_id,
+            EventKind::ContextMenu {
+                x: at.0,
+                y: at.1,
+                modifiers,
+                offset: Some(offset),
+            },
+        );
     }
 
     pub(crate) fn chrome(&self, chrome: Chrome) {

@@ -216,7 +216,7 @@ One escaped string in a log entry or an underline late in a row used
 to cost two passes over its earlier spans. The compact reader now lets
 Serde read the string from its opening quote or a single style value.
 The host also accepts the opacity at the end of the grid without
-reading the lines again. The [renderer test](../../packages/mirin-metal/test/text-grid.test.ts)
+reading the lines again. The [renderer test](../../packages/metal/test/text-grid.test.ts)
 checks the field order used for this path. The [host tests](../../crates/mirin-metal/src/patch/ops/grid/tests.rs)
 compare decorated rows with Serde and reject malformed escapes,
 truncation, invalid numbers and repeated properties.
@@ -323,7 +323,7 @@ See the [Latty replay procedure](../../../latty/docs/performance.md)
 and [process measurements](../../../latty/docs/benchmarks/resources.md)
 in the adjacent checkout for the complete application.
 
-The [driver](../../packages/mirin-metal/src/lib/text-grid-node.ts) sizes
+The [driver](../../packages/metal/src/lib/text-grid-node.ts) sizes
 each output row once and fills it with validated span properties.
 The common full redraw is a batch of existing `set` operations. The host
 [decodes this batch](../../crates/mirin-metal/src/patch/ops.rs) directly
@@ -344,7 +344,7 @@ display scale directly. Only positive powers of two use exact scaling.
 This removes a logarithm from each rounding check and avoids classifying
 a neighbouring fractional scale as exact.
 
-To compare a local build on macOS, from `packages/mirin-metal` run
+To compare a local build on macOS, from `packages/metal` run
 `bun bench/gates.ts "$HOST" --reference="$REFERENCE" --visible`. It checks
 layouts, glyph-inclusive scenes, retained output, focus, scrolling and
 reopen behaviour at the desktop's scale. Keep the default Wayland run for
@@ -431,7 +431,7 @@ occlusion notification. From then on the flags decide, so a completely
 covered window still counts as hidden. Without this distinction, an
 immediate minimize could leave both the initial and the final state
 hidden in Sumi while the driver still thought the window was visible.
-The [native test](../../packages/mirin-metal/test/window-controls-macos-native.test.tsx)
+The [native test](../../packages/metal/test/window-controls-macos-native.test.tsx)
 minimizes the moment the controls move and checks both visibility events.
 The display link still uses AppKit's occlusion flags throughout.
 

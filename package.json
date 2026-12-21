@@ -9,8 +9,8 @@
     "fmt-lint:ci": "biome ci . --diagnostic-level=error",
     "fmt-lint:strict": "biome ci . --error-on-warnings",
     "fmt-lint:fix": "biome check --fix .",
-    "test": "bun test packages/mirin-metal/test packages/mirin-metal-ui/test packages/docs/test scripts/test",
-    "typecheck": "tsc --noEmit -p packages/mirin-metal && tsc --noEmit -p packages/mirin-metal-ui && tsc --noEmit -p scripts && bun run --cwd packages/docs check-types",
+    "test": "bun test packages/metal/test packages/metal-ui/test packages/docs/test scripts/test",
+    "typecheck": "tsc --noEmit -p packages/metal && tsc --noEmit -p packages/metal-ui && tsc --noEmit -p scripts && bun run --cwd packages/docs check-types",
     "check:rust": "cargo check --locked --manifest-path crates/mirin-metal/Cargo.toml",
     "docs:dev": "bun run --cwd packages/docs dev",
     "docs:build": "bun run --cwd packages/docs build"

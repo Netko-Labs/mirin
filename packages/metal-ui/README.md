@@ -73,7 +73,7 @@ background, and there are no transitions, transforms or `ring-*`.
 
 ```sh
 cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --release --bin mirin-metal-host
-cd packages/mirin-metal-ui && bun gallery/main.tsx    # every part, styled both ways
+cd packages/metal-ui && bun gallery/main.tsx    # every part, styled both ways
 bun test                                              # behaviors and parts on a fake transport
 ```
 

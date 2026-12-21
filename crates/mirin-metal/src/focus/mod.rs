@@ -14,7 +14,11 @@
 //! focus on mouse down is turned off (`pointer.rs`), and fields and
 //! key-taking views focus themselves when pressed.
 
+#[cfg(test)]
+mod covered_tests;
 mod driver;
+#[cfg(test)]
+mod edit_tests;
 mod keys;
 mod order;
 mod report;
@@ -23,7 +27,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use driver::{FocusCommand, FOCUS_COMMANDS_MARKER};
+pub use driver::{FieldEdit, FocusCommand, FOCUS_COMMANDS_MARKER};
 pub(crate) use keys::key_root;
 pub use keys::GROUP_ENDS_MARKER;
 pub use report::FOCUS_EVENTS_MARKER;

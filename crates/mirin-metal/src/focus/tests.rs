@@ -23,7 +23,7 @@ const FORM: &str = r##"{"type":"view","props":{"id":"root","fill":true},"childre
     {"type":"view","props":{"id":"c","focusable":true,"onPress":true}}]},
   {"type":"view","props":{"id":"keys","onWindowKey":true}}]}"##;
 
-fn open<'a>(
+pub(super) fn open<'a>(
     cx: &'a mut TestAppContext,
     json: &str,
 ) -> (
@@ -43,7 +43,7 @@ fn open<'a>(
     (view, cx, rx)
 }
 
-fn draw(cx: &mut VisualTestContext) {
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.refresh();
@@ -51,7 +51,7 @@ fn draw(cx: &mut VisualTestContext) {
     });
 }
 
-fn command(view: &Entity<RootView>, cx: &mut VisualTestContext, command: FocusCommand) {
+pub(super) fn command(view: &Entity<RootView>, cx: &mut VisualTestContext, command: FocusCommand) {
     cx.update(|window, cx| view.update(cx, |view, cx| view.focus_command(command, window, cx)));
     draw(cx);
 }
@@ -68,7 +68,7 @@ fn focused(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<String
 }
 
 /// The events sent since the last look, but the window's own (`frame`, `active`…).
-fn heard(rx: &Receiver<NativeUiEvent>) -> Vec<(String, EventKind)> {
+pub(super) fn heard(rx: &Receiver<NativeUiEvent>) -> Vec<(String, EventKind)> {
     rx.try_iter()
         .filter(|event| event.node_id != "root")
         .map(|event| (event.node_id, event.kind))

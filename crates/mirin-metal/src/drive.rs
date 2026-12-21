@@ -1052,7 +1052,13 @@ impl Drive {
         self.held_scrolls.drain(..over);
         // The keyboard of a window that is not there: the newest word stands
         // for the next open.
-        if let Some(command) = turn.focus.pop() {
+        // An edit is not where the keyboard is: it is done now or not at all.
+        if let Some(command) = turn
+            .focus
+            .drain(..)
+            .rev()
+            .find(|command| !matches!(command, FocusCommand::Edit { .. }))
+        {
             self.held_focus = Some(command);
         }
         turn.focus.clear();

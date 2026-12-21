@@ -3,7 +3,7 @@
  * native GPU window drawn by sumi.
  *
  * 1. cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked --bin mirin-metal-host
- * 2. cd packages/mirin-metal && bun demo/counter.tsx
+ * 2. cd packages/metal && bun demo/counter.tsx
  */
 
 import { useState } from "react";

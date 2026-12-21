@@ -38,6 +38,8 @@ export interface HostSays {
   imageError?: boolean;
   /** It takes `focus` and `blur` lines (`ViewHandle.focus()`). */
   focusCommands?: boolean;
+  /** It takes a field's `edit` lines (`TextInputHandle.edit`). */
+  fieldEdits?: boolean;
   /** It sends focus events (`onFocusChange`). */
   focusEvents?: boolean;
   /** It takes a screen reader's steps of a value (`onAccessibilityAction`). */
@@ -48,10 +50,12 @@ export interface HostSays {
   pressOnRelease?: boolean;
   /** It takes a view's `passRightPress`. */
   passRightPress?: boolean;
+  /** It takes a field's `onContextMenu`. */
+  fieldMenus?: boolean;
 }
 
 /** What a line asked of the host needs it to take: scrolls, or the keyboard moved. */
-export type CommandKind = "scroll" | "focus";
+export type CommandKind = "scroll" | "focus" | "edit";
 
 export class TreeSync {
   /** What the host holds, by id: each node sent and not removed since. */
@@ -67,6 +71,8 @@ export class TreeSync {
   private held: Array<{ line: string; kind: CommandKind }> = [];
   /** The host takes focus and blur lines (its `protocol` line says `focusCommands`). */
   private focuses = false;
+  /** The host takes a field's edit lines (its `protocol` line says `fieldEdits`). */
+  private edits = false;
   /** The host sends focus events (its `protocol` line says `focusEvents`). */
   private focusEvents = false;
   /** The host takes a screen reader's steps (its `protocol` line says `accessRoles`). */
@@ -75,6 +81,8 @@ export class TreeSync {
   /** The host takes `pressOnRelease` and `passRightPress` (its `protocol` line says each). */
   private pressOnRelease = false;
   private passRightPress = false;
+  /** The host takes a field's `onContextMenu` (its `protocol` line says `fieldMenus`). */
+  private fieldMenus = false;
   /** The host tells of images it cannot draw (its `protocol` line says `imageError`). */
   private imageErrors = false;
   /** The next send is the whole tree (the first, after a resync, a new root). */
@@ -119,7 +127,9 @@ export class TreeSync {
     const readOnly = says.readOnly === true;
     const pressOnRelease = says.pressOnRelease === true;
     const passRightPress = says.passRightPress === true;
+    const fieldMenus = says.fieldMenus === true;
     this.focuses = says.focusCommands === true;
+    this.edits = says.fieldEdits === true;
     if (
       this.scrolls !== scrolls ||
       this.imageErrors !== imageErrors ||
@@ -127,7 +137,8 @@ export class TreeSync {
       this.accessActions !== accessActions ||
       this.readOnly !== readOnly ||
       this.pressOnRelease !== pressOnRelease ||
-      this.passRightPress !== passRightPress
+      this.passRightPress !== passRightPress ||
+      this.fieldMenus !== fieldMenus
     ) {
       this.scrolls = scrolls;
       this.imageErrors = imageErrors;
@@ -136,6 +147,7 @@ export class TreeSync {
       this.readOnly = readOnly;
       this.pressOnRelease = pressOnRelease;
       this.passRightPress = passRightPress;
+      this.fieldMenus = fieldMenus;
       // Heads written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
       // it goes again when nothing below sends it.
@@ -173,6 +185,7 @@ export class TreeSync {
 
   /** Whether the host takes a line of `kind`. */
   private takes(kind: CommandKind): boolean {
+    if (kind === "edit") return this.edits;
     return kind === "scroll" ? this.scrolls : this.focuses;
   }
 
@@ -188,6 +201,7 @@ export class TreeSync {
       readOnly: this.readOnly,
       pressOnRelease: this.pressOnRelease,
       passRightPress: this.passRightPress,
+      fieldMenus: this.fieldMenus,
     };
   }
 

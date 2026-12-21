@@ -41,10 +41,19 @@ pub enum SimCommand {
         #[serde(rename = "toY", default = "half")]
         to_y: f32,
     },
-    /// Right-click the centre of node `id`.
+    /// Right-click the centre of node `id` (its `contextmenu`, sent as it
+    /// is), or the point (`x`, `y`) in window pixels as a real right press
+    /// and release there: the innermost `onContextMenu` view under it takes
+    /// it, as the person's would (a right press another surface of the app
+    /// passes on, an overlay's that covered this one).
     #[serde(rename = "contextmenu")]
     ContextMenu {
-        id: String,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        x: Option<f32>,
+        #[serde(default)]
+        y: Option<f32>,
     },
     /// Pointer enters (`true`) or leaves (`false`) node `id`.
     Hover {

@@ -1,6 +1,6 @@
 {
   "name": "@mirinjs/metal",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.3",
   "description": "Mirin Metal renders React components as native GPU UI with sumi and flexbox layout.",
   "type": "module",
   "license": "MIT",
@@ -8,7 +8,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Netko-Labs/mirin.git",
-    "directory": "packages/mirin-metal"
+    "directory": "packages/metal"
   },
   "bugs": "https://github.com/Netko-Labs/mirin/issues",
   "keywords": [
@@ -34,17 +34,18 @@
     "bun": ">=1.2.0"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "tag": "next"
   },
   "dependencies": {
-    "react-reconciler": "^0.33.0"
+    "react-reconciler": "^0.33.0",
+    "@types/react-reconciler": "^0.32.0"
   },
   "peerDependencies": {
     "react": "^19.0.0"
   },
   "devDependencies": {
     "react": "^19.2.0",
-    "@types/react": "^19.2.0",
-    "@types/react-reconciler": "^0.32.0"
+    "@types/react": "^19.2.0"
   }
 }

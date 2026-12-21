@@ -1,4 +1,4 @@
-// Run from packages/mirin-metal with bun demo/file-transfers.tsx [host].
+// Run from packages/metal with bun demo/file-transfers.tsx [host].
 import { useState } from "react";
 import { type DropInfo, render, spawnNativeHost, Text, View } from "../src/index.ts";
 
