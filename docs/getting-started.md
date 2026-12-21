@@ -13,8 +13,8 @@ On Linux, install the development libraries for fonts, windowing and Vulkan.
 The [quickstart](../packages/docs/content/docs/quickstart.mdx) includes
 Ubuntu and Fedora package lists.
 
-On macOS, use Xcode with the Metal Toolchain and a recent Rust toolchain.
-The macOS engine uses APIs unavailable in Rust 1.96. If Xcode lacks its
+On macOS, use Xcode with the Metal Toolchain and Rust 1.98 or newer. The
+macOS engine's `rust-version` stops an older one. If Xcode lacks its
 offline shader compiler, add `--features sumi-platform/runtime_shaders` to
 the host's Cargo build, check, Clippy and test commands.
 
