@@ -61,11 +61,17 @@ Metal UI's exact Metal dependency when Metal changes. Run `bun install`,
 `bun scripts/check-library-versions.ts BASE`, typecheck and tests.
 Update the corresponding Dashi pins and lockfile together.
 
-After approval, pack and verify the two packages independently. Publish
-Metal first, then Metal UI with `npm publish ARCHIVE --access public --tag next`.
-Check both dist-tags and install the exact versions in an empty directory.
-npm also set `latest` on the first releases even with `--tag next`.
-The Rust host remains separate.
+After a merge into `dashi-X.Y` or `main`, CI publishes changed alpha versions
+under `next` once all checks pass. It packs and verifies every candidate
+before using the repository's `NPM_TOKEN` to publish Metal, then Metal UI.
+The Rust host and platform release remain separate.
+
+To preview without publishing, run
+`bun scripts/prepare-library-release.ts "$(git rev-parse BASE)" "$(mktemp -d)/archives"`
+with the target commit in place of BASE. If an upload fails, rerun the
+failed job. CI skips identical versions, rejects different files at the
+same version and refuses to move `next` backwards. Wait for Metal packages
+to reach npm before merging Dashi changes that depend on them.
 
 ## What ships where
 
