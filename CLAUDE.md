@@ -71,9 +71,9 @@ the same change.
   typed app APIs.
 - `packages/mirin-cli` - dev/build/release/init tooling.
 - `packages/create-mirin` - project scaffold package.
-- `packages/mirin-metal` - `@mirinjs/metal`, the React renderer for Metal (write
+- `packages/metal` - `@mirinjs/metal`, the React renderer for Metal (write
   normal JSX, rendered as GPU UI through `crates/mirin-metal`).
-- `packages/mirin-metal-ui` - `@mirinjs/metal-ui`, behaviors without a look
+- `packages/metal-ui` - `@mirinjs/metal-ui`, behaviors without a look
   for Metal: unstyled parts (menus, dialogs, selects, forms, …) styled with
   style objects or Tailwind classes, on UI SDK's model (`docs/metal.md` §2b).
 - `packages/native-*` - prebuilt native packages.
@@ -106,9 +106,9 @@ the same change.
 - Metal crate (outside the workspace), from `crates/mirin-metal`: `cargo fmt
   --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and
   `cargo build --release --bin mirin-metal-host` for the host
-- Metal UI tests alone: `bun test packages/mirin-metal-ui/test`
+- Metal UI tests alone: `bun test packages/metal-ui/test`
 - Metal engine gates (a host against the one before a change), from
-  `packages/mirin-metal`: `bun bench/gates.ts <host> --reference=<host>`
+  `packages/metal`: `bun bench/gates.ts <host> --reference=<host>`
   (`docs/metal.md` section 6, "Validate an engine change")
 
 ## Verification
@@ -128,6 +128,13 @@ the same change.
   handoff.
 
 ## Git Rules
+
+- Every merge that changes a library's shipped code or public manifest must
+  include a version bump for that library. Update exact consumer pins and
+  lockfiles together. Bump affected dependents when their shipped pins change.
+  Keep prereleases on their prerelease line. After a merge into
+  `dashi-X.Y` or `main`, CI publishes unpublished Metal versions to npm
+  once checks pass: `main` under `next`, `dashi-X.Y` under its own name. Stable releases need separate approval.
 
 - Branch off the default branch before committing.
 - Commit freely at logical checkpoints. Push or open a PR only when asked.

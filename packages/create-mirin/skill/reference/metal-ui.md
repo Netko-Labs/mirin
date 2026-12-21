@@ -177,7 +177,7 @@ virtualized. No right-to-left mirroring. No two-dimensional arrow keys. A
 ## Verify
 
 ```bash
-cd packages/mirin-metal-ui && bun test           # behaviors and parts on a fake transport
+cd packages/metal-ui && bun test           # behaviors and parts on a fake transport
 bun gallery/main.tsx                              # every part, both looks, on a real host
 ```
 

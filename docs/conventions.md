@@ -56,8 +56,8 @@ packages/
   mirin/            public runtime package (`mirinjs`)
   mirin-cli/        CLI package (`@mirinjs/cli`)
   create-mirin/     scaffold package
-  mirin-metal/      `@mirinjs/metal`, the React renderer for Metal (`bench/`: the engine's gates and benches, on the `scenes` corpus)
-  mirin-metal-ui/   `@mirinjs/metal-ui`, behaviors without a look: unstyled parts, styled with style objects or Tailwind
+  metal/            `@mirinjs/metal`, the React renderer for Metal (`bench/`: the engine's gates and benches, on the `scenes` corpus)
+  metal-ui/         `@mirinjs/metal-ui`, behaviors without a look: unstyled parts, styled with style objects or Tailwind
   native-*/         prebuilt core, codec, and CEF helper packages
   docs/             the docs site (mirin.netko.dev)
 examples/
@@ -486,7 +486,7 @@ cargo test
 The forks' own tests are in `docs/metal.md`, section 6. `bun run test`
 covers `@mirinjs/metal` and `@mirinjs/metal-ui`. An engine change also
 passes the gates, `bun bench/gates.ts <host> --reference=<host>` from
-`packages/mirin-metal` (`docs/metal.md`, "Validate an engine change").
+`packages/metal` (`docs/metal.md`, "Validate an engine change").
 
 Use real app checks for native behavior:
 

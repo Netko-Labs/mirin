@@ -23,7 +23,7 @@ Exploratory **alpha** (`0.1.0-alpha.x`). Deliberately standalone:
 - Excluded from the root Cargo workspace (`exclude` in the root `Cargo.toml`,
   own lockfile), so the CEF build and releases are unaffected; CI checks it in
   its own `metal` job.
-- Driven by `@mirinjs/metal` (`packages/mirin-metal`) through the
+- Driven by `@mirinjs/metal` (`packages/metal`) through the
   `mirin-metal-host` stdio process; not wired into mirin-core's FFI surface
   (`ffi.rs`) or engine yet.
 
@@ -78,7 +78,7 @@ Platform notes:
 
 ## React driver
 
-`packages/mirin-metal` (`@mirinjs/metal`) is the real driver: a custom React
+`packages/metal` (`@mirinjs/metal`) is the real driver: a custom React
 renderer whose `<View>`/`<Text>` host components commit to this element tree.
 It talks to the `mirin-metal-host` binary (`src/bin/host.rs`) over stdio
 NDJSON — trees in on stdin, events out on stdout — so normal React drives this
@@ -86,7 +86,7 @@ window today:
 
 ```sh
 cargo build --bin mirin-metal-host
-cd ../../packages/mirin-metal && bun demo/counter.tsx
+cd ../../packages/metal && bun demo/counter.tsx
 ```
 
 ## Integration plan (not yet built)

@@ -3,7 +3,7 @@
  * objects on the left, Tailwind on the right), with toasts.
  *
  *   cd crates/mirin-metal && cargo build --release --bin mirin-metal-host
- *   cd packages/mirin-metal-ui && bun gallery/main.tsx [host] [--dark]
+ *   cd packages/metal-ui && bun gallery/main.tsx [host] [--dark]
  */
 
 import { join } from "node:path";

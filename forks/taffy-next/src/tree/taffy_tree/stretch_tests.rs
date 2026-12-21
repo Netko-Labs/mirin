@@ -246,7 +246,7 @@ fn trees_kept_across_widths_lay_out_what_fresh_trees_do() {
     assert!(STRETCHED.with(|count| count.get()) > 300, "{}", STRETCHED.with(|count| count.get()));
 }
 
-/// A card of the stress bench (`packages/mirin-metal/bench/stress.tsx`): a
+/// A card of the stress bench (`packages/metal/bench/stress.tsx`): a
 /// column 44 wide with a head row (a number, a dot) and a value.
 fn card(taffy: &mut TaffyTree<usize>) -> NodeId {
     let relative = || Style { position: Position::Relative, ..Default::default() };

@@ -3,7 +3,7 @@
  * native GPU window via GPUI — no webview.
  *
  * 1. cd crates/mirin-metal && cargo build --bin mirin-metal-host
- * 2. cd packages/mirin-metal && bun demo/counter.tsx
+ * 2. cd packages/metal && bun demo/counter.tsx
  */
 
 import { useState } from "react";

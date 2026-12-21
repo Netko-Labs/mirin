@@ -180,7 +180,7 @@ load varies up to 2x; `render` (mirin-metal building its elements, the same
 code on both hosts) is shown as the yardstick for that, and `frame / render`
 is the figure to compare.
 
-**Stress bench** (`packages/mirin-metal/bench/stress.tsx`, ~15k nodes, one
+**Stress bench** (`packages/metal/bench/stress.tsx`, ~15k nodes, one
 card or one text changed per update; four runs per host, alternating). Each
 cell is a run's median over its ~50 frames (`frame-ratio.sh` on the traces):
 
@@ -208,7 +208,7 @@ not slower (the ratios overlap; `render` itself ran a little faster on
 upstream in the quieter runs, so the ratio may understate it). It holds 60 MB
 less for the same tree. Neither is near what retention gives.
 
-**Example browser** (`packages/mirin-metal-ui/bench/native.tsx`, ~900
+**Example browser** (`packages/metal-ui/bench/native.tsx`, ~900
 nodes; four runs per host, alternating; per-run medians):
 
 | | round 1, retention off | upstream |
@@ -222,7 +222,7 @@ The scroll figure rests on two or three frames a run (the nested compositor
 sends a frame callback once a second, so 120 simulated wheel steps draw two
 frames); it says "not slower", no more.
 
-**Counter demo** (`packages/mirin-metal/demo/counter.tsx`, 800×600;
+**Counter demo** (`packages/metal/demo/counter.tsx`, 800×600;
 `bench/footprint.tsx`, three runs of three starts per host, hosts
 alternating, every binary run from disk; the last column is the spike host built with
 `Backends::VULKAN` alone in `gpui_wgpu/src/wgpu_context.rs`):
