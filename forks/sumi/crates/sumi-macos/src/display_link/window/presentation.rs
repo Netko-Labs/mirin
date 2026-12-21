@@ -46,8 +46,10 @@ impl Presentation {
 
     // With consecutive draws, allow the next invalidation to arrive up
     // to half a period early. Charge it to its original refresh slot.
-    pub(super) fn ready(&self, now: Instant) -> bool {
-        self.next.is_some_and(|due| now + self.period / 2 >= due)
+    // A paused link can start a burst locally. Once the clock has a
+    // deadline, pausing the link cannot give the window another slot.
+    pub(super) fn ready(&self, now: Instant, paused: bool) -> bool {
+        self.next.map_or(paused, |due| now + self.period / 2 >= due)
     }
 
     pub(super) fn active(&self, now: Instant) -> bool {
@@ -127,7 +129,8 @@ mod tests {
             assert!(!queue.defer(now));
             assert!(queue.submit(now).is_none());
             assert!(!queue.active(now));
-            assert!(!queue.ready(now));
+            assert!(!queue.ready(now, false));
+            assert!(queue.ready(now, true));
         }
         assert!(queue.submit(start + TICK * 119).is_none());
         assert!(queue.active(start + TICK * 119));
@@ -142,10 +145,13 @@ mod tests {
         let _ = queue.submit(now + TICK);
         let early = now + TICK + TICK / 2 + Duration::from_nanos(1);
         assert!(queue.active(early));
-        assert!(queue.ready(early));
+        assert!(queue.ready(early, true));
+        assert!(queue.ready(early, false));
         let _ = queue.submit(early);
-        assert!(!queue.ready(early + TICK / 2));
-        assert!(queue.ready(early + TICK));
+        for paused in [true, false] {
+            assert!(!queue.ready(early + TICK / 2, paused));
+            assert!(queue.ready(early + TICK, paused));
+        }
         assert!(!queue.active(early + TICK * 2));
     }
 

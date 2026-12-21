@@ -387,13 +387,28 @@ Sumi can ask for another tick while preparing an already dirty window.
 Presentation consumes that request. Any remaining animation callbacks
 request their own tick afterwards.
 
-On screens above 60 Hz, consecutive draws no more than 1½ refresh
-intervals apart can also use a local turn while the link is running.
+On screens above 60 Hz, an isolated redraw can run on the main
+queue while the display link stays paused. A second wake during a
+pending or running turn records demand. At the end of the turn, an
+unsatisfied request starts the link. This includes an animation, a
+redraw held by a power limit and the brief period of continued
+presentation after rapid input. A redraw held for a Metal
+acknowledgement starts the link before it returns.
+
+Consecutive draws no more than 1½ refresh intervals apart keep
+their deadlines even when the link pauses between them.
 The [window's presentation clock](../../forks/sumi/crates/sumi-macos/src/display_link/window/presentation.rs)
 can start half a refresh early and charges the draw to its original
-slot. An empty tick pauses the link after the burst. A single redraw
-or a steady 60 Hz stream on a 120 Hz screen needs no presentation
-callbacks.
+slot. If an invalidation arrives any earlier, Sumi starts the link
+and waits for the next tick. On screens up to 60 Hz, the first draw
+still starts the link and an empty tick pauses it.
+
+A continuous fast stream keeps the link running for smoother timing.
+For 250 ms after a key press, the window can pause it between on-time
+redraws to [deliver input sooner](latty-latency.md#typing-during-continuous-output).
+The window keeps only the time of the last press. The next frame checks
+that time, so an idle window needs no timer. Changing the frame source
+clears the timestamp.
 
 A window drawing at 120 Hz can still be several frames behind. Sumi
 samples every eighth fast submission with a [Metal presentation handler](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler%28_%3A%29).

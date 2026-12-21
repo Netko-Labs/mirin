@@ -15,6 +15,10 @@ use std::{
 mod presentation;
 use presentation::Presentation;
 
+// mirin: let the app drive on-time redraws between keystrokes. A
+// quarter second without a key ends this preference on the next draw.
+const TYPING_IDLE: Duration = Duration::from_millis(250);
+
 struct Tick {
     callback: Box<dyn Fn()>,
 }
@@ -112,13 +116,19 @@ pub(crate) struct WindowFrames {
     demand: Cell<Demand>,
     in_callback: Cell<bool>,
     drew: Cell<bool>,
+    last_key: Cell<Option<Instant>>,
 }
 
 impl WindowFrames {
     pub(crate) fn replace(&self, source: Option<WindowLink>) {
         self.begin_frame();
         self.in_callback.set(false);
+        self.last_key.set(None);
         drop(self.source.replace(source));
+    }
+
+    pub(crate) fn record_key(&self) {
+        self.last_key.set(Some(Instant::now()));
     }
 
     pub(crate) fn is_attached(&self) -> bool {
@@ -140,16 +150,22 @@ impl WindowFrames {
         let Some(link) = source.as_ref() else {
             return false;
         };
-        if link.is_paused() {
+        let paused = link.is_paused();
+        if let Some(queue) = &link.presentation {
+            // mirin: a posted turn can satisfy the invalidator's second
+            // wake. Check for any work left over at the end of the turn.
+            if pending || self.turn_in_progress() {
+                return false;
+            }
+            if !allow_local || !queue.ready(Instant::now(), paused) {
+                if paused {
+                    link.set_paused(false);
+                }
+                return false;
+            }
+        } else if paused {
             link.set_paused(false);
-        } else if !allow_local
-            || pending
-            || self.in_callback.get()
-            || !link
-                .presentation
-                .as_ref()
-                .is_some_and(|queue| queue.ready(Instant::now()))
-        {
+        } else {
             return false;
         }
         self.local.set(allow_local);
@@ -158,6 +174,10 @@ impl WindowFrames {
 
     pub(crate) fn local_frame_pending(&self) -> bool {
         self.local.get()
+    }
+
+    fn turn_in_progress(&self) -> bool {
+        self.local.get() || self.in_callback.get()
     }
 
     pub(crate) fn begin_frame(&self) {
@@ -176,6 +196,11 @@ impl WindowFrames {
             && let Some(queue) = &mut link.presentation
             && queue.defer(Instant::now())
         {
+            // A local turn can now run with the link paused. A deferred
+            // redraw still needs a native tick to retry it.
+            if link.is_paused() {
+                link.set_paused(false);
+            }
             self.local.set(false);
             return true;
         }
@@ -198,19 +223,30 @@ impl WindowFrames {
         self.drew.set(true);
     }
 
-    fn idle(&self) -> bool {
-        self.demand.get() == Demand::Idle && !self.drew.get()
+    fn needs_tick(&self, clock: Option<&Presentation>, now: Instant) -> bool {
+        // mirin: a busy display link can delay keyboard events on macOS.
+        // Keep it running for a fast stream between typing bursts. A real
+        // tick request always wins, including throttled work and animation.
+        if self.demand.get() != Demand::Idle {
+            return true;
+        }
+        self.drew.get()
+            && clock.is_none_or(|clock| {
+                clock.active(now)
+                    && self
+                        .last_key
+                        .get()
+                        .is_none_or(|at| now.duration_since(at) >= TYPING_IDLE)
+            })
     }
 
     pub(crate) fn end_frame(&self) {
         self.in_callback.set(false);
-        if self.idle()
-            && let Some(source) = self.source.borrow().as_ref()
-            // mirin: keep the link live between consecutive fast draws.
-            // An empty tick after the burst pauses it.
-            && !source.presentation.as_ref().is_some_and(|queue| queue.active(Instant::now()))
-        {
-            source.set_paused(true);
+        if let Some(source) = self.source.borrow().as_ref() {
+            let pause = !self.needs_tick(source.presentation.as_ref(), Instant::now());
+            if source.is_paused() != pause {
+                source.set_paused(pause);
+            }
         }
     }
 
@@ -227,65 +263,4 @@ impl WindowFrames {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_follow_up_wake_keeps_the_original_reason() {
-        let frames = WindowFrames::default();
-        frames.wake(true);
-        frames.wake(false);
-        assert_eq!(frames.demand.get(), Demand::Redraw);
-        frames.begin_frame();
-        frames.wake(false);
-        frames.wake(true);
-        assert_eq!(frames.demand.get(), Demand::Tick);
-        frames.replace(None);
-        assert_eq!(frames.demand.get(), Demand::Idle);
-    }
-
-    #[test]
-    fn a_tick_for_the_current_dirty_frame_does_not_mask_the_next_redraw() {
-        let frames = WindowFrames::default();
-        frames.begin_frame();
-        frames.wake(false);
-        frames.presented();
-        frames.end_frame();
-        frames.wake(true);
-        assert_eq!(frames.demand.get(), Demand::Redraw);
-
-        frames.begin_frame();
-        frames.presented();
-        frames.wake(false);
-        frames.end_frame();
-        frames.wake(true);
-        assert_eq!(frames.demand.get(), Demand::Tick);
-    }
-
-    #[test]
-    fn presentation_and_reentrant_requests_keep_the_source_running() {
-        let frames = WindowFrames::default();
-        frames.begin_frame();
-        assert!(frames.idle());
-        frames.presented();
-        assert!(!frames.idle());
-        frames.begin_frame();
-        frames.wake(false);
-        assert!(!frames.idle());
-        frames.begin_frame();
-        assert!(frames.idle());
-    }
-
-    #[test]
-    fn native_tick_or_detach_cancels_an_outstanding_local_turn() {
-        let frames = WindowFrames::default();
-        frames.local.set(true);
-        frames.begin_frame();
-        frames.wake(false);
-        assert!(!frames.local_frame_pending());
-        frames.local.set(true);
-        frames.replace(None);
-        assert!(!frames.local_frame_pending());
-        assert!(!frames.wake(true), "a hidden window never draws locally");
-    }
-}
+mod tests;
