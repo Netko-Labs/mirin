@@ -12,11 +12,11 @@ function run(...command: string[]): string {
   return result.stdout.toString().trim();
 }
 
-export function libraryChanged(dir: string, base: string): boolean {
-  const paths = ["src", "package.json", "LICENSE", "README.md"];
-  return (
-    run("git", "diff", "--name-only", base, "--", ...paths.map((path) => `${dir}/${path}`)) !== ""
-  );
+/** `main` and each `dashi-X.Y` have different APIs, so each owns a dist-tag. */
+export function tagFor(branch: string): string {
+  if (branch === "main") return "next";
+  if (/^dashi-\d+\.\d+$/.test(branch)) return branch;
+  throw new Error(`${branch} is not a release branch`);
 }
 
 export function checkCandidate(folder: string, manifest: string): string {
@@ -40,11 +40,12 @@ export function checkCandidate(folder: string, manifest: string): string {
 export function publication(
   version: string,
   versions: string[],
-  next: string | undefined,
+  tag: string,
+  tagged: string | undefined,
 ): "compare" | "publish" {
   if (versions.includes(version)) return "compare";
-  if (next && Bun.semver.order(version, next) <= 0)
-    throw new Error(`Refusing to move next from ${next} to ${version}`);
+  if (tagged && Bun.semver.order(version, tagged) <= 0)
+    throw new Error(`Refusing to move ${tag} from ${tagged} to ${version}`);
   return "publish";
 }
 
@@ -74,15 +75,14 @@ function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-async function published(name: string): Promise<{ versions: string[]; next?: string }> {
+async function published(
+  name: string,
+): Promise<{ versions: string[]; tags: Record<string, unknown> }> {
   const data: unknown = await (await get(`/${name.replace("/", "%2f")}`)).json();
   if (!object(data) || data.name !== name || !object(data.versions) || !object(data["dist-tags"])) {
     throw new Error(`Invalid npm response for ${name}`);
   }
-  const next = data["dist-tags"].next;
-  if (next !== undefined && typeof next !== "string")
-    throw new Error(`Invalid next tag for ${name}`);
-  return { versions: Object.keys(data.versions), next };
+  return { versions: Object.keys(data.versions), tags: data["dist-tags"] };
 }
 
 async function checkPins(manifest: string, ready: Set<string>): Promise<void> {
@@ -100,6 +100,7 @@ async function checkPins(manifest: string, ready: Set<string>): Promise<void> {
 
 async function prepare(
   folder: string,
+  tag: string,
   output: string,
   temp: string,
   ready: Set<string>,
@@ -121,8 +122,11 @@ async function prepare(
   );
   if (packed !== filename) throw new Error(`Unexpected tarball for ${spec}`);
   const file = join(temp, filename);
-  const { versions, next } = await published(name);
-  if (publication(version, versions, next) === "compare") {
+  const { versions, tags } = await published(name);
+  const tagged = tags[tag];
+  if (tagged !== undefined && typeof tagged !== "string")
+    throw new Error(`Invalid ${tag} tag for ${name}`);
+  if (publication(version, versions, tag, tagged) === "compare") {
     const remote = await get(`/${name}/-/${folder}-${version}.tgz`);
     if (!(await sameContents(await Bun.file(file).bytes(), await remote.bytes())))
       throw new Error(`${spec} differs from npm. Bump the version.`);
@@ -132,21 +136,20 @@ async function prepare(
   }
   await checkPins(manifest, ready);
   ready.add(spec);
-  console.log(`Ready to publish ${spec} to next`);
+  console.log(`Ready to publish ${spec} to ${tag}`);
   renameSync(file, join(output, `${libraries.indexOf(folder)}-${filename}`));
 }
 
 if (import.meta.main) {
-  const [base, output] = Bun.argv.slice(2);
-  if (!base || !output || !/^[0-9a-f]{40}$/.test(base))
-    throw new Error("Expected a full base SHA and a new output directory");
+  const [branch, output] = Bun.argv.slice(2);
+  if (!branch || !output) throw new Error("Expected a release branch and a new output directory");
+  const tag = tagFor(branch);
   mkdirSync(output);
   const temp = mkdtempSync(join(output, ".packing-"));
   const ready = new Set<string>();
   try {
-    for (const folder of libraries) {
-      if (libraryChanged(`packages/${folder}`, base)) await prepare(folder, output, temp, ready);
-    }
+    // Every library, not just this merge's: an earlier merge may have failed before its upload.
+    for (const folder of libraries) await prepare(folder, tag, output, temp, ready);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

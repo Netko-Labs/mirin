@@ -4,6 +4,7 @@ import {
   libraries,
   publication,
   sameContents,
+  tagFor,
 } from "../prepare-library-release.ts";
 
 const version = "0.1.0-alpha.3";
@@ -32,11 +33,19 @@ test("dependencies precede consumers and private packages stay out", () => {
   expect(libraries).toEqual(["metal", "metal-ui"]);
 });
 
-test("retry an existing version by comparing its files and never roll back next", () => {
+test("main owns next and each Dashi branch owns its own tag", () => {
+  expect(tagFor("main")).toBe("next");
+  expect(tagFor("dashi-0.10")).toBe("dashi-0.10");
+  for (const branch of ["dashi-0.10-fix", "integrate-yuzu-nexus", "latest", ""])
+    expect(() => tagFor(branch)).toThrow();
+});
+
+test("retry an existing version by comparing its files and never roll back a tag", () => {
   const older = "0.1.0-alpha.2";
-  expect(publication(version, [older], older)).toBe("publish");
-  expect(publication(older, [older, version], version)).toBe("compare");
-  expect(() => publication(older, [version], version)).toThrow(/move next/);
+  expect(publication(version, [older], "next", older)).toBe("publish");
+  expect(publication(older, [older, version], "next", version)).toBe("compare");
+  expect(() => publication(older, [version], "next", version)).toThrow(/move next/);
+  expect(publication(older, [version], "dashi-0.10", undefined)).toBe("publish");
 });
 
 test("compare all packed files independent of archive order", async () => {

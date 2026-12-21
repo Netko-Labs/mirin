@@ -233,7 +233,7 @@ jobs:
           command-arguments: advisories
 
   publish-libraries:
-    name: Publish changed libraries to npm next
+    name: Publish changed libraries to npm
     needs: [static, native, metal, security]
     if: >-
       github.repository == 'Netko-Labs/mirin' && github.event_name == 'push' &&
@@ -275,10 +275,8 @@ jobs:
       - name: Prepare new versions in dependency order
         if: steps.merge.outputs.merged == 'true'
         id: prepare
-        env:
-          BASE: ${{ github.event.before }}
         run: |
-          bun scripts/prepare-library-release.ts "$BASE" "$RUNNER_TEMP/archives"
+          bun scripts/prepare-library-release.ts "$GITHUB_REF_NAME" "$RUNNER_TEMP/archives"
           if compgen -G "$RUNNER_TEMP/archives/*.tgz" >/dev/null; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
@@ -294,6 +292,9 @@ jobs:
           # npm expands the placeholder. Keep the token out of the file.
           # shellcheck disable=SC2016
           echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          # main owns `next`. Each dashi-X.Y branch has its own tag.
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" = main ]; then tag=next; fi
           for archive in ./*.tgz; do
-            npm publish "$archive" --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
+            npm publish "$archive" --ignore-scripts --access public --tag "$tag" --registry=https://registry.npmjs.org/
           done

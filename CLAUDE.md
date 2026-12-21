@@ -133,8 +133,8 @@ the same change.
   include a version bump for that library. Update exact consumer pins and
   lockfiles together. Bump affected dependents when their shipped pins change.
   Keep prereleases on their prerelease line. After a merge into
-  `dashi-X.Y` or `main`, CI publishes changed Metal libraries to npm
-  under `next` once checks pass. Stable releases need separate approval.
+  `dashi-X.Y` or `main`, CI publishes unpublished Metal versions to npm
+  once checks pass: `main` under `next`, `dashi-X.Y` under its own name. Stable releases need separate approval.
 
 - Branch off the default branch before committing.
 - Commit freely at logical checkpoints. Push or open a PR only when asked.
