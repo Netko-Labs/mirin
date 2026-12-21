@@ -2207,10 +2207,13 @@ impl PlatformWindow for MacWindow {
 
     fn draw(&self, scene: &sumi::Scene) {
         let mut this = self.0.lock();
-        this.renderer.draw(scene);
-        // mirin: the link no longer hands out a drawable to track presentation.
+        // mirin: the callback retains only an atomic sequence number.
         if let Some(frames) = &self.2 {
+            this.renderer
+                .draw_with_presentation(scene, || frames.track_draw());
             frames.presented();
+        } else {
+            this.renderer.draw(scene);
         }
     }
 
@@ -2222,7 +2225,7 @@ impl PlatformWindow for MacWindow {
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
-        // mirin: a cold invalidation can use the next main-queue turn. Never
+        // mirin: a ready invalidation can use the next main-queue turn. Never
         // draw re-entrantly. A native tick, hide or close cancels the task.
         let frames = Rc::downgrade(self.2.as_ref()?);
         let state = Rc::downgrade(&self.0);
@@ -3599,6 +3602,11 @@ fn window_frame(window_state: &Rc<Mutex<MacWindowState>>, source: FrameRequestSo
         return;
     };
     let frames = frames.clone();
+    // mirin: a backlogged window can wait for the following tick. Keep
+    // the callback in place so the next turn sees the newest scene.
+    if frames.defer_redraw() {
+        return;
+    }
     let Some(mut callback) = lock.request_frame_callback.take() else {
         return;
     };
