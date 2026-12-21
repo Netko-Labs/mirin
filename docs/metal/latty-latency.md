@@ -1,15 +1,73 @@
 # Latency from the PTY to the compositor
 
-On a 120 Hz Mac display, Latty's wide window showed 119.48 distinct
-updates per second after the changes. Median time to first observation
-fell from 29.59 to 16.42 ms. Much of the difference came from
-[when Sumi draws](engine.md#presenting-a-changed-window-on-macos)
-and how long submitted frames wait. The new app used more CPU
-during sustained 120 Hz output. Typing at rest changed little.
-A [later display link change](#typing-during-continuous-output)
-reduced typing delay during continuous output.
+With both [Sumi scheduling changes](engine.md#presenting-a-changed-window-on-macos),
+median typing delay during 120 Hz output fell from 40.83 to 23.91 ms
+on a wide grid and from 39.32 to 26.05 ms at Latty's default size.
+Typing at rest changed little. The updated app used more CPU during
+sustained 120 Hz output.
+
+## Both scheduling changes
+
+We ran six pairs of fresh app launches per grid. Each launch sent 30
+keys at rest, 30 during 60 Hz redraws and 30 during 120 Hz redraws.
+These are pooled median / p95 times in ms from synthetic key post to
+the first matching compositor timestamp. They exclude the physical
+keyboard, scanout and panel response.
+
+| Grid | Build | Idle | During 60 Hz | During 120 Hz |
+| --- | --- | ---: | ---: | ---: |
+| 172 × 43 | Before | 11.11 / 19.95 | 20.28 / 28.63 | 40.83 / 45.01 |
+| 172 × 43 | Both changes | 10.72 / 16.89 | 16.11 / 24.43 | 23.91 / 33.40 |
+| 93 × 23 | Before | 10.68 / 18.88 | 19.72 / 28.12 | 39.32 / 44.53 |
+| 93 × 23 | Both changes | 10.67 / 22.04 | 15.65 / 23.34 | 26.05 / 35.66 |
+
+At 120 Hz both median and p95 fell in all twelve pairs. On the wide
+grid the program received a key after 3.46 ms, down from 6.05 ms.
+The time from receipt to visible echo fell from 35.24 to 21.51 ms.
+The medians of individual segments need not add up to the overall median.
+
+In four more pairs per grid we kept the updated driver and engine
+fixed and changed only the Rust host. Median typing delay at 120 Hz
+fell from 39.24 to 23.78 ms wide and from 41.41 to 23.80 ms at the
+default size. Seven of eight pairs improved. That accounts for much
+of the gain in the full app. During 120 Hz redraws without typing,
+the host-only comparison missed 59 of 9,600 IDs with both changes,
+up from five with the control. The [display link test](#typing-during-continuous-output)
+isolates the second change. The individual gains cannot be added.
+
+The same whole-app launches sent 7,200 full-screen writes per grid
+and build at 120 Hz without typing. Seen/s counts distinct observed
+markers per scheduled second. Delays pool the observed markers only.
+
+| Grid | Build | Seen/s | Median ms | p95 ms | Seen within 16.67 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 172 × 43 | Before | 118.633 | 26.30 | 32.93 | 0.67% |
+| 172 × 43 | Both changes | 119.150 | 17.30 | 22.56 | 42.75% |
+| 93 × 23 | Before | 118.450 | 16.71 | 29.43 | 48.76% |
+| 93 × 23 | Both changes | 118.950 | 15.88 | 23.45 | 63.28% |
+
+Median redraw delay fell in all six wide pairs and three default
+pairs. The default median paired change was +1.68 ms despite the
+lower pooled median. At 60 Hz the full-screen median rose by about
+0.8 ms on both grids.
+
+We reversed the starting order for eight fresh pairs per grid with
+capture off. Median 120 Hz app CPU rose from 356.5 to 369.6 ms/s wide
+and from 317.0 to 335.7 ms/s at the default size. App CPU rose in
+14 of 16 pairs at 120 Hz and fell in 11 of 16 at 60 Hz. Median app
+RSS changed by less than 1 MiB on each grid. CPU time varied across
+sessions. We did not measure power use.
+
+Use the [reproduction instructions](#reproduce-the-comparisons) with
+Latty's probe at `0622d42` and add `--busy-hz=both` for visual runs.
+Compare the original bundle with the one using both changes. For the
+host-only comparison replace just that host with the control from
+`431fbb1b`.
 
 ## Whole app
+
+This earlier session predates the display link change. It compares
+the original build with the intermediate build using Metal pacing.
 
 Six pairs per grid alternated the launch order. Each build received
 7,200 full-screen writes per grid. The clock starts before a PTY
@@ -22,9 +80,9 @@ with capture off. One fully busy core uses 1,000 ms/s.
 | Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 172 × 43 | Before | 7,082 | 118.033 | 29.59 | 35.51 | 5.90% | 202.7 | 392.9 |
-| 172 × 43 | Updated | 7,169 | 119.483 | 16.42 | 23.15 | 52.03% | 201.1 | 399.0 |
+| 172 × 43 | Metal pacing | 7,169 | 119.483 | 16.42 | 23.15 | 52.03% | 201.1 | 399.0 |
 | 93 × 23 | Before | 7,118 | 118.633 | 21.01 | 29.11 | 12.92% | 216.8 | 341.9 |
-| 93 × 23 | Updated | 7,175 | 119.583 | 16.04 | 19.93 | 66.56% | 235.8 | 369.8 |
+| 93 × 23 | Metal pacing | 7,175 | 119.583 | 16.04 | 19.93 | 66.56% | 235.8 | 369.8 |
 
 Median delay fell in all twelve pairs, and p95 fell in nine. The
 updated app missed 31 markers on the wide grid and 25 at the default
@@ -48,9 +106,9 @@ uses the new transport code.
 | Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 172 × 43 | Before | 4,780 | 119.500 | 31.68 | 36.17 | 5.56% | 196.2 | 385.8 |
-| 172 × 43 | Updated | 4,771 | 119.275 | 17.04 | 21.92 | 33.23% | 230.1 | 445.4 |
+| 172 × 43 | Metal pacing | 4,771 | 119.275 | 17.04 | 21.92 | 33.23% | 230.1 | 445.4 |
 | 93 × 23 | Before | 4,796 | 119.900 | 26.72 | 32.62 | 0.06% | 235.5 | 372.0 |
-| 93 × 23 | Updated | 4,784 | 119.600 | 18.82 | 21.91 | 5.42% | 261.9 | 406.3 |
+| 93 × 23 | Metal pacing | 4,784 | 119.600 | 18.82 | 21.91 | 5.42% | 261.9 | 406.3 |
 
 The median fell in all eight pairs and the p95 fell in seven. The
 change cost nine visible IDs on the wide grid and twelve on the
@@ -78,13 +136,13 @@ second in the Rust GUI process.
 | Comparison | Build | App CPU | Host CPU | Host M inst/s |
 | --- | --- | ---: | ---: | ---: |
 | Wide app | Before | 367.3 | 183.9 | 1,054.2 |
-| Wide app | Updated | 384.9 | 193.1 | 1,103.2 |
+| Wide app | Metal pacing | 384.9 | 193.1 | 1,103.2 |
 | Default app | Before | 292.5 | 182.4 | 453.9 |
-| Default app | Updated | 315.9 | 201.5 | 477.6 |
+| Default app | Metal pacing | 315.9 | 201.5 | 477.6 |
 | Wide host | Before | 377.5 | 191.4 | 1,108.2 |
-| Wide host | Updated | 383.9 | 195.0 | 1,104.4 |
+| Wide host | Metal pacing | 383.9 | 195.0 | 1,104.4 |
 | Default host | Before | 397.9 | 258.8 | 477.8 |
-| Default host | Updated | 401.9 | 260.4 | 477.1 |
+| Default host | Metal pacing | 401.9 | 260.4 | 477.1 |
 
 On the wide grid the updated app used more CPU in every pair.
 On the default grid its median CPU rose 8.0%. Changing only the host
@@ -138,10 +196,10 @@ Here are the median and p95 from key post to the compositor in ms.
 
 | Grid | Build | Idle | During 60 Hz | During 120 Hz |
 | --- | --- | ---: | ---: | ---: |
-| 172 × 43 | Previous | 10.58 / 15.86 | 20.54 / 28.84 | 31.34 / 44.73 |
-| 172 × 43 | Updated | 10.97 / 20.11 | 16.46 / 27.61 | 23.78 / 35.68 |
-| 93 × 23 | Previous | 10.50 / 18.37 | 18.64 / 26.97 | 27.37 / 36.95 |
-| 93 × 23 | Updated | 10.77 / 17.74 | 15.20 / 23.62 | 24.21 / 35.80 |
+| 172 × 43 | Metal pacing | 10.58 / 15.86 | 20.54 / 28.84 | 31.34 / 44.73 |
+| 172 × 43 | Both changes | 10.97 / 20.11 | 16.46 / 27.61 | 23.78 / 35.68 |
+| 93 × 23 | Metal pacing | 10.50 / 18.37 | 18.64 / 26.97 | 27.37 / 36.95 |
+| 93 × 23 | Both changes | 10.77 / 17.74 | 15.20 / 23.62 | 24.21 / 35.80 |
 
 Median typing delay fell in all eight pairs during
 60 Hz output and six of eight at 120 Hz. The p95
@@ -161,10 +219,10 @@ part of each launch.
 
 | Grid | Build | Observed | Seen/s | Median ms | p95 ms | By 16.67 ms | Host CPU | App CPU |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 172 × 43 | Previous | 4,772 | 119.300 | 19.32 | 24.85 | 32.15% | 252.8 | 483.9 |
-| 172 × 43 | Updated | 4,786 | 119.650 | 19.33 | 22.14 | 1.17% | 197.0 | 392.3 |
-| 93 × 23 | Previous | 4,734 | 118.350 | 18.14 | 26.67 | 32.19% | 269.7 | 414.0 |
-| 93 × 23 | Updated | 4,771 | 119.275 | 19.45 | 21.61 | 34.40% | 196.2 | 316.1 |
+| 172 × 43 | Metal pacing | 4,772 | 119.300 | 19.32 | 24.85 | 32.15% | 252.8 | 483.9 |
+| 172 × 43 | Both changes | 4,786 | 119.650 | 19.33 | 22.14 | 1.17% | 197.0 | 392.3 |
+| 93 × 23 | Metal pacing | 4,734 | 118.350 | 18.14 | 26.67 | 32.19% | 269.7 | 414.0 |
+| 93 × 23 | Both changes | 4,771 | 119.275 | 19.45 | 21.61 | 34.40% | 196.2 | 316.1 |
 
 The updated host showed 51 more markers over the two grids. The
 p95 improved in six of eight pairs. The median was nearly unchanged
@@ -180,13 +238,19 @@ at the default size. Treat these CPU differences as observations
 from these launches. Processor scheduling also affects time per
 instruction.
 
+Eight more pairs per grid with capture off throughout showed a
+smaller CPU difference. At 120 Hz, median app CPU changed from
+472.7 to 464.9 ms/s wide and from 431.6 to 399.5 ms/s at the
+default size. It fell in 11 of 16 pairs. Physical footprint rose
+in 15 of 16 pairs, by 5.6 MiB wide and 3.0 MiB at the default
+size when comparing medians.
+
 To repeat this comparison, use Latty's probe at `0622d42` with
 `--busy-hz=both` in addition to the host comparison options below.
 Use the updated driver and engine from the table below, host
 `3091fb851ac3` as the previous build and `75092afbfa7b` for the
 new host. Start with `base,aot` on the wide grid and `aot,base`
-at the default size. The earlier tests on this page used one
-background rate.
+at the default size.
 
 ## Reproduce the comparisons
 
@@ -197,7 +261,8 @@ compiled drivers, PTY engines and release hosts.
 | Build | Latty driver | Latty engine | Mirin host |
 | --- | --- | --- | --- |
 | Before | `f7acb2dc9d62` | `14445482c559` | `b8da76751be4` |
-| Updated | `721b6e5c3663` | `70b667841ef1` | `3091fb851ac3` |
+| Metal pacing | `721b6e5c3663` | `70b667841ef1` | `3091fb851ac3` |
+| Both changes | `721b6e5c3663` | `70b667841ef1` | `75092afbfa7b` |
 | Host control | `721b6e5c3663` | `70b667841ef1` | `ca5eb0cec014` |
 
 The earlier bundle used Latty code at `0f0d5f8` and Mirin `3640fe94`.
@@ -206,8 +271,8 @@ That version avoids a second serialization pass on terminal text
 containing the word `null`. The test stream did not contain that word.
 The engine at `8410bc5` collects split writes for up to 200 µs and
 allows a visible PTY update to arrive early without advancing the
-following deadline. Build the updated host at `d9a50f21` and
-the control at `431fbb1b`.
+following deadline. Build the intermediate host at Mirin `d9a50f21`,
+the host with both changes at `122f9819` and the control at `431fbb1b`.
 
 Run the [paired desktop test](latty-120.md#repeat-the-live-comparison)
 with the corrected Latty probe at `375987e` or later. For the full app
@@ -215,5 +280,5 @@ set all three `LATTY_BASE_*` paths to the earlier bundle and use six
 rounds. For the host comparison change only `LATTY_BASE_HOST` from the
 updated bundle and use four rounds. Start with `base,aot` on the
 wide grid and `aot,base` on the default grid. For CPU-only repeats,
-reverse each starting order, remove `--visual-only --long-visual`
-and use eight rounds.
+reverse each starting order and use eight rounds. Keep `--steady` and
+`--resources`. Omit `--visual-only`, `--long-visual` and `--busy-hz`.
