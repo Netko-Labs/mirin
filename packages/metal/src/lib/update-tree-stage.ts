@@ -33,16 +33,11 @@ async function each<T>(items: readonly T[], work: (item: T) => Promise<void>): P
   );
 }
 
-/** An interrupted download resumes with the files it already verified. */
-async function stageFolder(cache: string, sha256: string): Promise<string> {
-  const updates = privateDirectory(cache, "updates");
-  const name = `tree-${sha256}`;
+/** Only once this release is whole: until then an older one may still be installed. */
+async function dropOthers(updates: string, name: string): Promise<void> {
   for (const entry of await readdir(updates))
     if (entry.startsWith("tree-") && entry !== name)
       await rm(join(updates, entry), { recursive: true, force: true });
-  const folder = join(updates, name);
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  return folder;
 }
 
 export function treeRelease(
@@ -59,7 +54,11 @@ export function treeRelease(
   };
   return {
     async stage(progress) {
-      const folder = await stageFolder(cache, remote.sha256);
+      const updates = privateDirectory(cache, "updates");
+      const name = `tree-${remote.sha256}`;
+      // An interrupted download resumes with the files it already verified.
+      const folder = join(updates, name);
+      await mkdir(folder, { recursive: true, mode: 0o700 });
       const list = join(folder, "index.json");
       if (!(await isHeld(list, remote))) {
         await rm(list, { force: true });
@@ -87,6 +86,7 @@ export function treeRelease(
           progress(received, total);
         });
       });
+      await dropOthers(updates, name);
       staged = next;
       return folder;
     },

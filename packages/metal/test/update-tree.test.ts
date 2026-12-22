@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { buildApplication } from "../src/lib/build-application.ts";
 import { removePrevious } from "../src/lib/update-bundle.ts";
 import { checkPinnedUpdate } from "../src/lib/update-check.ts";
@@ -179,7 +179,11 @@ test.skipIf(!mac)("staging resumes after a failure and reports its progress", as
   );
   if (!candidate) throw new Error("Expected an update");
   expect(candidate.installAndRestart).toBeUndefined();
+  const older = join(dir, "updates", `tree-${"0".repeat(64)}`);
+  await mkdir(join(dir, "updates"), { mode: 0o700 });
+  await mkdir(older);
   await expect(candidate.stage()).rejects.toThrow();
+  expect(await readdir(older)).toEqual([]);
   expect(requested).toHaveLength(3);
   requested.length = 0;
   const [first, second] = files;
@@ -190,6 +194,7 @@ test.skipIf(!mac)("staging resumes after a failure and reports its progress", as
   const total = second?.object.size;
   expect(seen[0]).toEqual({ received: 0, total });
   expect(seen.at(-1)).toEqual({ received: total, total });
+  expect(await readdir(join(dir, "updates"))).toEqual([basename(folder)]);
   expect((await readdir(folder)).sort()).toEqual(
     [first?.object.sha256 ?? "", second?.object.sha256 ?? "", "index.json"].sort(),
   );
