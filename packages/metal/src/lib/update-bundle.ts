@@ -1,10 +1,9 @@
 /** Whole-bundle replacement is restricted to the running standalone build. */
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { UpdateCandidate } from "../updates.ts";
 import { validateAppId } from "./app-directories.ts";
-import { privateDirectory } from "./private-directory.ts";
 import {
   type BundleBytes,
   bundleFiles,
@@ -56,7 +55,7 @@ async function isApplicationsFolder(path: string): Promise<boolean> {
   return info.isDirectory() && info.uid === 0 && (info.mode & 0o002) === 0;
 }
 
-async function directory(path: string): Promise<void> {
+export async function directory(path: string): Promise<void> {
   const info = await lstat(path);
   const uid = process.geteuid?.();
   if (!uid || !info.isDirectory() || info.uid !== uid || (info.mode & 0o022) !== 0)
@@ -87,7 +86,8 @@ async function launcher(root: string, id: string): Promise<Buffer> {
   }
 }
 
-async function current(root: string, id: string, contents: ReleaseContents): Promise<Installed> {
+/** This process runs from the bundle at root, in a place only its owner can change. */
+export async function checkLocation(root: string): Promise<string> {
   const app = join(root, bundleFiles(process.platform)[0] ?? "");
   if (
     process.execPath !== app ||
@@ -98,6 +98,11 @@ async function current(root: string, id: string, contents: ReleaseContents): Pro
   const parent = dirname(root);
   if (!(await isApplicationsFolder(parent))) await directory(parent);
   await directory(root);
+  return app;
+}
+
+async function current(root: string, id: string, contents: ReleaseContents): Promise<Installed> {
+  const app = await checkLocation(root);
   await contents.inspect(root);
   const info = await lstat(app, { bigint: true });
   if (
@@ -186,20 +191,6 @@ export async function exchangeBundle(
     if (!originalInBackup && (await ownsBackup()))
       await rm(backup, { recursive: true, force: true });
   }
-}
-
-/** Remove what the last update left: the previous application and its downloads. */
-export async function removePrevious(root: string, cache: string): Promise<boolean> {
-  const backup = `${root}.previous`;
-  const info = await lstat(backup).catch(() => undefined);
-  if (!info) return false;
-  await directory(backup);
-  const held = await readdir(backup);
-  if (held.length !== 1 || held[0] !== basename(root))
-    throw new Error("Expected only the previous application in the backup directory");
-  await rm(backup, { recursive: true, force: true });
-  await rm(privateDirectory(cache, "updates"), { recursive: true, force: true });
-  return true;
 }
 
 export function bundleInstaller(

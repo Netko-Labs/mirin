@@ -14,6 +14,7 @@ import { validSizes } from "./update-layout.ts";
 import { driverInstaller } from "./update-linux.ts";
 import { INDEX_LIMIT } from "./update-tree.ts";
 import { treeRelease } from "./update-tree-stage.ts";
+import { hasFailed } from "./update-trial.ts";
 import { windowsInstaller } from "./update-windows.ts";
 
 interface Artifact extends Remote {
@@ -185,6 +186,7 @@ export async function checkPinnedUpdate(
     release: artifact.release,
     size: artifact.size,
     sha256: artifact.sha256,
+    hasFailed: hasFailed(cache, artifact.release),
     stage: downloadOnce,
     ...(installAndRestart ? { installAndRestart } : {}),
   };

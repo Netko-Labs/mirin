@@ -172,6 +172,8 @@ receives a command ID only for the current accepted menu. The optional
 `UpdateCandidate.installAndRestart` requires explicit quit consent.
 On 2026-12-21 the owner asked for updates to carry whole macOS apps:
 `pack-update --kind tree`, `stage(onProgress)` and `removePreviousVersion`.
+On 2026-12-22 the owner approved going back from a release that crashes
+before it proves itself: `rollBackFailedUpdate` and `UpdateCandidate.hasFailed`.
 The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`
