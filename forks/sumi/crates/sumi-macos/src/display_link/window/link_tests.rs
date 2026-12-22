@@ -245,10 +245,8 @@ fn one_late_update_leaves_a_stream_steady() {
 fn a_stream_that_slows_down_stops_being_steady() {
     let (frames, _) = fast(true);
     submit(&frames, 40);
-    for _ in 0..2 {
-        Clock::advance(REFRESH);
-        submit(&frames, 1);
-    }
+    Clock::advance(REFRESH);
+    submit(&frames, 1);
     Clock::advance(REFRESH);
     submit_now(&frames);
     Clock::advance(REFRESH / 4);
