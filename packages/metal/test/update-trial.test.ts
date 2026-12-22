@@ -84,9 +84,14 @@ posix("a second copy started during the trial changes nothing", async () => {
 posix("a crash goes back, and a restart that fails keeps the release that runs", async () => {
   await installed();
   writeTrial(cache, { state: "started", release: 2, pid: await deadPid() });
-  const refuse = async (): Promise<void> => Promise.reject(new Error("changed"));
+  const own = { state: "started", release: 2, pid: process.pid } as const;
+  const refuse = async (): Promise<void> => {
+    expect(readTrial(cache)).toEqual(own);
+    throw new Error("changed");
+  };
   expect(await starts(2, refuse)).toEqual({ restarts: 0, error: "Error: changed" });
-  expect(hasFailed(cache, 2)).toBe(false);
+  // It runs on, and a second copy has to see that.
+  expect(readTrial(cache)).toEqual(own);
 
   let seen = "";
   const back = tryRelease(root, cache, 2, {

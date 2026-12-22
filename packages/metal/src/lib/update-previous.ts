@@ -47,14 +47,14 @@ export async function tryRelease(
   }
   const previous = await previousOf(root);
   if (!previous) return;
-  if (trial?.state !== "started" || trial.release !== release) {
-    writeTrial(cache, { state: "started", release, pid: process.pid });
-    process.on("exit", (code) => {
-      if (code === 0) endTrial(cache);
-    });
-    return;
-  }
-  if (!died) return;
+  const isRepeated = trial?.state === "started" && trial.release === release;
+  if (isRepeated && !died) return;
+  // Claimed before any check, so another copy started now leaves the bundle alone.
+  writeTrial(cache, { state: "started", release, pid: process.pid });
+  process.on("exit", (code) => {
+    if (code === 0) endTrial(cache);
+  });
+  if (!isRepeated) return;
   await directory(previous);
   await verify(previous);
   const exchange = await directoryExchange(root, previous);
