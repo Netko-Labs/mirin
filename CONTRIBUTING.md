@@ -39,8 +39,8 @@ checks and remaining platform risks.
 
 Update the [architecture](docs/architecture.md), [API design](docs/api-design.md),
 [Metal specification](docs/metal.md) or [release guide](RELEASING.md) alongside
-changes they describe. The owner signs off on public API changes. Keep
-`AGENTS.md` and `CLAUDE.md` equivalent.
+changes they describe. The owner signs off on public API changes.
+Agent instructions live in `AGENTS.md`, which `CLAUDE.md` imports.
 
 Commit on a topic branch. Leave shared history intact. Push, open a pull
 request or publish a release only when asked.
