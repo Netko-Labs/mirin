@@ -2,9 +2,10 @@
 import { lstat, mkdir, open, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { validateAppId } from "./app-directories.ts";
-import { updateUrl } from "./update-check.ts";
-import { inspectLayout, measureBundle } from "./update-layout.ts";
+import { updateUrl } from "./update-download.ts";
+import { type BundleBytes, inspectLayout, measureBundle } from "./update-layout.ts";
 import { macIdentity } from "./update-signature.ts";
+import { packTree } from "./update-tree-pack.ts";
 
 interface PackOptions {
   root: string;
@@ -12,6 +13,7 @@ interface PackOptions {
   appId: string;
   url: string;
   release: number;
+  kind: "bundle" | "tree";
 }
 
 export function parsePack(args: readonly string[]): PackOptions {
@@ -23,7 +25,7 @@ export function parsePack(args: readonly string[]): PackOptions {
     const value = rest[i + 1];
     if (
       !key ||
-      !["--id", "--out", "--url", "--release"].includes(key) ||
+      !["--id", "--out", "--url", "--release", "--kind"].includes(key) ||
       flags.has(key) ||
       !value ||
       value.startsWith("-")
@@ -34,6 +36,8 @@ export function parsePack(args: readonly string[]): PackOptions {
   const appId = flags.get("--id");
   const output = flags.get("--out");
   const number = flags.get("--release");
+  const kind = flags.get("--kind") ?? "bundle";
+  if (kind !== "bundle" && kind !== "tree") throw new Error("Expected --kind bundle or tree");
   if (
     !appId ||
     !output ||
@@ -49,15 +53,23 @@ export function parsePack(args: readonly string[]): PackOptions {
     appId,
     release: Number(number),
     url: updateUrl(flags.get("--url")),
+    kind,
   };
+}
+
+async function packBundle(root: string, output: string): Promise<BundleBytes> {
+  const handle = await open(join(output, "application.bin"), "wx", 0o600);
+  return measureBundle(root, handle).finally(() => handle.close());
 }
 
 export async function packUpdate(args: readonly string[]): Promise<void> {
   if (process.platform !== "darwin" && process.platform !== "linux")
     throw new Error("Whole application releases require macOS or Linux");
-  const { root, output, appId, release, url } = parsePack(args);
+  const { root, output, appId, release, url, kind } = parsePack(args);
+  const isTree = kind === "tree";
+  if (isTree && process.platform !== "darwin") throw new Error("Tree releases require macOS");
   if (!(await lstat(root)).isDirectory()) throw new Error("Expected a standalone app directory");
-  await inspectLayout(root, appId);
+  if (!isTree) await inspectLayout(root, appId);
   if (process.platform === "darwin") await macIdentity(root, appId);
   const source = await realpath(root);
   const parent = await realpath(dirname(output));
@@ -65,17 +77,16 @@ export async function packUpdate(args: readonly string[]): Promise<void> {
     throw new Error("Write updates outside the application directory");
   await mkdir(output, { mode: 0o700 });
   try {
-    const handle = await open(join(output, "application.bin"), "wx", 0o600);
-    const bytes = await measureBundle(root, handle).finally(() => handle.close());
+    const contents = isTree
+      ? { version: 4, kind, ...(await packTree(root, output, appId)) }
+      : { version: 3, kind, ...(await packBundle(root, output)) };
     const payload = {
-      version: 3,
-      kind: "bundle",
       platform: process.platform,
       arch: process.arch,
       appId,
       release,
       url,
-      ...bytes,
+      ...contents,
     };
     await writeFile(join(output, "payload.json"), JSON.stringify(payload), {
       mode: 0o600,
