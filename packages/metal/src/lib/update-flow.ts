@@ -50,7 +50,8 @@ export class UpdateFlow {
         hasQuit = (await this.parts.quit()) === true;
         return hasQuit;
       });
-      this.#set({ kind: "ready", release });
+      // A newer one may have finished meanwhile, and the next restart takes that one.
+      this.#set({ kind: "ready", release: this.#ready?.release ?? release });
     } catch (error) {
       this.#ready = undefined;
       this.#fail(error, "install");
