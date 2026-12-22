@@ -319,12 +319,14 @@ A newer release exposes `release`, `size`, `sha256` and `stage()`.
 Calling `stage()` streams and verifies the artifact in the private app
 cache. The manifest limit is 16 KiB. The default download limit is
 256 MiB and can be set up to 2 GiB. Redirects and content encodings
-other than identity are refused. A version 1 manifest supports staging
-only. The publisher owns the feed, installer and staged file cleanup.
+other than identity are refused. A download gets two minutes plus the time
+its size takes at 50 KB/s. `stage(onProgress)` reports `{received, total}`
+in bytes. A version 1 manifest supports staging only. The publisher owns
+the feed, installer and staged file cleanup.
 
 ### Install after the app agrees to quit
 
-Versions 2 and 3 add fields to the common payload above. A matching app
+Versions 2, 3 and 4 add fields to the common payload above. A matching app
 built with `mirin-metal build` can expose `installAndRestart` for a supported
 release. A development script can only stage the download. Build the higher
 release number into the new driver and keep the same application ID.
@@ -344,8 +346,11 @@ if (candidate?.installAndRestart) {
 A veto returns false. The updater verifies the replacement again after
 approval, then restarts without launch arguments. A launch failure triggers
 rollback. A crash after a successful launch requires manual recovery.
-Keep the previous build until startup checks pass, then archive or remove
-it before another update. Installation never overwrites an existing backup.
+Keep the previous build until startup checks pass, then call
+`removePreviousVersion(appId)` to delete it with its downloads. It works for
+whole application releases on macOS and Linux and resolves to false when
+nothing is left. Installation never overwrites an existing backup, so the
+next update is refused until the previous one is gone.
 
 ### Update just the driver on Linux or Windows
 
@@ -398,9 +403,50 @@ The release still requires an Ed25519 signature. See Apple's
 
 The app directory and its parent must belong to the non-root user running
 the app and deny group and other writes. Use a private install directory,
-for example `~/Applications` on macOS. A system-wide installation needs
-a separate installer. The updater reserves `<app>.previous/<app>`, checks
+for example `~/Applications` on macOS. The Mac's own `/Applications` is the
+one exception: its administrators can write there, so an app that such a
+user installed updates in place. Any other system-wide installation needs a
+separate installer. The updater reserves `<app>.previous/<app>`, checks
 the prepared files before and after quit consent and exchanges directories
 atomically. This needs Bun FFI and `process.execve` plus filesystem support
 for `renamex_np` on macOS or glibc `renameat2` on Linux. A successful
 exchange leaves the previous application inside the reserved directory.
+
+### Update a macOS application that carries its own files
+
+An app with resources, frameworks or a nested app doesn't fit version 3's
+four files. Pack it as a version 4 release after signing it.
+
+```sh
+bun packages/metal/src/cli.ts pack-update dist/Editor.app \
+  --id dev.netko.mirin.editor --release 42 --kind tree \
+  --url https://updates.example.org/editor/42.json \
+  --out dist/release-42
+```
+
+Upload `index.json` at that URL and every file in `objects/` to `objects/`
+beside it. Upload the objects first, then the index, then the signed
+manifest. Objects never change once published, so releases can share the
+folder and only new ones need an upload. The command rebuilds the app from
+the objects and checks its signature before it finishes.
+
+Version 4 uses `kind: "tree"`. `size`, `sha256` and `url` describe the index
+(at most 4 MiB), a JSON object with exactly two lists.
+
+| List | Entry |
+| --- | --- |
+| `files` | `path`, `size`, `sha256`, `executable` and `object`, the `size` and `sha256` of the Zstandard-compressed content |
+| `links` | `path` and its relative `target` |
+
+`stage()` hashes the installed app and downloads only content it doesn't
+hold, wherever that content sits in the bundle. An interrupted download
+keeps the files it verified. `maxBytes` bounds the whole application.
+Installation copies unchanged files from the installed app, which shares
+their storage on APFS, and then follows the version 3 steps above.
+
+Paths are printable ASCII inside `Contents/`, unique without regard to case.
+A link stays inside the bundle and nothing is written through one. The
+result must match the index exactly: contents, modes, links and folders,
+with nothing extra. Extended attributes are not carried, so sign code that
+isn't Mach-O as a resource. Versions before `@mirinjs/metal` 0.1.0-alpha.5
+refuse a version 4 manifest.

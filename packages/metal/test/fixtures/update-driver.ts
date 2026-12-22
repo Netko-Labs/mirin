@@ -5,6 +5,7 @@ import { checkPinnedUpdate } from "../../src/lib/update-check.ts";
 
 const key = process.env.MIRIN_TEST_UPDATE_KEY;
 if (!key) throw new Error("Missing test key");
+const requested: string[] = [];
 const candidate = await checkPinnedUpdate(
   {
     appId: "test.mirin.driver",
@@ -13,16 +14,21 @@ const candidate = await checkPinnedUpdate(
     manifestUrl: "https://example.invalid/manifest",
   },
   "cache",
-  async (url) =>
-    new Response(
+  async (url) => {
+    const { pathname } = new URL(url);
+    if (pathname.startsWith("/tree/")) requested.push(pathname);
+    return new Response(
       Bun.file(
         url.endsWith("/manifest")
           ? "manifest.json"
           : url.endsWith("/bundle")
             ? "packed/application.bin"
-            : "release/app",
+            : pathname.startsWith("/tree/")
+              ? pathname.replace("/tree/", "packed/")
+              : "release/app",
       ),
-    ),
+    );
+  },
 );
 if (!candidate?.installAndRestart) throw new Error("Expected an installable update");
 const veto = await candidate.installAndRestart(() => false);
@@ -51,5 +57,6 @@ if (process.env.MIRIN_TEST_BUNDLE === "1") {
   if (!refused) throw new Error("Accepted a changed update");
   console.log("rejected changed host");
 }
+if (requested.length) console.log(`requested ${requested.length}`);
 await candidate.installAndRestart(() => true);
 throw new Error("Expected a restart");

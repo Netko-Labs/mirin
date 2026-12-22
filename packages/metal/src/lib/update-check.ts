@@ -1,31 +1,31 @@
-import { open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { UpdateCandidate, UpdateOptions } from "../updates.ts";
+import type { UpdateCandidate, UpdateOptions, UpdateProgress } from "../updates.ts";
 import { privateDirectory } from "./private-directory.ts";
-import { bundleInstaller } from "./update-bundle.ts";
+import { bundleInstaller, layoutContents } from "./update-bundle.ts";
+import {
+  type Download,
+  downloadTo,
+  type Remote,
+  readUpdate,
+  updateUrl,
+} from "./update-download.ts";
 import { validSizes } from "./update-layout.ts";
 import { driverInstaller } from "./update-linux.ts";
+import { INDEX_LIMIT } from "./update-tree.ts";
+import { treeRelease } from "./update-tree-stage.ts";
 import { windowsInstaller } from "./update-windows.ts";
 
-type Download = (url: string, options: RequestInit & { decompress: false }) => Promise<Response>;
-type Artifact = Pick<UpdateCandidate, "size" | "sha256" | "release"> & {
-  url: string;
+interface Artifact extends Remote {
+  release: number;
   hostSha256?: string;
   sizes?: number[];
-};
+  tree?: true;
+}
+type Report = (received: number, total: number) => void;
 
 const MANIFEST_LIMIT = 16 * 1024;
 const MIB = 1024 * 1024;
-
-export function updateUrl(value: unknown): string {
-  if (typeof value !== "string" || !/^https:\/\/[^/]/i.test(value) || /[\s\\#]/.test(value)) {
-    throw new Error("Expected an HTTPS update URL");
-  }
-  const url = new URL(value);
-  if (url.username || url.password) throw new Error("Update URLs cannot contain credentials");
-  return url.href;
-}
 
 function decodeBase64(value: unknown, size?: number): Uint8Array<ArrayBuffer> {
   if (typeof value !== "string" || !value || value.length > MANIFEST_LIMIT) {
@@ -48,7 +48,9 @@ function record(bytes: Uint8Array, keys: string[], release = false): Record<stri
       ? [...keys, "kind", "hostSha256"]
       : version === 3
         ? [...keys, "kind", "sizes"]
-        : keys;
+        : version === 4
+          ? [...keys, "kind"]
+          : keys;
   if (
     Object.keys(value).length !== expected.length ||
     !expected.every((key) => Object.hasOwn(value, key))
@@ -66,7 +68,7 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
   );
   const { release, size, sha256 } = value;
   if (
-    (value.version !== 1 && value.version !== 2 && value.version !== 3) ||
+    (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) ||
     value.appId !== id ||
     value.platform !== process.platform ||
     value.arch !== process.arch ||
@@ -89,6 +91,11 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
       throw new Error("Invalid whole application update");
     return { ...artifact, sizes: value.sizes };
   }
+  if (value.version === 4) {
+    if (value.kind !== "tree" || process.platform !== "darwin" || size > INDEX_LIMIT)
+      throw new Error("Invalid application tree update");
+    return { ...artifact, tree: true };
+  }
   const { hostSha256 } = value;
   const kind =
     process.platform === "linux"
@@ -106,85 +113,20 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
   return { ...artifact, hostSha256 };
 }
 
-/** Enforce the limit on the stream even if Content-Length is absent or false. */
-async function readUpdate(
+async function stage(
   download: Download,
-  url: string,
-  limit: number,
-  timeout: number,
-  consume: (bytes: Uint8Array) => void | Promise<void>,
-): Promise<number> {
-  const response = await download(url, {
-    credentials: "omit",
-    redirect: "error",
-    decompress: false,
-    headers: { "accept-encoding": "identity" },
-    signal: AbortSignal.timeout(timeout),
-  });
-  if (!response.body) throw new Error("Empty update response");
-  const reader = response.body.getReader();
-  let count = 0;
-  try {
-    const length = response.headers.get("content-length");
-    const encoding = response.headers.get("content-encoding");
-    if (
-      response.redirected ||
-      response.status !== 200 ||
-      (encoding !== null && encoding !== "identity") ||
-      (length !== null && (!/^\d+$/.test(length) || Number(length) > limit))
-    ) {
-      throw new Error("Unexpected update response");
-    }
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      count += value.byteLength;
-      if (count > limit) throw new Error("Update exceeds size limit");
-      await consume(value);
-    }
-    if (length !== null && count !== Number(length)) throw new Error("Incomplete update");
-    return count;
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-}
-
-async function stage(download: Download, cache: string, artifact: Artifact): Promise<string> {
+  cache: string,
+  artifact: Artifact,
+  report: Report,
+): Promise<string> {
   const directory = privateDirectory(cache, "updates");
   const path = join(directory, `release-${artifact.release}-${crypto.randomUUID()}.bin`);
-  const partial = `${path}.part`;
-  const digest = new Bun.CryptoHasher("sha256");
-  const file = await open(partial, "wx", 0o600);
-  try {
-    try {
-      const size = await readUpdate(
-        download,
-        artifact.url,
-        artifact.size,
-        120_000,
-        async (bytes) => {
-          digest.update(bytes);
-          let offset = 0;
-          while (offset < bytes.byteLength) {
-            const { bytesWritten } = await file.write(bytes.subarray(offset));
-            if (!bytesWritten) throw new Error("Failed to write update");
-            offset += bytesWritten;
-          }
-        },
-      );
-      if (size !== artifact.size || digest.digest("hex") !== artifact.sha256) {
-        throw new Error("Update verification failed");
-      }
-      await file.sync();
-    } finally {
-      await file.close();
-    }
-    await rename(partial, path);
-    return path;
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
+  let received = 0;
+  await downloadTo(download, artifact, path, (bytes) => {
+    received += bytes;
+    report(received, artifact.size);
+  });
+  return path;
 }
 
 /** Verify the exact decoded bytes before parsing any artifact fields. */
@@ -216,16 +158,26 @@ export async function checkPinnedUpdate(
   }
   const artifact = artifactOf(payload, appId, maxBytes);
   if (artifact.release <= currentRelease) return null;
+  const tree = artifact.tree && treeRelease(appId, download, cache, artifact, maxBytes);
+  const listeners = new Set<(progress: UpdateProgress) => void>();
+  const report: Report = (received, total) => {
+    for (const listener of listeners) listener({ received, total });
+  };
   let pending: Promise<string> | undefined;
-  const downloadOnce = (): Promise<string> => {
-    pending ??= stage(download, cache, artifact).catch((error: unknown) => {
-      pending = undefined;
-      throw error;
-    });
+  const downloadOnce = (onProgress?: (progress: UpdateProgress) => void): Promise<string> => {
+    if (onProgress) listeners.add(onProgress);
+    pending ??= (tree ? tree.stage(report) : stage(download, cache, artifact, report)).catch(
+      (error: unknown) => {
+        pending = undefined;
+        throw error;
+      },
+    );
     return pending;
   };
-  const installAndRestart = artifact.sizes
-    ? bundleInstaller(appId, { ...artifact, sizes: artifact.sizes }, downloadOnce)
+  const contents =
+    tree || (artifact.sizes && layoutContents(appId, { ...artifact, sizes: artifact.sizes }));
+  const installAndRestart = contents
+    ? bundleInstaller(appId, contents, downloadOnce)
     : process.platform === "win32"
       ? windowsInstaller(appId, artifact, downloadOnce)
       : driverInstaller(appId, artifact, downloadOnce);

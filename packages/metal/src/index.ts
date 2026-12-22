@@ -128,6 +128,12 @@ export type {
   WindowChrome,
   WindowKeyInfo,
 } from "./types.ts";
-export { checkForUpdate, type UpdateCandidate, type UpdateOptions } from "./updates.ts";
+export {
+  checkForUpdate,
+  removePreviousVersion,
+  type UpdateCandidate,
+  type UpdateOptions,
+  type UpdateProgress,
+} from "./updates.ts";
 export type { ControlsOrigin } from "./window-controls.ts";
 export { useHideWindowControls, useWindowControlsOrigin } from "./window-controls.ts";
