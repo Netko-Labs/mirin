@@ -3601,28 +3601,23 @@ extern "C" fn step(view: *mut c_void) {
 // the normal Sumi callback, including its power and inactivity limits.
 fn window_frame(window_state: &Rc<Mutex<MacWindowState>>, source: FrameRequestSource) {
     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
-    let mut lock = window_state.lock();
+    let lock = window_state.lock();
     let FrameSource::Window(frames) = &lock.frame_source else {
         return;
     };
     let frames = frames.clone();
-    // mirin: a backlogged window can wait for the following tick. Keep
-    // the callback in place so the next turn sees the newest scene.
-    if frames.defer_redraw() {
-        return;
-    }
-    let Some(mut callback) = lock.request_frame_callback.take() else {
-        return;
-    };
     drop(lock);
-    frames.begin_frame();
-    callback(RequestFrameOptions {
-        signal_at,
-        signal_source: source,
-        ..Default::default()
-    });
-    window_state.lock().request_frame_callback = Some(callback);
-    frames.end_frame();
+    frames.turn(
+        || window_state.lock().request_frame_callback.take(),
+        |mut callback| {
+            callback(RequestFrameOptions {
+                signal_at,
+                signal_source: source,
+                ..Default::default()
+            });
+            window_state.lock().request_frame_callback = Some(callback);
+        },
+    );
 }
 
 extern "C" fn valid_attributes_for_marked_text(_: &AnyObject, _: Sel) -> *mut AnyObject {

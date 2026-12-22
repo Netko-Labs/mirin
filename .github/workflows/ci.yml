@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'dashi-[0-9]+.[0-9]+']
   pull_request:
   schedule:
     - cron: "17 9 * * 1"
@@ -13,9 +13,9 @@ permissions:
 env:
   BUN_VERSION: 1.5.0
 
-# Newer pushes cancel in-flight runs on the same ref.
+# Keep every release push alive through CI. Only publishing is serialized.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/dashi-')) && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -31,6 +31,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Check library versions and consumer pins
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && !github.event.created && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/dashi-')) && github.event.before) || '' }}
+        run: bun scripts/check-library-versions.ts "$BASE"
 
       - name: Install deps
         run: bun install --frozen-lockfile
@@ -130,16 +135,16 @@ jobs:
               if xprop -root _NET_SUPPORTED | grep -q _NET_WM_STATE_ABOVE; then break; fi
               sleep 0.1
             done
-            MIRIN_REQUIRE_WM=1 bun test packages/mirin-metal/test/{window-placement-native.test.tsx,read-only-native.test.tsx,editor-native.test.ts,event-timeline-native.test.tsx,packaged-native.test.ts}
+            MIRIN_REQUIRE_WM=1 bun test packages/metal/test/{window-placement-native.test.tsx,read-only-native.test.tsx,editor-native.test.ts,event-timeline-native.test.tsx,packaged-native.test.ts}
           CHECK
           else
-            bun test packages/mirin-metal/test/{window-placement-native.test.tsx,read-only-native.test.tsx,editor-native.test.ts,event-timeline-native.test.tsx,packaged-native.test.ts}
+            bun test packages/metal/test/{window-placement-native.test.tsx,read-only-native.test.tsx,editor-native.test.ts,event-timeline-native.test.tsx,packaged-native.test.ts}
           fi
 
       - name: Test macOS application updates
         if: runner.os == 'macOS'
         working-directory: .
-        run: bun test packages/mirin-metal/test/update-bundle.test.ts packages/mirin-metal/test/updates.test.ts
+        run: bun test packages/metal/test/update-bundle.test.ts packages/metal/test/updates.test.ts
 
       # The host for a plain Wayland or X11 desktop: sumi without Dashi's own
       # protocols (the `dashi` feature, on by default).
@@ -159,6 +164,13 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo test --locked --workspace --lib --tests
+
+      # The Mac platform crates only compile here: the window link's
+      # scheduler, the pasteboard, text and the Metal renderer.
+      - name: sumi's Mac tests
+        if: runner.os == 'macOS'
+        working-directory: forks/sumi
+        run: cargo test --locked -p sumi-macos -p sumi-apple --lib
 
   windows:
     name: Windows desktop launch
@@ -185,14 +197,14 @@ jobs:
           MIRIN_METAL_CHECK: "1"
           MIRIN_METAL_TEST_HOST: ${{ github.workspace }}/crates/mirin-metal/target/debug/mirin-metal-host.exe
         run: >-
-          bun test packages/mirin-metal/test/single-instance.test.ts
-          packages/mirin-metal/test/editor-native.test.ts
-          packages/mirin-metal/test/event-timeline-native.test.tsx
-          packages/mirin-metal/test/windows-accessibility-native.test.tsx
-          packages/mirin-metal/test/window-placement-native.test.tsx
-          packages/mirin-metal/test/read-only-native.test.tsx
-          packages/mirin-metal/test/packaged-native.test.ts
-          packages/mirin-metal/test/update-windows.test.ts
+          bun test packages/metal/test/single-instance.test.ts
+          packages/metal/test/editor-native.test.ts
+          packages/metal/test/event-timeline-native.test.tsx
+          packages/metal/test/windows-accessibility-native.test.tsx
+          packages/metal/test/window-placement-native.test.tsx
+          packages/metal/test/read-only-native.test.tsx
+          packages/metal/test/packaged-native.test.ts
+          packages/metal/test/update-windows.test.ts
 
   security:
     name: Dependency security
@@ -215,3 +227,70 @@ jobs:
           command: check
           # Show each maintenance exception and its reason in the job log.
           command-arguments: --warn advisory-ignored advisories
+
+  publish-libraries:
+    name: Publish changed libraries to npm
+    needs: [static, metal, windows, security]
+    if: >-
+      github.repository == 'Netko-Labs/mirin' && github.event_name == 'push' &&
+      !github.event.created && !github.event.deleted && !github.event.forced &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/dashi-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: npm-library-releases
+      queue: max
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify merge into a release branch
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^(main|dashi-[0-9]+\.[0-9]+)$ ]] || exit 0
+          # Git merge commits have two parents. Squash and rebase merges need a merged PR.
+          if ! git rev-parse --verify --quiet HEAD^2 >/dev/null; then
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" > "$RUNNER_TEMP/pulls.json"
+            jq -e --arg ref "$GITHUB_REF_NAME" --arg sha "$GITHUB_SHA" \
+              'any(.[]; .merged_at and .base.ref == $ref and .merge_commit_sha == $sha)' \
+              "$RUNNER_TEMP/pulls.json" >/dev/null || exit 0
+          fi
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.merge.outputs.merged == 'true'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Prepare new versions in dependency order
+        if: steps.merge.outputs.merged == 'true'
+        id: prepare
+        run: |
+          bun scripts/prepare-library-release.ts "$GITHUB_REF_NAME" "$RUNNER_TEMP/archives"
+          if compgen -G "$RUNNER_TEMP/archives/*.tgz" >/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish verified archives
+        if: steps.prepare.outputs.ready == 'true'
+        working-directory: ${{ runner.temp }}/archives
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          : "${NODE_AUTH_TOKEN:?Missing NPM_TOKEN for library publishing}"
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/next.npmrc"
+          # npm expands the placeholder. Keep the token out of the file.
+          # shellcheck disable=SC2016
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          # main owns `next`. Each dashi-X.Y branch has its own tag.
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" = main ]; then tag=next; fi
+          for archive in ./*.tgz; do
+            npm publish "$archive" --ignore-scripts --access public --tag "$tag" --registry=https://registry.npmjs.org/
+          done

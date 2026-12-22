@@ -11,7 +11,7 @@ Build the host as described in [Getting started](../getting-started.md).
 From the repository root run
 
 ```sh
-bun packages/mirin-metal/demo/editor.tsx
+bun packages/metal/demo/editor.tsx
 ```
 
 Two windows open. Type into one, press **Quit** and check that both
@@ -78,7 +78,7 @@ stay interactive. This does not establish arbitrary child window ownership.
 
 ## Desktop methods
 
-The [typed services](../../packages/mirin-metal/src/desktop.ts) live on
+The [typed services](../../packages/metal/src/desktop.ts) live on
 `host.desktop`. Each call returns a promise except the subscription
 methods, which return an unsubscribe function.
 
@@ -181,7 +181,7 @@ finishes.
 
 ### Background jobs
 
-Run `bun packages/mirin-metal/demo/background.tsx`. Start the job and hide
+Run `bun packages/metal/demo/background.tsx`. Start the job and hide
 the window. Show it from the tray while it runs, cancel it, then quit from
 the tray. A successful hidden job requests a notification. A notification
 click reopens the same host. OS policy can still suppress a submitted
@@ -269,7 +269,7 @@ requirements, bundled resources, file associations and URL handlers.
 From the repository root, after building the host, run
 
 ```sh
-bun packages/mirin-metal/src/cli.ts build packages/mirin-metal/demo/editor.tsx \
+bun packages/metal/src/cli.ts build packages/metal/demo/editor.tsx \
   --id dev.netko.mirin.editor \
   --host crates/mirin-metal/target/debug/mirin-metal-host \
   --out dist/Editor.app
@@ -371,7 +371,7 @@ distribution signing, prepare a version 3 release in a new directory
 outside the application.
 
 ```sh
-bun packages/mirin-metal/src/cli.ts pack-update dist/Editor.app \
+bun packages/metal/src/cli.ts pack-update dist/Editor.app \
   --id dev.netko.mirin.editor --release 42 \
   --url https://updates.example.org/editor/42/application.bin \
   --out dist/release-42

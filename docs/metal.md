@@ -31,7 +31,7 @@ what was carried over is in `forks/sumi/MIRIN.md` and
 
 - Use `@mirinjs/metal` for React primitives, rendering, the native host
   transport and the `mirin-metal run` launcher. The public entry point is
-  `packages/mirin-metal/src/index.ts`.
+  `packages/metal/src/index.ts`.
 - Use `@mirinjs/metal-ui` for unstyled controls and behaviors. Its package
   exports also include hooks, the primitive kernel, Tailwind and icons.
 - Start with the [setup guide](getting-started.md) or run the counter demo
@@ -58,7 +58,7 @@ inputs and textareas and for the text field of a disabled combobox.
 ## Desktop request protocol
 
 The host announces `"desktop":1` on its existing protocol event. The
-[desktop driver](../packages/mirin-metal/src/lib/desktop-channel.ts) keeps
+[desktop driver](../packages/metal/src/lib/desktop-channel.ts) keeps
 a per-host queue until negotiation. It sends no desktop requests to an
 older host. A silent host releases the queue after five seconds. Requests
 can complete in any order. Closing the channel rejects pending requests.
@@ -171,7 +171,7 @@ normal React ──react-reconciler──▶ element tree JSON ──▶ mirin-m
 
 | Piece | Lives in | Role |
 | --- | --- | --- |
-| `@mirinjs/metal` | `packages/mirin-metal` | Custom React renderer. Host components `<View>` and `<Text>`; the first commit sends the host tree as JSON over a transport, and each later one only what it changed (a patch, section "Patches") to a host that takes them; events come back keyed by node id and invoke the matching handler. |
+| `@mirinjs/metal` | `packages/metal` | Custom React renderer. Host components `<View>` and `<Text>`; the first commit sends the host tree as JSON over a transport, and each later one only what it changed (a patch, section "Patches") to a host that takes them; events come back keyed by node id and invoke the matching handler. |
 | `mirin-metal` crate | `crates/mirin-metal` | Parses trees and patches strictly (`tree.rs`, `patch/`; unknown fields, ops and ids rejected), keeps the tree and patches it in place (`patch::Document`), maps it to sumi elements (`render.rs`), owns the window and event loop (`window.rs`, `drive.rs`), and reports interactions (`events.rs`). |
 | `mirin-metal-host` | `crates/mirin-metal/src/bin/host.rs` | Alpha transport: a subprocess speaking newline-delimited JSON. Trees and patches in on stdin, events out on stdout. |
 
@@ -327,10 +327,15 @@ patches change it in place, in order (section "Patches").
     a menu and opens the next one where it was made, over a page or the
     app's own views. A newer press drops a waiting one, and so does the
     view staying `PASS_WAIT` (750 ms).
+    An overlay on a surface of its own (a layer over another of the app's
+    surfaces) can't reach the one under it this way: the app passes the
+    right click on itself, with `simulate({kind: "contextmenu", x, y})` on
+    the host under it, a real right press and release at that point (in
+    its window pixels) that the innermost `onContextMenu` view there takes.
   A host that takes them says `"pressOnRelease":true` and
   `"passRightPress":true` in its `protocol` line; an older one refuses a
   tree with either, so a driver sends each only to a host that said so
-  (`src/press.rs`, `press/gpui_tests.rs`; `packages/mirin-metal`
+  (`src/press.rs`, `press/gpui_tests.rs`; `packages/metal`
   `test/menu-presses.test.ts`).
 - `cursor`: a host that shows it says `"cursor":true` in its `protocol` line.
   An older one refuses a tree with it, so `@mirinjs/metal` sends
@@ -1006,7 +1011,7 @@ patches change it in place, in order (section "Patches").
   `root.nodeId(testID)`, and `root.lastTree()`; Anko's `apps/metal/check.ts`
   is the worked example.
 
-The TypeScript side (`packages/mirin-metal/src/lib/serialize.ts`) maps React
+The TypeScript side (`packages/metal/src/lib/serialize.ts`) maps React
 Native-style props: `<View style>` (`flex`, `alignItems` (with `"baseline"`: a row's items line
 up by their first line of text, so small text beside larger text shares its baseline; GPUI's
 text names its first baseline to mirin's taffy fork, `set_first_baseline`), `justifyContent`,
@@ -1324,6 +1329,25 @@ in `focus/order.rs`). A host that has it names `MIRIN_METAL_FOCUS`
   `MIRIN_METAL_FOCUS_COMMANDS`); one from before refuses the lines on
   stderr. The screen reader's focus is the `focus` simulation, which moves
   the keyboard without touching the ring.
+- A field's editing menu (since 2026-12-17): `{"edit":{"id","command"}}`,
+  `command` one of `cut`, `copy`, `paste` and `selectAll`
+  (`TextInputHandle.edit()`), gives field `id` the keyboard and plays the
+  key that does it there (⌃X, ⌃C, ⌃V, ⌃A) once the update that asked is
+  over, so the field's own code runs: a secure field never copies or cuts,
+  and the driver hears the change and the selection. Not kept for a window
+  that is not shown. A host that takes it says `"fieldEdits":true`; the
+  driver asks only such a host (`focus/edit_tests.rs`,
+  `packages/metal` `test/field-edits.test.ts`).
+- A field's own menu (since 2026-12-18): a field with `onContextMenu`
+  (`"onContextMenu":true` on the input) hears a right press as
+  `{"type":"contextmenu","nodeId","x","y","offset"}`, `offset` the UTF-16
+  offset nearest the pointer (where a click would put the caret; the caret
+  and the selection stay), so a text's menu can say what is under the
+  pointer (a link). The field takes the press before any `onContextMenu`
+  view around it. A host that takes it says `"fieldMenus":true`; the driver
+  tells only such a host, and on an older one the view around the field
+  takes the press (`press/gpui_tests.rs`, `packages/metal`
+  `test/field-menus.test.ts`).
 - Focus events (`src/focus/report.rs`): a field or a focusable view with
   `onFocusChange` hears `{"type":"focus","nodeId","focused","visible"}`
   when it takes the keyboard (`focused`), when it lets it go (`visible`
@@ -1417,7 +1441,7 @@ even if the first frame never reached the screen. See the
 
 ## 2b. `@mirinjs/metal-ui`: behaviors without a look
 
-`packages/mirin-metal-ui` gives Metal apps behaviors without a look: focus,
+`packages/metal-ui` gives Metal apps behaviors without a look: focus,
 keys, layers, placement, selection, forms and accessibility, as unstyled
 parts on UI SDK's model (vercel-labs/ui: a primitive is options, state, an
 api and named parts). It takes UI SDK's design and none of its code, which
@@ -1477,7 +1501,7 @@ Popups stay inside the window. Open and close animations, long-list
 virtualization, right-to-left mirroring and two-dimensional arrow
 navigation are still missing.
 
-Tests: `cd packages/mirin-metal-ui && bun test` mounts parts on a fake
+Tests: `cd packages/metal-ui && bun test` mounts parts on a fake
 transport (`test/harness.ts`: press with modifiers, pointer, hover, type,
 field keys and submit, window keys, layout). On a real host, in check mode
 in a nested compositor (`dashi-comp --backend winit --no-xwayland -c "bun
@@ -2531,7 +2555,7 @@ a system font glyph and checks for visible pixels.
 On Apple Silicon, the Rust examples, React counter, Inks demo and light
 and dark component galleries ran with Rust 1.99 and
 `--features sumi-platform/runtime_shaders`. The Metal UI interaction check
-(`packages/mirin-metal-ui/bench/parts-check.tsx`) exercises menu, dialog,
+(`packages/metal-ui/bench/parts-check.tsx`) exercises menu, dialog,
 select, slider and popover interactions through the simulation channel.
 See [Getting started](getting-started.md) for the Xcode prerequisites.
 
@@ -2571,7 +2595,7 @@ The remaining milestones describe proposed work in the
 
 The [Mirin Store guide](metal/store.html#evidence) compares parent
 state, memoization, selectors and keyed subscriptions on identical trees.
-Run `bun bench/store.tsx` from `packages/mirin-metal` for driver timings and
+Run `bun bench/store.tsx` from `packages/metal` for driver timings and
 wire equality. The [native scene check](metal/store.html#decision) covers
 settled output and recovery after a rejected patch. [Latty](metal/latty.html)
 adds a PTY workload with real styled output, a moving cursor, one changed
@@ -2614,7 +2638,7 @@ do not add render traces. `cpu` reports process CPU per requested
 resize including activity between widths. Use `--trace=<path>` to
 inspect individual frames and the number of retained drawings moved.
 
-`bun bench/native.tsx` in `packages/mirin-metal` opens `scenes`
+`bun bench/native.tsx` in `packages/metal` opens `scenes`
 (`bench/scenes/`, a dozen dense screens built from `@mirinjs/metal` alone)
 in an off-screen virtual compositor (`startHeadlessDisplay()`, which runs
 `kwin_wayland --virtual`; `--visible` uses the desktop, or a nested
@@ -2623,7 +2647,7 @@ through the simulation channel, and splits each click into driver,
 transport, and frame stages from the host's `MIRIN_METAL_TRACE=1` log.
 
 **Where the numbers below come from.** Until 2026-12 these benches lived in
-`packages/mirin-metal-ui` and drove its example browser: the shadcn/ui port's
+`packages/metal-ui` and drove its example browser: the shadcn/ui port's
 every example behind a filtering sidebar (~900 nodes on screen, the
 866-node tree below). The port was removed (section 2b). Every number in
 this section labeled "example browser" was measured on that shadcn example
@@ -2655,7 +2679,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
 - The host woke on a 16 ms poll; it now wakes when a message arrives. Lines
   are parsed once and the tree is shared per frame instead of deep-copied.
 - React ran its development build because Bun leaves `NODE_ENV` unset
-  (2–3× slower renders); `packages/mirin-metal-ui/bunfig.toml` defined
+  (2–3× slower renders); `packages/metal-ui/bunfig.toml` defined
   production then. Apps should do the same until the Metal runner sets it.
   (`mirin-metal run` sets it now, section 6, and the benches run React's
   production build through `bench/lib/production.ts`.)
@@ -2691,7 +2715,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   after the host starts, where the stand-in painted 14–38 ms before it.
 
 - Patches (2026-11-10, B3; release host, `bench/stress.tsx` in
-  `packages/mirin-metal`, ~15k nodes, one card's style or one text per
+  `packages/metal`, ~15k nodes, one card's style or one text per
   update, medians of two runs each, baseline host and this one back to
   back). `driver` is from the simulated input to the last line sent, so it
   includes the host's turn to report the input; `parse` and `apply` are the
@@ -2760,7 +2784,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   a fully reused frame); and mirin-metal gives a GPUI element id only to
   views that interact (5 of every 6 nodes in the bench needed no state).
   Layout equivalence: `bun bench/layout-check.tsx <grid|browser> <host-a>
-  <host-b>` (then in `packages/mirin-metal-ui`; now in `packages/mirin-metal`,
+  <host-b>` (then in `packages/metal-ui`; now in `packages/metal`,
   with `scenes` in place of `browser`) compares every id'd node's bounds
   after each of a series of interactions (selections that grow a row and
   move every row below it, hovers, typing; example swaps, a list scroll, a
@@ -2845,7 +2869,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   comes into view (built once: ~150 nodes, 26 subtrees) and little else.
 
   Checks: `bun bench/layout-check.tsx scroll <host-a> <host-b>` (in
-  `packages/mirin-metal`) drives the grid in a scroll view through
+  `packages/metal`) drives the grid in a scroll view through
   scrolls (whole and half pixels, to the end and back), a banner growing
   above it, and presses and pointer moves by window coordinates, and
   compares every id'd node's bounds and the node each press and hover
@@ -2916,7 +2940,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   series of steps (below).
 - Measuring accessibility (2026-11-10): whether a host's adapter is on is
   the session's `org.a11y.Status.IsEnabled`, which a real session keeps as
-  a setting, so `packages/mirin-metal/bench/a11y/run.sh <off|on|at> <out>
+  a setting, so `packages/metal/bench/a11y/run.sh <off|on|at> <out>
   <command…>` runs a bench on a private session bus with its own
   accessibility bus and registry: `off` (IsEnabled false), `on` (true,
   nothing on the bus but the registry), or `at` (true, with `listen.py`
@@ -3019,14 +3043,14 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   process is the larger half of what an app costs, so it has benches of its
   own, on a stand-in host (a transport that announces the patch protocol and
   counts lines: no process, no compositor, so nothing is timed by a frame
-  callback): `packages/mirin-metal-ui/bench/driver.tsx` (now
-  `packages/mirin-metal/bench/app-driver.tsx`, on `scenes`; `startup`: fresh
+  callback): `packages/metal-ui/bench/driver.tsx` (now
+  `packages/metal/bench/app-driver.tsx`, on `scenes`; `startup`: fresh
   processes, wall and CPU to each part of the start; `interact`: per switch
   of example, character typed, theme toggle and window resize on the example
   browser, with `--profile` the main thread's samples by part, taken with
   JavaScriptCore's sampling profiler through `node:inspector`; `memory`: the
   heap after the start and after rounds of 50 interactions; `record`: every
-  line sent over a scripted session) and `packages/mirin-metal/bench/driver.tsx`
+  line sent over a scripted session) and `packages/metal/bench/driver.tsx`
   (a keyed list of 2,500 memoized rows changed sixteen ways, `--scale` for
   how each grows). Measured on the Ryzen laptop, medians of interleaved runs
   (the machine was shared: ±30% between runs, the ratios repeat):
@@ -3501,7 +3525,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   is the next entry's.
 
 - Resize (2026-11-11; release host, `bench/stress.tsx` in
-  `packages/mirin-metal`, `host-r3` and this one back to back on a nested
+  `packages/metal`, `host-r3` and this one back to back on a nested
   dashi-comp, four runs each, medians and ranges of the three the machine
   was quiet for; the resize scenario's 12 widths, 100 px apart, with the
   rows in the scroll view). A resize frame cost what a frame that drew
@@ -3592,7 +3616,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   removals stays that long.
 
 - Resize, round 5 (2026-11-11; release host, `bench/stress.tsx --only=resize
-  --resizes=60` in `packages/mirin-metal`, `host-r4` and this one back to
+  --resizes=60` in `packages/metal`, `host-r4` and this one back to
   back on a nested dashi-comp, three runs each, medians and ranges of the
   runs the machine was quiet for). What round 4 left of a resize frame:
   taffy a third (each row ran its flex algorithm four times), the 17 rows
@@ -4003,7 +4027,7 @@ thread remain, idle.
 
 A desktop runs a host and a driver per app (section 0b), so the floor
 multiplies. `bun bench/footprint.tsx [host] [--app=counter|scenes] [--runs=3]
-[--env=K=V] [--unset=K] [--json] --visible` in `packages/mirin-metal` starts an
+[--env=K=V] [--unset=K] [--json] --visible` in `packages/metal` starts an
 app as it really runs (a driver process, `demo/counter.tsx` or
 `bench/scenes/index.tsx`, that spawns the host; the example browser's numbers
 below were taken with `--app=browser`, metal-ui's shadcn example browser,
@@ -4189,14 +4213,14 @@ toolchain file is never read, since cargo is not started in its directory.
 The TypeScript packages are checked with the rest of the repository
 (`bun run fmt-lint`, `bun run typecheck`, `bun run test`, which runs
 `@mirinjs/metal`'s and `@mirinjs/metal-ui`'s tests with the others); run one
-package's by hand with `cd packages/mirin-metal && bun test` (or
-`packages/mirin-metal-ui`).
+package's by hand with `cd packages/metal && bun test` (or
+`packages/metal-ui`).
 
 Run a demo:
 
 ```sh
 cd crates/mirin-metal && cargo build --bin mirin-metal-host
-cd ../../packages/mirin-metal && bun demo/counter.tsx
+cd ../../packages/metal && bun demo/counter.tsx
 ```
 
 Start an app's driver as a resident app wants it. The driver is the app's
@@ -4377,12 +4401,12 @@ echo '{"type":"view","props":{"fill":true,"center":true,"background":"#3b82f6"},
 
 ### Validate an engine change
 
-`bench/gates.ts` in `packages/mirin-metal` runs the checks a change to
+`bench/gates.ts` in `packages/metal` runs the checks a change to
 sumi, retained subtrees, layout or text has to pass. Run the full suite
 on a Wayland session with Dashi available.
 
 ```sh
-cd packages/mirin-metal
+cd packages/metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
 

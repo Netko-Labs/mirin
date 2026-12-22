@@ -31,7 +31,7 @@ checkout run
 ```sh
 bun install --frozen-lockfile
 cargo build --locked --manifest-path crates/mirin-metal/Cargo.toml --bin mirin-metal-host
-cd packages/mirin-metal
+cd packages/metal
 bun demo/counter.tsx
 ```
 
@@ -40,9 +40,9 @@ to see changes. Rebuild the host when you change Rust.
 
 ## Examples
 
-- [Counter](packages/mirin-metal/demo/counter.tsx) mounts a stateful React
+- [Counter](packages/metal/demo/counter.tsx) mounts a stateful React
   component with `render` and `spawnNativeHost`.
-- [Metal UI gallery](packages/mirin-metal-ui/gallery/main.tsx) shows controls
+- [Metal UI gallery](packages/metal-ui/gallery/main.tsx) shows controls
   styled with objects and Tailwind classes.
 - [Rust examples](crates/mirin-metal/examples) show how to drive the
   renderer directly.
@@ -51,8 +51,8 @@ to see changes. Rebuild the host when you change Rust.
 
 | Component | What it does |
 | --- | --- |
-| [@mirinjs/metal](packages/mirin-metal) | React renderer, primitives, window hooks, native transport and `mirin-metal run` |
-| [@mirinjs/metal-ui](packages/mirin-metal-ui) | Unstyled parts, behavior hooks, theme, Tailwind classes and icons |
+| [@mirinjs/metal](packages/metal) | React renderer, primitives, window hooks, native transport and `mirin-metal run` |
+| [@mirinjs/metal-ui](packages/metal-ui) | Unstyled parts, behavior hooks, theme, Tailwind classes and icons |
 | [mirin-metal-host](crates/mirin-metal) | Window lifecycle, rendering, native input and accessibility |
 | [sumi and dependencies](forks) | GPU drawing, layout, text and platform integration |
 | [Docs site](packages/docs) | Guides, examples, search and Markdown exports |

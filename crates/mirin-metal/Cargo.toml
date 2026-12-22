@@ -2,7 +2,7 @@
 # examples and offline source archive can all build from this manifest.
 [package]
 name = "mirin-metal"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2021"
 license = "MIT"
 publish = false

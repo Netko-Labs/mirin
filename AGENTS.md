@@ -37,9 +37,9 @@ the same change.
 
 - `crates/mirin-metal` is the standalone Rust library and
   `mirin-metal-host` binary, with its own Cargo lockfile, tests and examples.
-- `packages/mirin-metal` is `@mirinjs/metal`, the React renderer, host
+- `packages/metal` is `@mirinjs/metal`, the React renderer, host
   transport and `mirin-metal run` launcher. It includes demos and benchmarks.
-- `packages/mirin-metal-ui` is `@mirinjs/metal-ui`, unstyled UI parts,
+- `packages/metal-ui` is `@mirinjs/metal-ui`, unstyled UI parts,
   behaviors, theme, Tailwind support, icons and a gallery.
 - `forks/sumi` is the engine workspace. The other forks support the host and
   engine. Keep the relevant Cargo patches in sync.
@@ -62,7 +62,7 @@ git diff --check
 ```
 
 Use `bun run fmt-lint:fix` for automatic TypeScript fixes and
-`bun test packages/mirin-metal-ui/test` for just Metal UI.
+`bun test packages/metal-ui/test` for just Metal UI.
 
 Run native checks from `crates/mirin-metal`
 
@@ -74,15 +74,22 @@ cargo build --locked --bin mirin-metal-host
 ```
 
 - Use a real app for UI changes. After building the host, run
-  `cd packages/mirin-metal && bun demo/counter.tsx` from the repository root.
+  `cd packages/metal && bun demo/counter.tsx` from the repository root.
   Use the host's simulation channel for automated checks.
 - For engine changes, build release hosts before and after the change.
-  From `packages/mirin-metal`, run
+  From `packages/metal`, run
   `bun bench/gates.ts <host> --reference=<previous-host>`. See
   `docs/metal.md` section 6 for prerequisites, fork tests and additional gates.
 - If a check cannot run, record why and the remaining risk in the handoff.
 
 ## Git rules
+
+- Every merge that changes a library's shipped code or public manifest must
+  include a version bump for that library. Update exact consumer pins and
+  lockfiles together. Bump affected dependents when their shipped pins change.
+  Keep prereleases on their prerelease line. After a merge into
+  `dashi-X.Y` or `main`, CI publishes unpublished Metal versions to npm
+  once checks pass: `main` under `next`, `dashi-X.Y` under its own name. Stable releases need separate approval.
 
 - Branch off the default branch before committing.
 - Commit freely at logical checkpoints. Push or open a PR only when asked.

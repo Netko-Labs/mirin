@@ -20,7 +20,7 @@ Current handlers  <---- protocol and input events --- layout, paint, input
 ```
 
 The app calls `spawnNativeHost(binary, options)` once outside React. The
-[transport](../packages/mirin-metal/src/host.ts) starts a child with
+[transport](../packages/metal/src/host.ts) starts a child with
 `Bun.spawn`, forwards startup options in the environment and reserves its
 stdin and stdout for newline-delimited JSON. Stderr carries diagnostics.
 A host owns at most one visible window or surface at a time.
@@ -68,13 +68,13 @@ can still draw rows using views. Neither path adds a Mirin protocol version.
 
 ## A React commit
 
-1. [render](../packages/mirin-metal/src/render.ts) mounts a React root on
+1. [render](../packages/metal/src/render.ts) mounts a React root on
    a transport. The reconciler records host instances and their current
    props. Handlers stay in Bun.
 2. The driver waits briefly for the host's initial `protocol` event.
    The transport replays it to late subscribers. A silent, older host gets
    full trees. With patch support the initial tree carries stable IDs.
-3. [Tree synchronization](../packages/mirin-metal/src/lib/tree-sync.ts)
+3. [Tree synchronization](../packages/metal/src/lib/tree-sync.ts)
    emits changes to nodes and their ordering after each commit. A rejected
    patch triggers a `resync` request. The host discards further patches
    until a complete tree restores the document.
@@ -148,7 +148,7 @@ surfaces use their own producer connection and frame protocol. See
 
 ## Development and distribution
 
-The [launcher](../packages/mirin-metal/src/cli.ts) runs the Bun entry
+The [launcher](../packages/metal/src/cli.ts) runs the Bun entry
 point with production React by default and can reuse a cached bundle.
 `--dev` runs source with development React. The application supplies a
 compatible host binary. The [release workflow](../RELEASING.md) verifies a

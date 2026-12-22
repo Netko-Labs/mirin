@@ -539,6 +539,11 @@ pub struct InputProps {
     /// Report the caret and the selection as they change (`selection` events).
     #[serde(default)]
     pub on_selection: bool,
+    /// Report a right press (`contextmenu`, with the offset nearest the
+    /// pointer); the caret stays. The innermost `onContextMenu` under the
+    /// pointer takes the press, so a view around the field stays quiet.
+    #[serde(default)]
+    pub on_context_menu: bool,
     /// What is drawn behind selected text; a translucent blue without it.
     #[serde(default)]
     pub selection_color: Option<String>,
@@ -680,6 +685,7 @@ impl Default for InputProps {
             on_key: false,
             selection: None,
             on_selection: false,
+            on_context_menu: false,
             selection_color: None,
             selection_text_color: None,
             runs: Vec::new(),

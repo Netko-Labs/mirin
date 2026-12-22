@@ -90,6 +90,7 @@ interface InputNodeProps {
   onKey?: boolean;
   selection?: { start: number; end: number; textHash?: number };
   onSelection?: boolean;
+  onContextMenu?: boolean;
   selectionColor?: Color;
   selectionTextColor?: Color;
   runs?: InputRunProps[];
@@ -216,6 +217,8 @@ export interface HeadOptions {
   pressOnRelease?: boolean;
   passRightPress?: boolean;
   cursor?: boolean;
+  /** A field's `onContextMenu` (a host that takes it). */
+  fieldMenus?: boolean;
 }
 
 /**
@@ -255,7 +258,7 @@ function head(
         const text = secureTextEntry ? "•".repeat(Array.from(value).length) : value;
         return textNode(style ?? {}, multiline ? undefined : 1, [text], id);
       }
-      return { type: "input", props: inputProps(node, options.focusEvents === true) };
+      return { type: "input", props: inputProps(node, options) };
     case "svg":
       return serializeSvg(node, id);
     case "image":
@@ -424,7 +427,8 @@ function offset(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
-function inputProps(instance: InputInstance, focusEvents: boolean): InputNodeProps {
+function inputProps(instance: InputInstance, says: HeadOptions): InputNodeProps {
+  const focusEvents = says.focusEvents === true;
   const id = instance.key;
   const { props: input } = instance;
   const style: TextInputStyle = input.style ?? {};
@@ -468,6 +472,7 @@ function inputProps(instance: InputInstance, focusEvents: boolean): InputNodePro
     if (instance.selectedIn !== undefined) props.selection.textHash = instance.selectedIn;
   }
   if (input.onSelectionChange) props.onSelection = true;
+  if (says.fieldMenus === true && input.onContextMenu) props.onContextMenu = true;
   if (input.selectionColor) props.selectionColor = input.selectionColor;
   if (input.selectionTextColor) props.selectionTextColor = input.selectionTextColor;
   if (input.runs && input.runs.length > 0) props.runs = input.runs.map(serializeRun);

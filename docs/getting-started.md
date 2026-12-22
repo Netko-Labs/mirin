@@ -13,8 +13,8 @@ On Linux, install the development libraries for fonts, windowing and Vulkan.
 The [quickstart](../packages/docs/content/docs/quickstart.mdx) includes
 Ubuntu and Fedora package lists.
 
-On macOS, use Xcode with the Metal Toolchain and a recent Rust toolchain.
-The macOS engine uses APIs unavailable in Rust 1.96. If Xcode lacks its
+On macOS, use Xcode with the Metal Toolchain and Rust 1.98 or newer. The
+macOS engine's `rust-version` stops an older one. If Xcode lacks its
 offline shader compiler, add `--features sumi-platform/runtime_shaders` to
 the host's Cargo build, check, Clippy and test commands.
 
@@ -25,7 +25,7 @@ From the repository root run
 ```sh
 bun install --frozen-lockfile
 cargo build --locked --manifest-path crates/mirin-metal/Cargo.toml --bin mirin-metal-host
-cd packages/mirin-metal
+cd packages/metal
 bun demo/counter.tsx
 ```
 
@@ -35,14 +35,14 @@ end the demo. The driver looks for the host under
 argument to the counter if you use a different target directory or profile.
 
 The demo runs directly from TypeScript. For the production React launcher,
-run `bun src/cli.ts run demo/counter.tsx` from `packages/mirin-metal`.
+run `bun src/cli.ts run demo/counter.tsx` from `packages/metal`.
 The launcher can cache a bundle. Pass `--dev` before the entry path to
 use development React.
 
 ## Try two windows
 
 After building the debug host, run `bun demo/editor.tsx` from
-`packages/mirin-metal`. Linux file selection needs a session bus and
+`packages/metal`. Linux file selection needs a session bus and
 an XDG FileChooser portal. See the [desktop guide](metal/desktop.md)
 for file handling, single-instance launches, menus and packaging.
 For tray actions, progress and a scoped wake guard, run
@@ -53,8 +53,8 @@ To run the native editor regression from the repository root, use
 
 ```sh
 MIRIN_METAL_CHECK=1 MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
-  bun test packages/mirin-metal/test/{editor-native,application-menu,packaged-native}.test.ts \
-    packages/mirin-metal/test/{read-only-native,window-placement-native,event-timeline-native}.test.tsx
+  bun test packages/metal/test/{editor-native,application-menu,packaged-native}.test.ts \
+    packages/metal/test/{read-only-native,window-placement-native,event-timeline-native}.test.tsx
 ```
 
 The packaged test builds a temporary driver and forwards file arguments
@@ -76,7 +76,7 @@ bar should remain reachable. Choose **Forget** to clear the preference.
 From the repository root run
 
 ```sh
-cd packages/mirin-metal-ui
+cd packages/metal-ui
 bun gallery/main.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host
 ```
 

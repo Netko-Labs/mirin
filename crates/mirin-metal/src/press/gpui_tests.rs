@@ -212,3 +212,68 @@ fn a_press_the_outside_kept_is_dropped(cx: &mut TestAppContext) {
     ));
     assert!(heard(&events).is_empty());
 }
+
+#[sumi::test]
+fn a_right_click_simulated_at_a_point_goes_to_the_innermost_menu_there(cx: &mut TestAppContext) {
+    let (events, cx) = open(cx, menu());
+    // Beside the menu, on the page: as the person's right click there (another surface passed it on).
+    let command: crate::sim::SimCommand =
+        serde_json::from_str(r#"{"kind":"contextmenu","x":60,"y":70}"#)
+            .expect("a right click at a point");
+    cx.update(|window, cx| {
+        let root = window.root::<RootView>().flatten().expect("the root view");
+        let (action, sender) = root.update(cx, |view, _| {
+            (crate::sim::resolve(&command, view), view.events.clone())
+        });
+        let action = action.expect("a right click to make");
+        crate::sim::perform(action, &sender, Some(&root), window, cx);
+    });
+    assert_eq!(heard(&events), [menu_of("page")]);
+}
+
+/// A field over the page, at its top left, 300 × 30, that takes right presses.
+fn field() -> serde_json::Value {
+    serde_json::json!({
+        "type": "view",
+        "props": { "id": "box", "absolute": true, "left": 0, "top": 0, "width": 300, "height": 30 },
+        "children": [{
+            "type": "input",
+            "props": { "id": "field", "value": "hello world", "width": 300, "height": 30, "onContextMenu": true }
+        }]
+    })
+}
+
+/// The right presses heard, by node, with the offset each said.
+fn menus(events: &Receiver<NativeUiEvent>) -> Vec<(String, Option<usize>)> {
+    events
+        .try_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::ContextMenu { offset, .. } => Some((event.node_id, offset)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[sumi::test]
+fn a_right_press_in_a_field_says_the_offset_under_it_and_the_page_stays_quiet(
+    cx: &mut TestAppContext,
+) {
+    let (events, cx) = open(cx, field());
+    let none = Modifiers::default();
+    // Before the first letter, then past the last one.
+    cx.simulate_mouse_down(point(px(1.0), px(15.0)), MouseButton::Right, none);
+    cx.simulate_mouse_up(point(px(1.0), px(15.0)), MouseButton::Right, none);
+    cx.simulate_mouse_down(point(px(290.0), px(15.0)), MouseButton::Right, none);
+    cx.simulate_mouse_up(point(px(290.0), px(15.0)), MouseButton::Right, none);
+    // Under the field, on the page.
+    cx.simulate_mouse_down(point(px(200.0), px(200.0)), MouseButton::Right, none);
+    cx.simulate_mouse_up(point(px(200.0), px(200.0)), MouseButton::Right, none);
+    assert_eq!(
+        menus(&events),
+        [
+            ("field".to_string(), Some(0)),
+            ("field".to_string(), Some(11)),
+            ("page".to_string(), None),
+        ]
+    );
+}

@@ -4,6 +4,8 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
+# mirin: Option::map_or_default is stable from here. Only Mac builds need it.
+rust-version = "1.98"
 
 [lints]
 workspace = true

@@ -45,7 +45,7 @@ to set your colors, typography and spacing.
 | text entry, labels, errors, submit | `Input`, `Textarea`, `Field`, `Form` |
 | a passing notice | `toast()` + `Toast.Region` |
 
-See [the parts directory](../../packages/mirin-metal-ui/src/parts) for the
+See [the parts directory](../../packages/metal-ui/src/parts) for the
 options each root accepts. Common options include `value` / `defaultValue` /
 `onValueChange`, `open` / `defaultOpen` / `onOpenChange`, `checked` /
 `onCheckedChange`, `disabled`. Change callbacks get `(value, { reason })`.
@@ -241,12 +241,12 @@ From the repository root, run the headless tests and start the gallery
 on a machine with a graphical session.
 
 ```sh
-bun test packages/mirin-metal-ui/test
+bun test packages/metal-ui/test
 cargo build --manifest-path crates/mirin-metal/Cargo.toml --release --bin mirin-metal-host
-bun packages/mirin-metal-ui/gallery/main.tsx
+bun packages/metal-ui/gallery/main.tsx
 ```
 
-Use the [headless test harness](../../packages/mirin-metal-ui/test/harness.ts)
+Use the [headless test harness](../../packages/metal-ui/test/harness.ts)
 to mount a component and simulate input with `press`, `pointer`, `hover`,
 `type`, `key`, `submit`, `windowKey` and `layout`. Check visible text with
 `hasText` or `texts` and inspect the props the host receives.

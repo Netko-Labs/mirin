@@ -51,7 +51,7 @@ The reporter and timeline are independent opt-ins.
 ## Editor draft recovery
 
 In the example editor, opt in with
-`MIRIN_EDITOR_RECOVER=1 bun demo/editor.tsx` from `packages/mirin-metal`.
+`MIRIN_EDITOR_RECOVER=1 bun demo/editor.tsx` from `packages/metal`.
 After an unexpected native window exit, Bun opens a replacement window
 with its last unsaved text and saved baseline. A recovered window won't
 restart again if its replacement host fails. Clean documents, normal exits

@@ -58,7 +58,7 @@ engine change also passes the gates, which compare layouts and drawings
 with a host from before it:
 
 ```sh
-cd packages/mirin-metal
+cd packages/metal
 bun bench/gates.ts <host> --reference=<host before the change>
 ```
 
@@ -73,6 +73,12 @@ changes) run from here, on Linux, and CI's `metal` job runs them:
 cd forks/sumi
 cargo test --locked --workspace --lib --tests
 cargo test --locked -p sumi-wgpu --lib   # font fallback, atlas and renderer tests
+```
+
+The Mac platform crates compile only on a Mac. CI's macOS job runs theirs:
+
+```sh
+cargo test --locked -p sumi-macos -p sumi-apple --lib
 ```
 
 Use `--workspace` for the full suite so the platform tests share Sumi's

@@ -2164,7 +2164,7 @@ dependencies = [
 
 [[package]]
 name = "mirin-metal"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "accesskit 0.24.1",
  "accesskit 0.25.2",
