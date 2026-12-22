@@ -15,7 +15,10 @@ function checkedDirectory(path: string, privateOnly: boolean): void {
 }
 
 /** The app directory can already exist. Check it before creating anything underneath it. */
-export function privateDirectory(base: string, purpose: "crash-reports" | "updates"): string {
+export function privateDirectory(
+  base: string,
+  purpose: "crash-reports" | "updates" | "update-trial",
+): string {
   checkedDirectory(base, false);
   const directory = join(base, purpose);
   checkedDirectory(directory, true);
