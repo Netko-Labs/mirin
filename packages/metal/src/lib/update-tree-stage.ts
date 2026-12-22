@@ -3,8 +3,14 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { privateDirectory } from "./private-directory.ts";
 import { installedRoot, type ReleaseContents } from "./update-bundle.ts";
-import { type Download, downloadTo, type Remote } from "./update-download.ts";
-import { type Content, parseTree, type TreeIndex } from "./update-tree.ts";
+import {
+  type Download,
+  downloadParts,
+  downloadTo,
+  type Remote,
+  type Source,
+} from "./update-download.ts";
+import { type Content, objectsOf, parseTree, type TreeIndex } from "./update-tree.ts";
 import { heldContents, treeMatches, writeTree } from "./update-tree-files.ts";
 import { verify } from "./update-verify.ts";
 
@@ -12,10 +18,36 @@ interface TreeRelease extends ReleaseContents {
   stage(progress: (received: number, total: number) => void): Promise<string>;
 }
 
+interface Request extends Source {
+  objects: Content[];
+}
+
 const PARALLEL = 6;
 
 export const objectUrl = (index: string, sha256: string): string =>
   new URL(`objects/${sha256}`, index).href;
+
+/** A pack is the index with its objects behind it, so their places follow from
+ * the signed index alone. Neighbours share a request. */
+export function packRequests(
+  { url, size }: Remote,
+  index: TreeIndex,
+  isWanted: (object: Content) => boolean,
+): Request[] {
+  const requests: Request[] = [];
+  let offset = size;
+  let last: Request | undefined;
+  for (const object of objectsOf(index)) {
+    if (!isWanted(object)) last = undefined;
+    else if (last) last.objects.push(object);
+    else {
+      last = { url, offset, objects: [object] };
+      requests.push(last);
+    }
+    offset += object.size;
+  }
+  return requests;
+}
 
 async function isHeld(path: string, { sha256, size }: Content): Promise<boolean> {
   return verify(path, sha256, size).then(
@@ -77,11 +109,17 @@ export function treeRelease(
       const total = [...wanted.values()].reduce((sum, { size }) => sum + size, 0);
       let received = 0;
       progress(received, total);
-      await each([...wanted.values()], async (object) => {
-        const path = join(folder, object.sha256);
-        await rm(path, { force: true });
-        const url = objectUrl(remote.url, object.sha256);
-        await downloadTo(download, { url, ...object }, path, (bytes) => {
+      const requests =
+        remote.offset === undefined
+          ? [...wanted.values()].map((object) => ({
+              url: objectUrl(remote.url, object.sha256),
+              objects: [object],
+            }))
+          : packRequests(remote, next, ({ sha256 }) => wanted.has(sha256));
+      await each(requests, async ({ objects, ...source }) => {
+        const parts = objects.map((object) => ({ ...object, path: join(folder, object.sha256) }));
+        for (const { path } of parts) await rm(path, { force: true });
+        await downloadParts(download, source, parts, (bytes) => {
           received += bytes;
           progress(received, total);
         });

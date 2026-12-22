@@ -2,11 +2,12 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { privateDirectory } from "./private-directory.ts";
+import { isRelease, type Release } from "./update-release.ts";
 
 /** `pid` tells a second copy started during the trial from a start after a crash. */
 export type Trial =
-  | { state: "started"; release: number; pid: number }
-  | { state: "failed"; release: number };
+  | { state: "started"; release: Release; pid: number }
+  | { state: "failed"; release: Release };
 
 const FOLDER = "update-trial";
 const FILE = "trial.json";
@@ -15,7 +16,7 @@ function parseTrial(text: string): Trial | undefined {
   const value: unknown = JSON.parse(text);
   if (typeof value !== "object" || value === null) return undefined;
   const { state, release, pid } = value as Record<string, unknown>;
-  if (typeof release !== "number" || !Number.isSafeInteger(release)) return undefined;
+  if (!isRelease(release)) return undefined;
   if (state === "failed") return { state, release };
   if (state !== "started" || typeof pid !== "number" || !Number.isSafeInteger(pid) || pid < 1)
     return undefined;
@@ -43,7 +44,7 @@ export function endTrial(cache: string): void {
     rmSync(join(cache, FOLDER), { recursive: true, force: true });
 }
 
-export function hasFailed(cache: string, release: number): boolean {
+export function hasFailed(cache: string, release: Release): boolean {
   const trial = readTrial(cache);
   return trial?.state === "failed" && trial.release === release;
 }

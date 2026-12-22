@@ -174,6 +174,9 @@ On 2026-12-21 the owner asked for updates to carry whole macOS apps:
 `pack-update --kind tree`, `stage(onProgress)` and `removePreviousVersion`.
 On 2026-12-22 the owner approved going back from a release that crashes
 before it proves itself: `rollBackFailedUpdate` and `UpdateCandidate.hasFailed`.
+The same day the owner asked for updates through GitHub Releases, with normal
+versions, as a framework feature: `githubReleases`, `pack-update --kind pack`,
+and versions wherever a release number was accepted.
 The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`

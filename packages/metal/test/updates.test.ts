@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { checkPinnedUpdate } from "../src/lib/update-check.ts";
-import { checkForUpdate, type UpdateOptions } from "../src/updates.ts";
+import { isNewer, isVersion } from "../src/lib/update-release.ts";
+import { checkForUpdate, githubReleases, type UpdateOptions } from "../src/updates.ts";
 
 const files = new TextEncoder().encode("test package");
 const release = {
@@ -64,7 +65,7 @@ test("verify before exposing an update and stage only after explicit approval", 
   const requested: string[] = [];
   const candidate = await checkPinnedUpdate(options, cache, async (url, init) => {
     requested.push(url);
-    expect(init.redirect).toBe("error");
+    expect(init.redirect).toBe("manual");
     expect(init.credentials).toBe("omit");
     expect(init.decompress).toBe(false);
     return url === options.manifestUrl ? Response.json(manifest) : splitResponse(files);
@@ -148,6 +149,7 @@ test("reject malformed update settings locally", async () => {
     { maxBytes: 0 },
     { maxBytes: 3 * 1024 ** 3 },
     { currentRelease: -1 },
+    { currentRelease: "1.0" },
   ]) {
     await expect(checkForUpdate({ ...options, ...patch })).rejects.toThrow();
   }
@@ -205,9 +207,60 @@ test("signature alone cannot authorize another target, oversized or ill-formed a
   expect(readdirSync(cache)).toEqual([]);
 });
 
-test("block redirects and cap both the declared and actual manifest sizes", async () => {
+const redirect = (location: string, status = 302): Response =>
+  new Response(null, { status, headers: { location } });
+
+test("follow a few redirects, over HTTPS only", async () => {
+  const manifest = await signed();
+  const requested: string[] = [];
+  const candidate = await checkPinnedUpdate(options, cache, async (url, init) => {
+    requested.push(url);
+    expect(init.credentials).toBe("omit");
+    if (url.endsWith("/update")) return redirect("/releases/latest.json", 301);
+    if (url.endsWith("/latest.json")) return redirect("https://cdn.example.invalid/x?sig=a%2Bb");
+    return Response.json(manifest);
+  });
+  expect(candidate?.release).toBe(4);
+  expect(requested).toEqual([
+    options.manifestUrl,
+    "https://example.invalid/releases/latest.json",
+    "https://cdn.example.invalid/x?sig=a%2Bb",
+  ]);
+  for (const location of [
+    "http://example.invalid/update",
+    "file:///etc/hosts",
+    "//user:secret@example.invalid/update",
+  ])
+    await expect(checkPinnedUpdate(options, cache, async () => redirect(location))).rejects.toThrow(
+      /HTTPS|credentials/,
+    );
+  let hops = 0;
+  const loop = checkPinnedUpdate(options, cache, async (url) => {
+    hops++;
+    return redirect(url);
+  });
+  await expect(loop).rejects.toThrow("Too many");
+  expect(hops).toBe(6);
+});
+
+test("versions follow semantic versioning and come after every number", async () => {
+  const ordered = [1, 42, "0.1.0", "0.2.0-alpha.2", "0.2.0-alpha.10", "0.2.0", "0.10.0", "1.0.0"];
+  for (const [i, release] of ordered.entries())
+    for (const [j, other] of ordered.entries()) expect(isNewer(release, other)).toBe(i > j);
+  for (const bad of ["1", "1.0", "v1.0.0", "01.0.0", "1.0.0+5", "1.0.0-", "1.0.0-a..b", "", 1])
+    expect(isVersion(bad)).toBe(false);
+});
+
+test("a GitHub address names this platform's file in the latest release", () => {
+  expect(githubReleases("Netko-Labs/toasti")).toBe(
+    `https://github.com/Netko-Labs/toasti/releases/latest/download/latest-${process.platform}-${process.arch}.json`,
+  );
+  for (const bad of ["toasti", "a/b/c", "../x", "a/..", "a/b?c", "https://github.com/a/b", "/"])
+    expect(() => githubReleases(bad)).toThrow("owner/name");
+});
+
+test("cap both the declared and actual manifest sizes", async () => {
   for (const response of [
-    Response.redirect("https://example.invalid/next"),
     new Response("{}", { headers: { "content-length": "17000" } }),
     splitResponse(new Uint8Array(16 * 1024 + 1)),
   ]) {
@@ -218,7 +271,7 @@ test("block redirects and cap both the declared and actual manifest sizes", asyn
 test("clean up rejected downloads and retry without exposing unverified data", async () => {
   const envelope = await signed();
   const responses = [
-    Response.redirect("https://example.invalid/file"),
+    new Response("missing", { status: 404 }),
     new Response(files, { headers: { "content-encoding": "gzip" } }),
     splitResponse(new Uint8Array(release.size + 1)),
     splitResponse(files.slice(1)),

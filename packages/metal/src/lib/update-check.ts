@@ -12,13 +12,14 @@ import {
 } from "./update-download.ts";
 import { validSizes } from "./update-layout.ts";
 import { driverInstaller } from "./update-linux.ts";
+import { isNewer, isNumbered, isRelease, isVersion, type Release } from "./update-release.ts";
 import { INDEX_LIMIT } from "./update-tree.ts";
 import { treeRelease } from "./update-tree-stage.ts";
 import { hasFailed } from "./update-trial.ts";
 import { windowsInstaller } from "./update-windows.ts";
 
 interface Artifact extends Remote {
-  release: number;
+  release: Release;
   hostSha256?: string;
   sizes?: number[];
   tree?: true;
@@ -49,7 +50,7 @@ function record(bytes: Uint8Array, keys: string[], release = false): Record<stri
       ? [...keys, "kind", "hostSha256"]
       : version === 3
         ? [...keys, "kind", "sizes"]
-        : version === 4
+        : version === 4 || version === 5
           ? [...keys, "kind"]
           : keys;
   if (
@@ -69,13 +70,13 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
   );
   const { release, size, sha256 } = value;
   if (
-    (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) ||
+    typeof value.version !== "number" ||
+    ![1, 2, 3, 4, 5].includes(value.version) ||
     value.appId !== id ||
     value.platform !== process.platform ||
     value.arch !== process.arch ||
-    typeof release !== "number" ||
-    !Number.isSafeInteger(release) ||
-    release < 1 ||
+    !(value.version === 5 ? isVersion(release) : isNumbered(release) && release > 0) ||
+    !isRelease(release) ||
     typeof size !== "number" ||
     !Number.isSafeInteger(size) ||
     size < 1 ||
@@ -96,6 +97,11 @@ function artifactOf(bytes: Uint8Array, id: string, maxBytes: number): Artifact {
     if (value.kind !== "tree" || process.platform !== "darwin" || size > INDEX_LIMIT)
       throw new Error("Invalid application tree update");
     return { ...artifact, tree: true };
+  }
+  if (value.version === 5) {
+    if (value.kind !== "pack" || process.platform !== "darwin" || size > INDEX_LIMIT)
+      throw new Error("Invalid application pack update");
+    return { ...artifact, offset: 0, tree: true };
   }
   const { hostSha256 } = value;
   const kind =
@@ -136,9 +142,8 @@ export async function checkPinnedUpdate(
   cache: string,
   download: Download,
 ): Promise<UpdateCandidate | null> {
-  if (!Number.isSafeInteger(currentRelease) || currentRelease < 0) {
-    throw new Error("Expected an installed release number");
-  }
+  if (!isRelease(currentRelease))
+    throw new Error("Expected an installed version or release number");
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 2048 * MIB) {
     throw new Error("Invalid update size limit");
   }
@@ -147,7 +152,8 @@ export async function checkPinnedUpdate(
   ]);
   const manifest = new Uint8Array(MANIFEST_LIMIT);
   let offset = 0;
-  await readUpdate(download, updateUrl(manifestUrl), MANIFEST_LIMIT, 15_000, (bytes) => {
+  const limits = { size: MANIFEST_LIMIT, timeout: 15_000 };
+  await readUpdate(download, { url: updateUrl(manifestUrl) }, limits, (bytes) => {
     manifest.set(bytes, offset);
     offset += bytes.byteLength;
   });
@@ -158,7 +164,7 @@ export async function checkPinnedUpdate(
     throw new Error("Invalid update signature");
   }
   const artifact = artifactOf(payload, appId, maxBytes);
-  if (artifact.release <= currentRelease) return null;
+  if (!isNewer(artifact.release, currentRelease)) return null;
   const tree = artifact.tree && treeRelease(appId, download, cache, artifact, maxBytes);
   const listeners = new Set<(progress: UpdateProgress) => void>();
   const report: Report = (received, total) => {

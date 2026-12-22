@@ -14,9 +14,18 @@ const candidate = await checkPinnedUpdate(
     manifestUrl: "https://example.invalid/manifest",
   },
   "cache",
-  async (url) => {
+  async (url, init) => {
     const { pathname } = new URL(url);
     if (pathname.startsWith("/tree/")) requested.push(pathname);
+    const range = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init.headers).get("range") ?? "");
+    if (range) {
+      const [from = 0, to = 0] = range.slice(1).map(Number);
+      const pack = Bun.file(pathname.replace("/tree/", "packed/"));
+      return new Response(pack.slice(from, to + 1), {
+        status: 206,
+        headers: { "content-range": `bytes ${from}-${to}/${pack.size}` },
+      });
+    }
     return new Response(
       Bun.file(
         url.endsWith("/manifest")

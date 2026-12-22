@@ -130,6 +130,7 @@ export type {
 } from "./types.ts";
 export {
   checkForUpdate,
+  githubReleases,
   removePreviousVersion,
   rollBackFailedUpdate,
   type UpdateCandidate,
