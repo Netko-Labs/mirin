@@ -39,13 +39,14 @@ export async function tryRelease(
   release: number,
   { verify, restart }: Rollback,
 ): Promise<void> {
+  const previous = await previousOf(root);
+  // Nothing may wait between this read and the claim below: another copy could take it.
   const trial = readTrial(cache);
   const died = trial !== undefined && hasDied(trial);
   if (trial && trial.release > release) {
     if (died) writeTrial(cache, { state: "failed", release: trial.release });
     return;
   }
-  const previous = await previousOf(root);
   if (!previous) return;
   const isRepeated = trial?.state === "started" && trial.release === release;
   if (isRepeated && !died) return;
