@@ -40,9 +40,13 @@ export function layoutContents(id: string, release: BundleBytes): ReleaseContent
   };
 }
 
+/** This process is a standalone build of this app. */
+export const isCompiled = (id: string): boolean =>
+  typeof MIRIN_COMPILED_APP_ID === "string" && MIRIN_COMPILED_APP_ID === id;
+
 /** The bundle this process runs from, for a standalone build of this app only. */
 export function installedRoot(id: string): string | undefined {
-  if (typeof MIRIN_COMPILED_APP_ID !== "string" || MIRIN_COMPILED_APP_ID !== id) return undefined;
+  if (!isCompiled(id)) return undefined;
   if (process.platform === "darwin") return dirname(dirname(dirname(process.execPath)));
   return process.platform === "linux" ? dirname(process.execPath) : undefined;
 }

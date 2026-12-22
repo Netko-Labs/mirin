@@ -295,6 +295,68 @@ the app. Use the native build for the current OS and architecture.
   job exercises packaged launches and driver updates. Interactive tray,
   shortcut and taskbar behavior still needs a Windows desktop check.
 
+## Keep an app up to date
+
+`createUpdater` checks for a signed release, downloads it and waits. Your app
+draws the button and decides when to restart.
+
+```tsx
+import {
+  createApplication,
+  createUpdater,
+  githubReleases,
+  Text,
+  useUpdater,
+  View,
+} from "@mirinjs/metal";
+
+const app = createApplication({ binaryPath, appId: "dev.netko.mirin.editor" });
+const updater = createUpdater({
+  appId: "dev.netko.mirin.editor",
+  currentRelease: "0.1.0",
+  manifestUrl: githubReleases("example/editor"),
+  publicKey: "…",
+  quit: app.quit,
+});
+
+function UpdateButton() {
+  const status = useUpdater(updater);
+  if (status.kind !== "ready") return null;
+  return (
+    <View onPress={() => void updater.restart()}>
+      <Text>Restart to update to {status.release}</Text>
+    </View>
+  );
+}
+```
+
+Also call `rollBackFailedUpdate` in the entry file, so the app
+[goes back when a new release crashes](#go-back-when-a-new-release-crashes).
+[Publish on GitHub Releases](#publish-on-github-releases) has the other half.
+
+| `status.kind` | Meaning |
+| --- | --- |
+| `unsupported` | A development run. It never checks |
+| `current` | Nothing newer. `checkedAt` is null before the first check |
+| `checking`, `downloading` | At work. `share` goes from 0 to 1 |
+| `ready` | Downloaded and verified. `restart()` installs it |
+| `installing` | The app is closing for the restart |
+| `undone` | That release crashed and the app went back. `retry()` takes it again |
+| `failed` | `during` says whether the check or the installation failed |
+
+- The first check runs 30 seconds after the start, the next ones every 4
+  hours. Set `checkEvery` in milliseconds, or to null to check only when
+  `check()` is called.
+- At the first check the replaced version is deleted, which ends the trial.
+  Give `isWorking` if 30 seconds of running isn't proof enough for your app.
+- `quit` closes the windows and returns true, or returns false to stay open.
+  Release a single-instance lock there too. If the swap fails after that,
+  the version that was running starts again.
+- A release that waits for its restart stays `ready` while a newer one downloads.
+
+The sections below describe the functions underneath, for an app that needs
+another flow.
+
 ## Diagnostics and signed updates
 
 Use the opt-in [event timeline](diagnostics.md) to inspect a control by

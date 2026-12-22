@@ -402,3 +402,42 @@ test.skipIf(!mac || !process.geteuid?.()).each(kinds)(
   },
   90_000,
 );
+
+test.skipIf(!mac || !process.geteuid?.())(
+  "an application that uses createUpdater replaces itself",
+  async () => {
+    const root = join(dir, "Original.app");
+    const release = join(dir, "Updated.app");
+    const source = join(dir, "new.ts");
+    await writeFile(source, `console.log("the new version");`);
+    const host = "/usr/bin/true";
+    const entry = join(import.meta.dir, "fixtures/updater.ts");
+    await buildApplication({ id, entry, host, output: root });
+    await buildApplication({ id, entry: source, host, output: release });
+    const url = "https://example.invalid/v0.2.0/app.pack";
+    const packing = ["--id", id, "--release", "0.2.0", "--kind", "pack", "--url", url, "--out"];
+    await packUpdate([release, ...packing, join(dir, "packed")]);
+    const { publicKey, manifest } = await signed(await readFile(join(dir, "packed/payload.json")));
+    await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const app = Bun.spawn([join(root, "Contents/MacOS/app")], {
+      env: {
+        ...process.env,
+        HOME: dir,
+        MIRIN_TEST_UPDATE_KEY: publicKey,
+        MIRIN_TEST_RELEASE: dir,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 45_000,
+    });
+    const [code, out, err] = await Promise.all([
+      app.exited,
+      new Response(app.stdout).text(),
+      new Response(app.stderr).text(),
+    ]);
+    if (code !== 0) throw new Error(err);
+    expect(out.trim()).toBe("checking downloading ready installing\nthe new version");
+    expect(await readdir(`${root}.previous`)).toEqual(["Original.app"]);
+  },
+  90_000,
+);
