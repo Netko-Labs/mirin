@@ -252,6 +252,35 @@ Use the updated driver and engine from the table below, host
 new host. Start with `base,aot` on the wide grid and `aot,base`
 at the default size.
 
+## Clearing a late frame
+
+On 2026-12-22 two release hosts that differ only in the
+[redraw spacing and skipped tick](engine.md) ran the same Latty driver and
+engine, six pairs per grid in alternating order. Values are milliseconds.
+
+| Case | Grid | Before, mean / p95 | After, mean / p95 |
+| --- | --- | ---: | ---: |
+| 120 Hz redraw | 172 × 43 | 18.09 / 22.66 | 13.83 / 20.20 |
+| 120 Hz redraw | 93 × 23 | 15.30 / 20.74 | 14.01 / 20.54 |
+| Typing at rest | 172 × 43 | 12.68 / 20.48 | 12.32 / 18.59 |
+| Typing at rest | 93 × 23 | 11.92 / 18.99 | 12.68 / 20.04 |
+| Typing over 60 Hz output | 172 × 43 | 16.48 / 27.00 | 15.72 / 25.32 |
+| Typing over 60 Hz output | 93 × 23 | 14.55 / 24.16 | 15.60 / 25.85 |
+| Typing over 120 Hz output | 172 × 43 | 26.64 / 37.34 | 24.17 / 37.18 |
+| Typing over 120 Hz output | 93 × 23 | 24.98 / 32.48 | 21.33 / 35.24 |
+
+Over both grids the 120 Hz redraw was 2.8 ms faster (exact paired
+p = 0.015), in 9 of 12 pairs. No typing difference over both grids was
+significant. The default grid was 1.05 ms slower over 60 Hz output
+(p = 0.06). In 9,600 simulated typing runs at rest and over 30 and 60 Hz
+output, both schedulers drew the same frames at the same times.
+
+The new host missed 303 of 14,400 updates and the old one 251. An earlier
+pair of runs, whose new host used the same rules for a steady stream, had
+150 and 428. Single launches of the old host ranged from 3 to 173, so
+these runs show no change in delivery. Other apps used the CPU during both
+runs, so they show nothing about CPU either.
+
 ## Reproduce the comparisons
 
 We used macOS 27.0.1 on an M3 Pro with a 2× 120 Hz display,

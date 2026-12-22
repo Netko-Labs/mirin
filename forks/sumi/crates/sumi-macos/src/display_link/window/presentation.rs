@@ -16,6 +16,13 @@ const DRAWABLES: u64 = 3;
 const SAMPLE_EVERY: u64 = 8;
 const RETRY: Duration = Duration::from_millis(500);
 
+// mirin: a skipped tick can cost an update. Ask for a run of stale draws,
+// and skip at most one tick a second.
+const STALE_DRAWS: u32 = 8;
+const SKIP_EVERY: Duration = Duration::from_secs(1);
+// Draws in a row at the display's rate that make a steady stream.
+const STEADY: u32 = 8;
+
 pub(super) struct Presentation {
     period: Duration,
     previous: Option<Instant>,
@@ -24,6 +31,10 @@ pub(super) struct Presentation {
     displayed: Arc<AtomicU64>,
     late: Option<u64>,
     yielded: Option<Instant>,
+    streak: u32,
+    stale: u32,
+    skipped_at: Option<Instant>,
+    skipping: bool,
 }
 
 impl Presentation {
@@ -36,6 +47,10 @@ impl Presentation {
             displayed: Arc::default(),
             late: None,
             yielded: None,
+            streak: 0,
+            stale: 0,
+            skipped_at: None,
+            skipping: false,
         }
     }
 
@@ -48,14 +63,64 @@ impl Presentation {
     // exists, either link state can draw up to half a period early.
     // Charge the draw to its original slot so pausing adds no extra frame.
     pub(super) fn ready(&self, now: Instant, paused: bool) -> bool {
-        self.next.map_or(paused, |due| now + self.period / 2 >= due)
+        !self.crowded(now) && self.next.map_or(paused, |due| now + self.period / 2 >= due)
+    }
+
+    // mirin: a second drawable in one refresh delays every later frame of a
+    // steady stream. A slower window can draw an echo right after its key.
+    fn crowded(&self, now: Instant) -> bool {
+        self.streak >= STEADY && self.previous.is_some_and(|at| now < at + self.period / 2)
+    }
+
+    // mirin: one late update halves a full streak and leaves it steady.
+    fn count(&mut self, now: Instant, track: bool) {
+        self.streak = if track {
+            (self.streak + 1).min(STEADY * 2)
+        } else if self.previous.is_some_and(|at| now < at + self.period * 4) {
+            self.streak / 2
+        } else {
+            0
+        };
+    }
+
+    /// The last tick was given up, so the next update can draw on arrival.
+    pub(super) fn skipping(&self) -> bool {
+        self.skipping
     }
 
     pub(super) fn active(&self, now: Instant) -> bool {
         self.next.is_some() && self.recent(now)
     }
 
-    pub(super) fn defer(&mut self, now: Instant) -> bool {
+    /// True when a redraw should wait for a later turn. `asked` is when the
+    /// newest update arrived, unless a running draw asked for it.
+    pub(super) fn defer(&mut self, now: Instant, asked: Option<Instant>) -> bool {
+        self.crowded(now) || self.skip(now, asked) || self.backlogged(now)
+    }
+
+    // mirin: one late update can move a steady stream onto the display's
+    // ticks, where each draw waits for most of a refresh. Give up one tick
+    // so the stream can draw on arrival again. A faster source always has a
+    // recent update and never gets here.
+    fn skip(&mut self, now: Instant, asked: Option<Instant>) -> bool {
+        if std::mem::take(&mut self.skipping) {
+            return false;
+        }
+        if !self.active(now) || asked.is_none_or(|at| now < at + self.period / 2) {
+            self.stale = 0;
+            return false;
+        }
+        self.stale += 1;
+        if self.stale < STALE_DRAWS || self.skipped_at.is_some_and(|at| now < at + SKIP_EVERY) {
+            return false;
+        }
+        self.stale = 0;
+        self.skipped_at = Some(now);
+        self.skipping = true;
+        true
+    }
+
+    fn backlogged(&mut self, now: Instant) -> bool {
         // Look once the sampled drawable and its two successors could
         // occupy every slot. No synchronization on intervening frames.
         let Some(sample) = self.submitted.checked_sub(DRAWABLES - 1) else {
@@ -89,6 +154,7 @@ impl Presentation {
 
     pub(super) fn submit(&mut self, now: Instant) -> Option<impl Fn() + Send + Sync + use<>> {
         let track = self.recent(now);
+        self.count(now, track);
         self.previous = Some(now);
         // Avoid callbacks on isolated draws and slower streams such as
         // 60 Hz updates on a 120 Hz screen.
@@ -125,7 +191,7 @@ mod tests {
         let start = Instant::now();
         for i in 0..60 {
             let now = start + TICK * (i * 2);
-            assert!(!queue.defer(now));
+            assert!(!queue.backlogged(now));
             assert!(queue.submit(now).is_none());
             assert!(!queue.active(now));
             assert!(!queue.ready(now, false));
@@ -160,9 +226,9 @@ mod tests {
         let mut callbacks = Vec::new();
         for i in 0..19 {
             let now = start + TICK * i;
-            assert!(!queue.defer(now));
+            assert!(!queue.backlogged(now));
             assert!(
-                !queue.defer(now),
+                !queue.backlogged(now),
                 "a duplicate callback is not a new sample"
             );
             let feedback = queue.submit(now);
@@ -176,19 +242,19 @@ mod tests {
     fn missing_feedback_cannot_starve_redraws() {
         let mut queue = Presentation::new(TICK);
         let (held, _) = fill(&mut queue, Instant::now());
-        assert!(queue.defer(held));
-        assert!(queue.defer(held + TICK / 4));
-        assert!(queue.defer(held + TICK));
-        assert!(!queue.defer(held + TICK * 3 / 2));
+        assert!(queue.backlogged(held));
+        assert!(queue.backlogged(held + TICK / 4));
+        assert!(queue.backlogged(held + TICK));
+        assert!(!queue.backlogged(held + TICK * 3 / 2));
         for i in 2..=60 {
             let now = held + TICK * i;
-            assert!(!queue.defer(now));
+            assert!(!queue.backlogged(now));
             let _ = queue.submit(now);
         }
         // Keeping a full queue past the cooldown permits another yield.
         assert!((61..=80).any(|i| {
             let now = held + TICK * i;
-            if queue.defer(now) {
+            if queue.backlogged(now) {
                 return true;
             }
             let _ = queue.submit(now);
@@ -200,10 +266,10 @@ mod tests {
     fn a_late_presentation_releases_a_hold_and_retires_dropped_predecessors() {
         let mut queue = Presentation::new(TICK);
         let (held, callbacks) = fill(&mut queue, Instant::now());
-        assert!(queue.defer(held));
+        assert!(queue.backlogged(held));
         callbacks[1]();
         callbacks[0]();
-        assert!(!queue.defer(held + TICK / 2));
+        assert!(!queue.backlogged(held + TICK / 2));
         assert_eq!(queue.displayed.load(Ordering::Relaxed), 16);
     }
 
@@ -213,7 +279,7 @@ mod tests {
         let start = Instant::now();
         for i in 0..120 {
             let now = start + TICK * i;
-            assert!(!queue.defer(now));
+            assert!(!queue.backlogged(now));
             if let Some(retire) = queue.submit(now)
                 && i % 16 == 0
             {
@@ -229,6 +295,6 @@ mod tests {
         let mut current = Presentation::new(TICK);
         let (held, _) = fill(&mut current, start);
         old[1]();
-        assert!(current.defer(held));
+        assert!(current.backlogged(held));
     }
 }

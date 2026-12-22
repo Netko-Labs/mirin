@@ -1,5 +1,5 @@
 //! mirin: the scheduler with a link attached. An hour-long refresh keeps
-//! the real clock inside one period, so no test depends on its own speed.
+//! the clock inside one period unless a test advances it.
 use super::*;
 use std::rc::Rc;
 
@@ -35,6 +35,7 @@ fn fast(paused: bool) -> (WindowFrames, FakeLink) {
 fn submit(frames: &WindowFrames, draws: usize) {
     for _ in 0..draws {
         let _ = frames.track_draw();
+        Clock::advance(REFRESH);
     }
 }
 
@@ -63,7 +64,8 @@ fn an_isolated_redraw_runs_locally_and_leaves_the_link_paused() {
 #[test]
 fn a_redraw_ahead_of_its_slot_wakes_the_link_instead_of_drawing() {
     let (frames, link) = fast(true);
-    submit(&frames, 2);
+    submit(&frames, 1);
+    submit_now(&frames);
     assert!(!frames.wake(true));
     assert!(!frames.local_frame_pending());
     assert!(!link.is_paused());
@@ -150,4 +152,139 @@ fn a_turn_without_a_callback_loses_no_request() {
     frames.turn(|| None::<()>, |()| panic!("there is nothing to run"));
     assert_eq!(frames.demand.get(), Demand::Redraw);
     assert!(!frames.in_callback.get());
+}
+
+// Each update waits most of a refresh for its tick, as after a late one.
+fn stale_draws(frames: &WindowFrames, draws: usize) {
+    for _ in 0..draws {
+        assert!(stale_draw(frames, REFRESH));
+    }
+}
+
+fn stale_draw(frames: &WindowFrames, refresh: Duration) -> bool {
+    Clock::advance(refresh / 4);
+    frames.wake(true);
+    Clock::advance(refresh * 3 / 4);
+    turn(frames, || submit_now(frames))
+}
+
+fn submit_now(frames: &WindowFrames) {
+    if let Some(presented) = frames.track_draw() {
+        presented();
+    }
+    frames.presented();
+}
+
+#[test]
+fn a_stale_stream_gives_up_one_tick_and_draws_its_next_update_on_arrival() {
+    let (frames, link) = fast(false);
+    submit(&frames, 1);
+    assert!(turn(&frames, || submit_now(&frames)));
+    stale_draws(&frames, 7);
+    assert!(!stale_draw(&frames, REFRESH));
+    assert!(!link.is_paused(), "the next tick must cover a last update");
+
+    Clock::advance(REFRESH / 4);
+    assert!(frames.wake(false), "the window is still dirty");
+    assert!(frames.local_frame_pending());
+    assert!(turn(&frames, || submit_now(&frames)));
+    Clock::advance(REFRESH / 4);
+    assert!(!frames.wake(true));
+    Clock::advance(REFRESH / 2);
+    assert!(!frames.wake(false), "only one update draws early");
+}
+
+#[test]
+fn a_skipped_tick_without_another_update_draws_on_the_next_one() {
+    let (frames, _) = fast(false);
+    submit(&frames, 1);
+    assert!(turn(&frames, || submit_now(&frames)));
+    stale_draws(&frames, 7);
+    assert!(!stale_draw(&frames, REFRESH));
+    Clock::advance(REFRESH);
+    assert!(turn(&frames, || submit_now(&frames)));
+}
+
+#[test]
+fn a_draw_that_asks_for_another_is_never_stale() {
+    let (frames, _) = fast(false);
+    submit(&frames, 1);
+    for _ in 0..40 {
+        assert!(turn(&frames, || {
+            submit_now(&frames);
+            frames.wake(true);
+        }));
+        Clock::advance(REFRESH);
+    }
+}
+
+#[test]
+fn two_redraws_of_a_steady_stream_never_share_a_refresh() {
+    let (frames, link) = fast(true);
+    submit(&frames, 8);
+    assert!(turn(&frames, || submit_now(&frames)));
+    Clock::advance(REFRESH / 4);
+    assert!(!frames.wake(true));
+    assert!(!link.is_paused());
+    assert!(!turn(&frames, || {}), "an early tick waits too");
+    Clock::advance(REFRESH / 4);
+    assert!(turn(&frames, || submit_now(&frames)));
+}
+
+#[test]
+fn one_late_update_leaves_a_stream_steady() {
+    let (frames, _) = fast(true);
+    submit(&frames, 20);
+    Clock::advance(REFRESH);
+    submit_now(&frames);
+    Clock::advance(REFRESH / 4);
+    assert!(!frames.wake(true));
+}
+
+#[test]
+fn a_stream_that_slows_down_stops_being_steady() {
+    let (frames, _) = fast(true);
+    submit(&frames, 40);
+    Clock::advance(REFRESH);
+    submit(&frames, 1);
+    Clock::advance(REFRESH);
+    submit_now(&frames);
+    Clock::advance(REFRESH / 4);
+    assert!(frames.wake(true));
+}
+
+#[test]
+fn an_echo_draws_right_after_its_key() {
+    let (frames, _) = fast(true);
+    submit(&frames, 20);
+    for idle in [8, 2, 2, 2] {
+        Clock::advance(REFRESH * idle);
+        for _ in 0..2 {
+            assert!(frames.wake(true));
+            assert!(turn(&frames, || submit_now(&frames)));
+            Clock::advance(REFRESH / 4);
+        }
+    }
+}
+
+#[test]
+fn a_fresh_draw_restarts_the_count_of_stale_ones() {
+    let (frames, _) = fast(false);
+    submit(&frames, 1);
+    assert!(turn(&frames, || submit_now(&frames)));
+    stale_draws(&frames, 7);
+    Clock::advance(REFRESH * 3 / 4);
+    frames.wake(true);
+    Clock::advance(REFRESH / 4);
+    assert!(turn(&frames, || submit_now(&frames)));
+    stale_draws(&frames, 7);
+    assert!(!stale_draw(&frames, REFRESH));
+}
+
+#[test]
+fn a_stream_that_stays_stale_loses_one_tick_a_second() {
+    let refresh = Duration::from_secs(1) / 120;
+    let (frames, _) = attach(false, Some(Presentation::new(refresh)));
+    let skipped = (0..360).filter(|_| !stale_draw(&frames, refresh)).count();
+    assert_eq!(skipped, 3);
 }

@@ -12,6 +12,11 @@ mod presentation;
 use native::NativeLink;
 use presentation::Presentation;
 
+#[cfg(not(test))]
+use Instant as Clock;
+#[cfg(test)]
+use simulation::Clock;
+
 // mirin: let the app drive on-time redraws between keystrokes. A
 // quarter second without a key ends this preference on the next draw.
 const TYPING_IDLE: Duration = Duration::from_millis(250);
@@ -73,6 +78,7 @@ pub(crate) struct WindowFrames {
     source: RefCell<Option<WindowLink>>,
     local: Cell<bool>,
     demand: Cell<Demand>,
+    asked: Cell<Option<Instant>>,
     in_callback: Cell<bool>,
     drew: Cell<bool>,
     last_key: Cell<Option<Instant>>,
@@ -87,7 +93,7 @@ impl WindowFrames {
     }
 
     pub(crate) fn record_key(&self) {
-        self.last_key.set(Some(Instant::now()));
+        self.last_key.set(Some(Clock::now()));
     }
 
     pub(crate) fn is_attached(&self) -> bool {
@@ -95,7 +101,8 @@ impl WindowFrames {
     }
 
     /// True once when a dirty window can present on the main queue.
-    /// A request for an animation tick should always wait for that tick.
+    /// A request for an animation tick waits for that tick, unless the
+    /// window gave up its last tick to draw the next update on arrival.
     pub(crate) fn wake(&self, allow_local: bool) -> bool {
         let pending = self.demand.get() != Demand::Idle;
         if !pending {
@@ -105,18 +112,24 @@ impl WindowFrames {
                 Demand::Tick
             });
         }
+        // App::flush_effects calls this again for each update to a dirty
+        // window. A draw's own request expects to wait for the next tick.
+        self.asked.set((!self.in_callback.get()).then(Clock::now));
         let source = self.source.borrow();
         let Some(link) = source.as_ref() else {
             return false;
         };
         let paused = link.is_paused();
+        let mut local = allow_local;
         if let Some(queue) = &link.presentation {
             // mirin: a posted turn can satisfy the invalidator's second
             // wake. Check for any work left over at the end of the turn.
-            if pending || self.turn_in_progress() {
+            let resumes = pending && queue.skipping();
+            if (pending && !resumes) || self.turn_in_progress() {
                 return false;
             }
-            if !allow_local || !queue.ready(Instant::now(), paused) {
+            local |= resumes;
+            if !local || !queue.ready(Clock::now(), paused) {
                 if paused {
                     link.set_paused(false);
                 }
@@ -127,8 +140,8 @@ impl WindowFrames {
         } else {
             return false;
         }
-        self.local.set(allow_local);
-        allow_local
+        self.local.set(local);
+        local
     }
 
     pub(crate) fn local_frame_pending(&self) -> bool {
@@ -168,7 +181,7 @@ impl WindowFrames {
             && let Ok(mut source) = self.source.try_borrow_mut()
             && let Some(link) = source.as_mut()
             && let Some(queue) = &mut link.presentation
-            && queue.defer(Instant::now())
+            && queue.defer(Clock::now(), self.asked.get())
         {
             // A local turn can now run with the link paused. A deferred
             // redraw still needs a native tick to retry it.
@@ -184,7 +197,7 @@ impl WindowFrames {
     pub(crate) fn track_draw(&self) -> Option<impl Fn() + Send + Sync + use<>> {
         let mut source = self.source.try_borrow_mut().ok()?;
         let queue = source.as_mut()?.presentation.as_mut()?;
-        queue.submit(Instant::now())
+        queue.submit(Clock::now())
     }
 
     pub(crate) fn presented(&self) {
@@ -217,7 +230,7 @@ impl WindowFrames {
     fn end_frame(&self) {
         self.in_callback.set(false);
         if let Some(source) = self.source.borrow().as_ref() {
-            let pause = !self.needs_tick(source.presentation.as_ref(), Instant::now());
+            let pause = !self.needs_tick(source.presentation.as_ref(), Clock::now());
             if source.is_paused() != pause {
                 source.set_paused(pause);
             }
@@ -238,5 +251,7 @@ impl WindowFrames {
 
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod simulation;
 #[cfg(test)]
 mod tests;
