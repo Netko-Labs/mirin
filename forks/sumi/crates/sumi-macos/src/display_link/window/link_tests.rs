@@ -157,11 +157,15 @@ fn a_turn_without_a_callback_loses_no_request() {
 // Each update waits most of a refresh for its tick, as after a late one.
 fn stale_draws(frames: &WindowFrames, draws: usize) {
     for _ in 0..draws {
-        Clock::advance(REFRESH / 4);
-        frames.wake(true);
-        Clock::advance(REFRESH * 3 / 4);
-        assert!(turn(frames, || submit_now(frames)));
+        assert!(stale_draw(frames, REFRESH));
     }
+}
+
+fn stale_draw(frames: &WindowFrames, refresh: Duration) -> bool {
+    Clock::advance(refresh / 4);
+    frames.wake(true);
+    Clock::advance(refresh * 3 / 4);
+    turn(frames, || submit_now(frames))
 }
 
 fn submit_now(frames: &WindowFrames) {
@@ -177,10 +181,7 @@ fn a_stale_stream_gives_up_one_tick_and_draws_its_next_update_on_arrival() {
     submit(&frames, 1);
     assert!(turn(&frames, || submit_now(&frames)));
     stale_draws(&frames, 7);
-    Clock::advance(REFRESH / 4);
-    frames.wake(true);
-    Clock::advance(REFRESH * 3 / 4);
-    assert!(!turn(&frames, || {}));
+    assert!(!stale_draw(&frames, REFRESH));
     assert!(!link.is_paused(), "the next tick must cover a last update");
 
     Clock::advance(REFRESH / 4);
@@ -197,10 +198,7 @@ fn a_skipped_tick_without_another_update_draws_on_the_next_one() {
     submit(&frames, 1);
     assert!(turn(&frames, || submit_now(&frames)));
     stale_draws(&frames, 7);
-    Clock::advance(REFRESH / 4);
-    frames.wake(true);
-    Clock::advance(REFRESH * 3 / 4);
-    assert!(!turn(&frames, || {}));
+    assert!(!stale_draw(&frames, REFRESH));
     Clock::advance(REFRESH);
     assert!(turn(&frames, || submit_now(&frames)));
 }
@@ -229,4 +227,26 @@ fn two_redraws_never_share_a_refresh() {
     assert!(!turn(&frames, || {}), "an early tick waits too");
     Clock::advance(REFRESH / 4);
     assert!(turn(&frames, || submit_now(&frames)));
+}
+
+#[test]
+fn a_fresh_draw_restarts_the_count_of_stale_ones() {
+    let (frames, _) = fast(false);
+    submit(&frames, 1);
+    assert!(turn(&frames, || submit_now(&frames)));
+    stale_draws(&frames, 7);
+    Clock::advance(REFRESH * 3 / 4);
+    frames.wake(true);
+    Clock::advance(REFRESH / 4);
+    assert!(turn(&frames, || submit_now(&frames)));
+    stale_draws(&frames, 7);
+    assert!(!stale_draw(&frames, REFRESH));
+}
+
+#[test]
+fn a_stream_that_stays_stale_loses_one_tick_a_second() {
+    let refresh = Duration::from_secs(1) / 120;
+    let (frames, _) = attach(false, Some(Presentation::new(refresh)));
+    let skipped = (0..360).filter(|_| !stale_draw(&frames, refresh)).count();
+    assert_eq!(skipped, 3);
 }

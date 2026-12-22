@@ -59,10 +59,7 @@ impl Presentation {
     // exists, either link state can draw up to half a period early.
     // Charge the draw to its original slot so pausing adds no extra frame.
     pub(super) fn ready(&self, now: Instant, paused: bool) -> bool {
-        !self.crowded(now)
-            && self
-                .next
-                .map_or(paused || self.skipping, |due| now + self.period / 2 >= due)
+        !self.crowded(now) && self.next.map_or(paused, |due| now + self.period / 2 >= due)
     }
 
     // mirin: a screen shows one drawable per refresh. A second one stays
@@ -105,7 +102,6 @@ impl Presentation {
         self.stale = 0;
         self.skipped_at = Some(now);
         self.skipping = true;
-        self.next = None;
         true
     }
 
@@ -143,7 +139,6 @@ impl Presentation {
 
     pub(super) fn submit(&mut self, now: Instant) -> Option<impl Fn() + Send + Sync + use<>> {
         let track = self.recent(now);
-        self.skipping = false;
         self.previous = Some(now);
         // Avoid callbacks on isolated draws and slower streams such as
         // 60 Hz updates on a 120 Hz screen.
