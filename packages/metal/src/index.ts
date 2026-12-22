@@ -129,6 +129,13 @@ export type {
   WindowKeyInfo,
 } from "./types.ts";
 export {
+  createUpdater,
+  type Updater,
+  type UpdaterOptions,
+  type UpdateStatus,
+  useUpdater,
+} from "./updater.ts";
+export {
   checkForUpdate,
   githubReleases,
   removePreviousVersion,
