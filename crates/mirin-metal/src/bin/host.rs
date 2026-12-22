@@ -960,6 +960,8 @@ fn main() {
     // above is at `json!`'s recursion limit.
     protocol["pressOnRelease"] = true.into();
     protocol["passRightPress"] = true.into();
+    // This host shows a view's `cursor`; one from before refuses a tree with it.
+    protocol["cursor"] = true.into();
     // It takes the `edit` line: a field cuts, copies, pastes or selects all
     // as its keys do (`focus/driver.rs`); one from before refuses the line,
     // so a driver sends it only to a host that says so.

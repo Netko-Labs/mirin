@@ -1,9 +1,10 @@
 /** Whole-bundle replacement is restricted to the running standalone build. */
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { UpdateCandidate } from "../updates.ts";
 import { validateAppId } from "./app-directories.ts";
+import { privateDirectory } from "./private-directory.ts";
 import {
   type BundleBytes,
   bundleFiles,
@@ -16,6 +17,44 @@ import { directoryExchange } from "./update-swap.ts";
 
 declare const MIRIN_COMPILED_APP_ID: string;
 type Installer = NonNullable<UpdateCandidate["installAndRestart"]>;
+
+/** What a kind of release holds, and how it becomes the next application. */
+export interface ReleaseContents {
+  /** Refuse an installed application that this kind of release cannot replace. */
+  inspect(root: string): Promise<void>;
+  write(source: string, next: string, root: string): Promise<void>;
+  matches(next: string): Promise<boolean>;
+}
+
+export function layoutContents(id: string, release: BundleBytes): ReleaseContents {
+  return {
+    inspect: (root) => inspectLayout(root, id),
+    write: (source, next) => unpackBundle(source, next, release),
+    async matches(next) {
+      await inspectLayout(next, id);
+      const measured = await measureBundle(next);
+      return (
+        measured.sha256 === release.sha256 &&
+        measured.sizes.every((size, i) => size === release.sizes[i])
+      );
+    },
+  };
+}
+
+/** The bundle this process runs from, for a standalone build of this app only. */
+export function installedRoot(id: string): string | undefined {
+  if (typeof MIRIN_COMPILED_APP_ID !== "string" || MIRIN_COMPILED_APP_ID !== id) return undefined;
+  if (process.platform === "darwin") return dirname(dirname(dirname(process.execPath)));
+  return process.platform === "linux" ? dirname(process.execPath) : undefined;
+}
+
+/** macOS lets its administrators write to /Applications, so an app there can
+ * already be replaced by any of them. */
+async function isApplicationsFolder(path: string): Promise<boolean> {
+  if (process.platform !== "darwin" || path !== "/Applications") return false;
+  const info = await lstat(path);
+  return info.isDirectory() && info.uid === 0 && (info.mode & 0o002) === 0;
+}
 
 async function directory(path: string): Promise<void> {
   const info = await lstat(path);
@@ -48,7 +87,7 @@ async function launcher(root: string, id: string): Promise<Buffer> {
   }
 }
 
-async function current(root: string, id: string): Promise<Installed> {
+async function current(root: string, id: string, contents: ReleaseContents): Promise<Installed> {
   const app = join(root, bundleFiles(process.platform)[0] ?? "");
   if (
     process.execPath !== app ||
@@ -56,9 +95,10 @@ async function current(root: string, id: string): Promise<Installed> {
     (process.platform === "darwin" && !root.endsWith(".app"))
   )
     throw new Error("Expected the running standalone application");
-  await directory(dirname(root));
+  const parent = dirname(root);
+  if (!(await isApplicationsFolder(parent))) await directory(parent);
   await directory(root);
-  await inspectLayout(root, id);
+  await contents.inspect(root);
   const info = await lstat(app, { bigint: true });
   if (
     !info.isFile() ||
@@ -84,25 +124,19 @@ async function checkPrepared(
   next: string,
   id: string,
   identity: Installed,
-  release: BundleBytes,
+  contents: ReleaseContents,
 ): Promise<void> {
-  const installed = await current(root, id);
+  const installed = await current(root, id, contents);
   if (installed.driver !== identity.driver || installed.signing !== identity.signing)
     throw new Error("The installed application changed");
   await directory(next);
-  await inspectLayout(next, id);
+  if (!(await contents.matches(next))) throw new Error("The prepared update changed");
   if (
     identity.launcher &&
     (!installed.launcher?.equals(identity.launcher) ||
       !(await launcher(next, id)).equals(identity.launcher))
   )
     throw new Error("Desktop entry changed during installation");
-  const measured = await measureBundle(next);
-  if (
-    measured.sha256 !== release.sha256 ||
-    measured.sizes.some((size, i) => size !== release.sizes[i])
-  )
-    throw new Error("The prepared update changed");
   if (process.platform === "darwin") {
     const team = await macIdentity(next, id);
     if (identity.signing !== team) throw new Error("Application signing identity changed");
@@ -154,20 +188,29 @@ export async function exchangeBundle(
   }
 }
 
+/** Remove what the last update left: the previous application and its downloads. */
+export async function removePrevious(root: string, cache: string): Promise<boolean> {
+  const backup = `${root}.previous`;
+  const info = await lstat(backup).catch(() => undefined);
+  if (!info) return false;
+  await directory(backup);
+  const held = await readdir(backup);
+  if (held.length !== 1 || held[0] !== basename(root))
+    throw new Error("Expected only the previous application in the backup directory");
+  await rm(backup, { recursive: true, force: true });
+  await rm(privateDirectory(cache, "updates"), { recursive: true, force: true });
+  return true;
+}
+
 export function bundleInstaller(
   id: string,
-  release: BundleBytes,
+  contents: ReleaseContents,
   stage: () => Promise<string>,
 ): Installer | undefined {
-  if (
-    typeof MIRIN_COMPILED_APP_ID !== "string" ||
-    MIRIN_COMPILED_APP_ID !== id ||
-    (process.platform !== "darwin" && process.platform !== "linux")
-  )
-    return undefined;
+  const root = installedRoot(id);
+  if (!root) return undefined;
   validateAppId(id);
   const app = process.execPath;
-  const root = process.platform === "darwin" ? dirname(dirname(dirname(app))) : dirname(app);
   let busy = false;
   return async (quit) => {
     const exec = process.execve;
@@ -176,19 +219,19 @@ export function bundleInstaller(
     if (busy) throw new Error("An installation is already in progress");
     busy = true;
     try {
-      const identity = await current(root, id);
+      const identity = await current(root, id, contents);
       const source = await stage();
       return await exchangeBundle(
         root,
         async (next) => {
-          await unpackBundle(source, next, release);
+          await contents.write(source, next, root);
           if (identity.launcher)
             await writeFile(join(next, `${id}.desktop`), identity.launcher, {
               flag: "wx",
               mode: 0o644,
             });
         },
-        (next) => checkPrepared(root, next, id, identity, release),
+        (next) => checkPrepared(root, next, id, identity, contents),
         quit,
         () => exec.call(process, app, [app], process.env),
       );

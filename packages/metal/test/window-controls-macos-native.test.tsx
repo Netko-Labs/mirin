@@ -44,7 +44,14 @@ test.skipIf(!binary || process.platform !== "darwin")(
 function Toolbar() {
   const [placed, setPlaced] = useState(true);
   useWindowControlsOrigin(placed ? destination : null);
-  return <View style={{ flex: 1 }} onPress={() => setPlaced(false)} />;
+  // Move native buttons over a veil, then restore them while changing the backdrop.
+  return (
+    <View
+      material={placed ? "veil" : "regular"}
+      style={{ flex: 1 }}
+      onPress={() => setPlaced(false)}
+    />
+  );
 }
 
 test.skipIf(!binary || process.platform !== "darwin")(

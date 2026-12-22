@@ -94,4 +94,5 @@ in the signed Info.plist. Whole-application updates retain the existing
 fixed file list and reject additional loose files. Linux keeps the local
 desktop entry and Windows driver updates leave the installer, shortcut,
 associations and pinned host unchanged. Ship a new installer when these
-must change. See [signed updates](desktop.md#diagnostics-and-signed-updates).
+must change. A macOS app that carries loose files, frameworks or a nested
+app updates with `pack-update --kind tree`. See [signed updates](desktop.md#diagnostics-and-signed-updates).

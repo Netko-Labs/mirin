@@ -148,6 +148,12 @@ export interface ViewStyle {
   overflow?: "visible" | "hidden" | "scroll" | "scroll-x" | "scroll-both";
   opacity?: number;
   /**
+   * The pointer's shape over this view: the arrows of a divider that drags
+   * sideways (`col-resize`) or up and down (`row-resize`). Sent only to a
+   * host whose `protocol` event says `cursor`; an older one keeps the arrow.
+   */
+  cursor?: Cursor;
+  /**
    * The focus ring's color for this view and the `focusable` views inside it
    * (the nearest one set wins; a blue otherwise). The ring is 2 px wide, 2 px
    * out from the view, rounded to its `borderRadius` plus 4.
@@ -162,6 +168,9 @@ export interface ViewStyle {
    */
   focusRingGapColor?: Color;
 }
+
+/** The pointer shapes a view can ask for (`ViewStyle.cursor`). */
+export type Cursor = "col-resize" | "row-resize";
 
 /** A text's weight: CSS's numbers and names. */
 export type FontWeight =
@@ -791,7 +800,8 @@ export interface ViewProps extends AccessibilityProps {
    * the window, blurred and tinted), rounded at the style's `borderRadius`,
    * in the same frame that draws the view, so a panel that resizes never
    * shows glass a frame behind on Dashi. On macOS a root material uses
-   * AppKit's behind-window blur. Nested views and windows with Reduce
+   * AppKit's behind-window blur. On macOS 26 and later, a root `veil`
+   * uses native Liquid Glass. Nested views and windows with Reduce
    * Transparency keep the solid fallback. Where the host draws no glass, the
    * view paints its `backgroundColor` instead: give it the material's solid
    * twin. Needs a host whose `protocol` event says `glass` (an older one
@@ -1351,6 +1361,8 @@ export type NativeEvent =
       pressOnRelease?: boolean;
       /** It takes a view's `passRightPress` (an older one is not told of it). */
       passRightPress?: boolean;
+      /** It shows a view's `cursor` (an older one is not told of it). */
+      cursor?: boolean;
       /** It takes a field's `onContextMenu` (an older one is not told of it). */
       fieldMenus?: boolean;
       focusGap?: boolean;

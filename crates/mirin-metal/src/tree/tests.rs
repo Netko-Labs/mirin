@@ -29,6 +29,17 @@ fn drag_region_is_a_view_prop() {
 }
 
 #[test]
+fn a_view_may_ask_for_a_resize_cursor() {
+    let tree = parse_tree(r##"{"type":"view","props":{"id":"grip","cursor":"col-resize"}}"##)
+        .expect("a cursor must parse");
+    let NodeSpec::View { props, .. } = &tree else {
+        panic!("root must be a view");
+    };
+    assert!(matches!(props.cursor, Some(Cursor::ColResize)));
+    assert!(parse_tree(r##"{"type":"view","props":{"id":"grip","cursor":"zoom"}}"##).is_err());
+}
+
+#[test]
 fn parses_a_nested_tree() {
     let tree = parse_tree(
         r##"{

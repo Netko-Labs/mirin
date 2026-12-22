@@ -50,6 +50,8 @@ export interface HostSays {
   pressOnRelease?: boolean;
   /** It takes a view's `passRightPress`. */
   passRightPress?: boolean;
+  /** It shows a view's `cursor`. */
+  cursor?: boolean;
   /** It takes a field's `onContextMenu`. */
   fieldMenus?: boolean;
 }
@@ -81,6 +83,8 @@ export class TreeSync {
   /** The host takes `pressOnRelease` and `passRightPress` (its `protocol` line says each). */
   private pressOnRelease = false;
   private passRightPress = false;
+  /** The host shows a view's `cursor` (its `protocol` line says so). */
+  private cursor = false;
   /** The host takes a field's `onContextMenu` (its `protocol` line says `fieldMenus`). */
   private fieldMenus = false;
   /** The host tells of images it cannot draw (its `protocol` line says `imageError`). */
@@ -127,6 +131,7 @@ export class TreeSync {
     const readOnly = says.readOnly === true;
     const pressOnRelease = says.pressOnRelease === true;
     const passRightPress = says.passRightPress === true;
+    const cursor = says.cursor === true;
     const fieldMenus = says.fieldMenus === true;
     this.focuses = says.focusCommands === true;
     this.edits = says.fieldEdits === true;
@@ -138,6 +143,7 @@ export class TreeSync {
       this.readOnly !== readOnly ||
       this.pressOnRelease !== pressOnRelease ||
       this.passRightPress !== passRightPress ||
+      this.cursor !== cursor ||
       this.fieldMenus !== fieldMenus
     ) {
       this.scrolls = scrolls;
@@ -147,6 +153,7 @@ export class TreeSync {
       this.readOnly = readOnly;
       this.pressOnRelease = pressOnRelease;
       this.passRightPress = passRightPress;
+      this.cursor = cursor;
       this.fieldMenus = fieldMenus;
       // Heads written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
@@ -201,6 +208,7 @@ export class TreeSync {
       readOnly: this.readOnly,
       pressOnRelease: this.pressOnRelease,
       passRightPress: this.passRightPress,
+      cursor: this.cursor,
       fieldMenus: this.fieldMenus,
     };
   }

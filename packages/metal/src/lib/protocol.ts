@@ -49,6 +49,7 @@ const CAPABILITIES = Object.keys({
   keepsFocus: true,
   pressOnRelease: true,
   passRightPress: true,
+  cursor: true,
   fieldMenus: true,
   focusGap: true,
   selectedText: true,

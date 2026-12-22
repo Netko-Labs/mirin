@@ -24,6 +24,7 @@ const USAGE = [
   "       [--name <display-name>] [--resources <directory>]",
   "       [--scheme <url-scheme>] [--mime <type/subtype>] [--extension <ext>]",
   "       mirin-metal pack-update <application> --id <app.id> --release <number> --url <https-url> --out <new directory>",
+  "       [--kind bundle|tree]",
 ].join("\n");
 /** The builder's own verb (`mirin-metal __bundle <entry>`), started by `run`. */
 const BUILD = "__bundle";
@@ -85,7 +86,7 @@ if (verb === "pack-update") {
   const { packUpdate } = await import("./lib/update-pack.ts");
   try {
     await packUpdate(rest);
-    console.log("Wrote application.bin and payload.json. Sign the payload before publication.");
+    console.log("Wrote the release and payload.json. Sign the payload before publication.");
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Could not pack the application");
     console.error(USAGE);

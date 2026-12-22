@@ -170,6 +170,8 @@ and Linux, `mirin-metal build` and `mirin-metal pack-update`.
 The menu API replaces a host's command list in one request. A listener
 receives a command ID only for the current accepted menu. The optional
 `UpdateCandidate.installAndRestart` requires explicit quit consent.
+On 2026-12-21 the owner asked for updates to carry whole macOS apps:
+`pack-update --kind tree`, `stage(onProgress)` and `removePreviousVersion`.
 The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`

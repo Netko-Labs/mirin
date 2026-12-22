@@ -144,7 +144,7 @@ jobs:
       - name: Test macOS application updates
         if: runner.os == 'macOS'
         working-directory: .
-        run: bun test packages/metal/test/update-bundle.test.ts packages/metal/test/updates.test.ts
+        run: bun test packages/metal/test/{update-bundle.test.ts,update-tree.test.ts,updates.test.ts}
 
       # The host for a plain Wayland or X11 desktop: sumi without Dashi's own
       # protocols (the `dashi` feature, on by default).
