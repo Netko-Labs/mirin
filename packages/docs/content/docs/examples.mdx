@@ -10,17 +10,17 @@ starts at the repository root. Close a demo window to return to your shell.
 ## Counter
 
 ```bash
-cd packages/mirin-metal
+cd packages/metal
 bun demo/counter.tsx
 ```
 
 Follow a press from `onPress` to `useState` and back to the number in the
-window. [Read the counter source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/counter.tsx).
+window. [Read the counter source](https://github.com/Netko-Labs/mirin/blob/main/packages/metal/demo/counter.tsx).
 
 ## Two-window text editor
 
 ```bash
-cd packages/mirin-metal
+cd packages/metal
 bun demo/editor.tsx
 ```
 
@@ -39,12 +39,12 @@ session bus and an XDG FileChooser portal. On macOS the **File** menu
 acts on the active document. Launch the demo again with a text file to
 open another document in the running app. Windows launch forwarding
 still needs verification on Windows.
-[Read the editor source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/editor.tsx).
+[Read the editor source](https://github.com/Netko-Labs/mirin/blob/main/packages/metal/demo/editor.tsx).
 
 ## Background job
 
 ```bash
-cd packages/mirin-metal
+cd packages/metal
 bun demo/background.tsx
 ```
 
@@ -56,7 +56,7 @@ app for notifications.
 ## File transfers
 
 ```bash
-cd packages/mirin-metal
+cd packages/metal
 bun demo/file-transfers.tsx
 ```
 
@@ -66,20 +66,20 @@ cancelling the drag. X11 supports incoming drops only.
 ## Component gallery
 
 ```bash
-cd packages/mirin-metal-ui
+cd packages/metal-ui
 bun gallery/main.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host
 ```
 
 Compare the same controls styled with objects on the left and Tailwind
 classes on the right. Append `--dark` to try the dark theme.
-[Browse the gallery source](https://github.com/Netko-Labs/mirin/tree/main/packages/mirin-metal-ui/gallery).
+[Browse the gallery source](https://github.com/Netko-Labs/mirin/tree/main/packages/metal-ui/gallery).
 
 ## Typography and motion
 
 ```bash
-cd packages/mirin-metal
+cd packages/metal
 bun demo/inks.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host
 ```
 
 Compare font weights, watch a timer update a row of dots, and press **Now**
-to toggle reduced motion. [Read the Inks source](https://github.com/Netko-Labs/mirin/blob/main/packages/mirin-metal/demo/inks.tsx).
+to toggle reduced motion. [Read the Inks source](https://github.com/Netko-Labs/mirin/blob/main/packages/metal/demo/inks.tsx).

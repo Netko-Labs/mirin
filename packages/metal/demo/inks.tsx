@@ -7,7 +7,7 @@
  * `pulse` (section 2 of docs/metal.md).
  *
  * 1. cd crates/mirin-metal && cargo build --release --bin mirin-metal-host
- * 2. cd packages/mirin-metal && bun demo/inks.tsx [host] [--still] [--reduce]
+ * 2. cd packages/metal && bun demo/inks.tsx [host] [--still] [--reduce]
  *
  * `--still` stops the row's once-a-second tick, so the only frames left are
  * the tag's (count them with `MIRIN_METAL_TRACE=1`: one `render` line a

@@ -452,11 +452,11 @@ summary+p,summary+div,summary+pre {margin-top:12px}
   <details>
     <summary>Driver method, controls and reproduction</summary>
     <div class="split">
-      <p>The <a href="../../packages/mirin-metal/bench/store/queue.tsx">queue fixture</a> mounts every React row, even when native scrolling virtualizes the view. Selection changes two row backgrounds and their accessibility state. Alerts changes one text node. Row props and the callback passed by the parent to memoized rows stay stable unless their values change. All six strategies use Mirin and React. The tests do not time third-party state libraries.</p>
+      <p>The <a href="../../packages/metal/bench/store/queue.tsx">queue fixture</a> mounts every React row, even when native scrolling virtualizes the view. Selection changes two row backgrounds and their accessibility state. Alerts changes one text node. Row props and the callback passed by the parent to memoized rows stay stable unless their values change. All six strategies use Mirin and React. The tests do not time third-party state libraries.</p>
       <p>The grouped versions use React-only components. Each group contains 50 fixed IDs. The memoized version passes the selected ID only into its matching group. The keyed version puts the same subscriptions under those boundaries. No wrapper appears in the native tree. A changed key can still make React walk siblings, which is why the shape matters.</p>
-      <p>Run from the repository root. The <a href="../../packages/mirin-metal/bench/store.tsx">benchmark</a> launches each variant in its own production Bun process. Six rounds rotate the starting strategy. Each variant performs 24 warmups and 200 timed presses per action. Reported values are medians of the six per-run nearest-rank percentiles. Mount spans render to the parent effect. Heap is JavaScriptCore’s live heap after forced GC with the tree and recorded lines still held. Small differences vary across machines.</p>
+      <p>Run from the repository root. The <a href="../../packages/metal/bench/store.tsx">benchmark</a> launches each variant in its own production Bun process. Six rounds rotate the starting strategy. Each variant performs 24 warmups and 200 timed presses per action. Reported values are medians of the six per-run nearest-rank percentiles. Mount spans render to the parent effect. Heap is JavaScriptCore’s live heap after forced GC with the tree and recorded lines still held. Small differences vary across machines.</p>
       <pre class="snippet" tabindex="0">for rows in 100 500 2500; do
-  bun packages/mirin-metal/bench/store.tsx --rows="$rows"
+  bun packages/metal/bench/store.tsx --rows="$rows"
 done</pre>
       <p>The runner checks the number of row bodies executed on each press. It also compares SHA-256 over the initial tree and all 448 newline-terminated patches for every variant and round at a given size. For 2,500 rows the digest was <code>00a450f2aedfdffece3efb595d13ea275eddb0a4253c62b2bce53b18dfbaab15</code>.</p>
     </div>
@@ -508,7 +508,7 @@ done</pre>
   <details>
     <summary>Rust replay, implementation and limitations</summary>
     <div class="split">
-      <p>The <a href="../../packages/mirin-metal/bench/store/record.tsx">recorder</a> emits the real tree and two-set patches. The <a href="../../crates/mirin-metal/src/patch/replay.rs">release test</a> alternates neighboring rows at the start, middle and end. Run from the repository root with Bun dependencies installed.</p>
+      <p>The <a href="../../packages/metal/bench/store/record.tsx">recorder</a> emits the real tree and two-set patches. The <a href="../../crates/mirin-metal/src/patch/replay.rs">release test</a> alternates neighboring rows at the start, middle and end. Run from the repository root with Bun dependencies installed.</p>
       <pre class="snippet" tabindex="0">cargo test --manifest-path crates/mirin-metal/Cargo.toml --locked \
   --release --lib patch::replay -- --ignored --nocapture --test-threads=1</pre>
       <p>The host now includes both changes. The recorded baseline used the previous sibling scan and full-span replacement. Each series ran six times. The position replay discards 40 warmups and measures 1,000 patches per position. The chart shows the median of the six run percentiles. Parsing and document application have separate timers.</p>
@@ -519,12 +519,12 @@ done</pre>
   <details>
     <summary>Real window and tracing</summary>
     <div class="split">
-      <p>Use the release host in a desktop session. The <a href="../../packages/mirin-metal/bench/store/native.tsx">native benchmark</a> settles startup, then alternates simulated presses on the first and third rows in a 340 × 320 window. It issues the next press only after the previous patch’s render trace. At that pace all strategies fit the display cadence on this Mac. This measures elapsed time and includes log delivery, with no measurement of display presentation.</p>
+      <p>Use the release host in a desktop session. The <a href="../../packages/metal/bench/store/native.tsx">native benchmark</a> settles startup, then alternates simulated presses on the first and third rows in a 340 × 320 window. It issues the next press only after the previous patch’s render trace. At that pace all strategies fit the display cadence on this Mac. This measures elapsed time and includes log delivery, with no measurement of display presentation.</p>
       <pre class="snippet" tabindex="0">cargo build --manifest-path crates/mirin-metal/Cargo.toml --locked \
   --release --bin mirin-metal-host
 host="$PWD/crates/mirin-metal/target/release/mirin-metal-host"
 for strategy in parent memo selector keyed memo-groups keyed-groups; do
-  NODE_ENV=production bun packages/mirin-metal/bench/store/native.tsx \
+  NODE_ENV=production bun packages/metal/bench/store/native.tsx \
     "$host" "$strategy" 100
 done</pre>
       <p>Three rounds rotated the start by two strategies. Each process discarded 24 warmups and timed 100 presses. The chart reports medians of the three nearest-rank p50 and p95 values. The idle interval between inputs, visible targets and enabled tracing differ from the stand-in test. Never add percentiles from the different experiments.</p>
@@ -534,7 +534,7 @@ done</pre>
   <details id="dashboard">
     <summary>What changed on a 15,008-node dashboard?</summary>
     <div class="split">
-      <p>We also ran an existing <a href="../../packages/mirin-metal/bench/stress.tsx">dashboard benchmark</a> with local React state, without the store. The left value is the earlier host, the right value includes the tree, text and retention changes. Application code stayed fixed. Each column measures a separate stage on the CPU.</p>
+      <p>We also ran an existing <a href="../../packages/metal/bench/stress.tsx">dashboard benchmark</a> with local React state, without the store. The left value is the earlier host, the right value includes the tree, text and retention changes. Application code stayed fixed. Each column measures a separate stage on the CPU.</p>
       <div class="dashboard" tabindex="0" role="region" aria-label="Scrollable dashboard measurements">
         <table aria-label="Earlier and updated host timings in milliseconds">
           <thead><tr><th scope="col">Action</th><th scope="col">Apply p50 · ms</th><th scope="col">Frame p50 · ms</th><th scope="col">Frame p95 · ms</th></tr></thead>
@@ -553,7 +553,7 @@ done</pre>
       </div>
       <p>The small updates spent much less time applying a patch. Their next frame could still take longer. Resident memory after the first group of actions was 219 and 220 MiB. Four pairs of release runs alternated host order. These numbers are the medians of the dashboard’s own per-run summaries. A dash means that the action required no React patch.</p>
       <p>The short runs varied most on hover, selecting a scrolled card and resizing. In four additional pairs limited to those three actions, median frame time went from <strong>3.16 to 3.01 ms</strong> for hover, <strong>3.63 to 3.53 ms</strong> for selection and <strong>2.56 to 2.86 ms</strong> for resize. The resize slowdown remains. Each run covered 160 moves, 120 selections and 30 resizes. The same number of retained rows moved in each inspected resize.</p>
-      <pre class="snippet" tabindex="0">cd packages/mirin-metal
+      <pre class="snippet" tabindex="0">cd packages/metal
 export NODE_ENV=production
 bun bench/stress.tsx "$host" --visible --json
 bun bench/stress.tsx "$host" --visible --json --only=hover,select/sc,resize &#92;
@@ -570,7 +570,7 @@ bun bench/stress.tsx "$host" --visible --json --only=hover,select/sc,resize &#92
     <div class="split">
       <p>On the same dashboard we typed eight letters into a focused field, then left it alone. Over the next three-second sample, the host used <strong>245 ms of CPU instead of 450 ms</strong>. Sumi updated the opacity of one rectangle as it presented the existing scene. The host rebuilt the view at phase changes. The display still received the fades.</p>
       <p>Four pairs of runs alternated release hosts with and without the <a href="../../forks/sumi/crates/sumi/src/scene/caret.rs">caret change</a>. The earlier counts were 125, 123, 125 and 124 rendered frames. The new counts were 9 in all four runs. CPU is the median change in cumulative process time across all threads, sampled with <code>ps</code> in 10 ms increments. Rebuild counts exclude presentation-only frames.</p>
-      <pre class="snippet" tabindex="0">cd packages/mirin-metal
+      <pre class="snippet" tabindex="0">cd packages/metal
 NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --types=8</pre>
       <p class="caption">Keep the window active with caret blinking enabled and Reduce Motion off. Compare <code>idleFrames</code> and <code>idleCpuMsPer3s</code>. Focus loss, a selection and the check mode all suppress the fade.</p>
     </div>
@@ -579,8 +579,8 @@ NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --
 <section id="api" aria-labelledby="api-title">
   <div class="label">Public API · @mirinjs/metal/store</div>
   <h2 id="api-title">Keep state in Bun</h2>
-  <p>Create one store per owner. Pass the same instance to siblings that share state. Import the <a href="../../packages/mirin-metal/src/store/state.ts">store</a> and <a href="../../packages/mirin-metal/src/store/react.ts">hooks</a> from <code>@mirinjs/metal/store</code>. The main renderer import stays unchanged.</p>
-  <p class="note">The driver already owns <a href="../../packages/mirin-metal/src/chrome.ts">chrome</a> and <a href="../../packages/mirin-metal/src/scale.ts">scale</a> subscriptions per root. Keep these host facts in their existing hooks. A build selection belongs to the app.</p>
+  <p>Create one store per owner. Pass the same instance to siblings that share state. Import the <a href="../../packages/metal/src/store/state.ts">store</a> and <a href="../../packages/metal/src/store/react.ts">hooks</a> from <code>@mirinjs/metal/store</code>. The main renderer import stays unchanged.</p>
+  <p class="note">The driver already owns <a href="../../packages/metal/src/chrome.ts">chrome</a> and <a href="../../packages/metal/src/scale.ts">scale</a> subscriptions per root. Keep these host facts in their existing hooks. A build selection belongs to the app.</p>
   <div class="grid">
     <div>
       <pre class="snippet" tabindex="0" aria-label="React usage"><code><span class="kw">import</span> { createStore, useSelected }
@@ -612,7 +612,7 @@ NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --
     &lt;/View&gt;
   )
 }</code></pre>
-      <p class="caption">Illustrative TSX. <code>BuildList</code> supplies stable string IDs. <code>active</code> and <code>idle</code> are app styles. See the <a href="../../packages/mirin-metal/bench/store/queue.tsx">runnable comparison</a>.</p>
+      <p class="caption">Illustrative TSX. <code>BuildList</code> supplies stable string IDs. <code>active</code> and <code>idle</code> are app styles. See the <a href="../../packages/metal/bench/store/queue.tsx">runnable comparison</a>.</p>
     </div>
     <dl class="facts">
       <div><dt><code>createStore(initial)</code></dt><dd>Accept an immutable plain record with own enumerable fields. Each call creates an independent store. Share one deliberately across roots only when their state really is shared.</dd></div>
@@ -639,9 +639,9 @@ NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --
     <ul class="list">
       <li>Use a synchronous writer that returns <code>undefined</code>. A throw or a different return value restores the snapshot at entry to that batch. External side effects cannot be undone. Await data first, check request identity and lifetime, then batch the accepted result.</li>
       <li>Observers read the latest snapshot. A write from a listener queues another pass. A removed listener is skipped and new listeners wait for a later pass. Listener errors surface together after delivery. Published state stays committed. Avoid feedback loops.</li>
-      <li>The React adapter uses <code>useSyncExternalStore</code>. The selection cache belongs to a particular store and selector. The <a href="../../packages/mirin-metal/test/store-render.test.tsx">multiple-root test</a> shares one store between two windows and gives a third window its own. Each root commits independently.</li>
+      <li>The React adapter uses <code>useSyncExternalStore</code>. The selection cache belongs to a particular store and selector. The <a href="../../packages/metal/test/store-render.test.tsx">multiple-root test</a> shares one store between two windows and gives a third window its own. Each root commits independently.</li>
       <li>Use application IDs that survive insertion and reordering. The reconciler alone owns native IDs. Keep positions out of persistent keys. Moving a row between React parents can remount a field and lose focus, so group only by stable membership.</li>
-      <li>Keep text edits in <a href="../../packages/mirin-metal/src/lib/field-texts.ts">FieldTexts</a> with revision and text-hash checks. Keep hover, pressed styles and scrolling in the host. Dispatch application actions through the current handlers. The store never subscribes to raw input or writes a host command.</li>
+      <li>Keep text edits in <a href="../../packages/metal/src/lib/field-texts.ts">FieldTexts</a> with revision and text-hash checks. Keep hover, pressed styles and scrolling in the host. Dispatch application actions through the current handlers. The store never subscribes to raw input or writes a host command.</li>
       <li>Keep state immutable by convention. The store has no deep freeze, middleware, persistence, background scheduler or implicit global provider. A shared store survives a single window closing. The caller owns non-React unsubscribe functions.</li>
     </ul>
   </details>
@@ -681,12 +681,12 @@ NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --
       </div>
     </div>
   </figure>
-  <p class="caption">The <a href="../../packages/mirin-metal/test/store-native.test.tsx">native check</a> injected a <code>remove</code> for a missing node after both valid sets. Rust requested one complete tree. All six strategies and the recovered run matched the reference across nine settled scene digests on macOS, including scrolling to the last of 2,500 rows and back.</p>
+  <p class="caption">The <a href="../../packages/metal/test/store-native.test.tsx">native check</a> injected a <code>remove</code> for a missing node after both valid sets. Rust requested one complete tree. All six strategies and the recovered run matched the reference across nine settled scene digests on macOS, including scrolling to the last of 2,500 rows and back.</p>
   <div class="split">
     <h3>What stays on each side</h3>
     <ol class="list">
-      <li><a href="../../packages/mirin-metal/src/render.ts">React in Bun</a> dispatches validated events to the current handlers and flushes discrete updates before the next discrete event. A batch guarantees one publication. React still owns when each root commits.</li>
-      <li><a href="../../packages/mirin-metal/src/lib/tree-sync.ts">TreeSync</a> uses the <a href="../../packages/mirin-metal/src/lib/commit-log.ts">mutation log</a>, skips identical serialized node heads and sends an ordered JSON line. A transport expecting an announcement waits up to 250 ms. A silent host gets whole trees. A late v1 announcement sends a fresh tree with IDs.</li>
+      <li><a href="../../packages/metal/src/render.ts">React in Bun</a> dispatches validated events to the current handlers and flushes discrete updates before the next discrete event. A batch guarantees one publication. React still owns when each root commits.</li>
+      <li><a href="../../packages/metal/src/lib/tree-sync.ts">TreeSync</a> uses the <a href="../../packages/metal/src/lib/commit-log.ts">mutation log</a>, skips identical serialized node heads and sends an ordered JSON line. A transport expecting an announcement waits up to 250 ms. A silent host gets whole trees. A late v1 announcement sends a fresh tree with IDs.</li>
       <li>The <a href="../../crates/mirin-metal/src/bin/host.rs">Rust reader</a> parses commands strictly. The <a href="../../crates/mirin-metal/src/drive.rs">UI loop</a> applies them on the main thread. A failed operation rolls back the patch and suspends patch application until a whole tree arrives. A line that fails parsing is dropped earlier and has no guaranteed resync.</li>
       <li><a href="../../crates/mirin-metal/src/patch/document.rs">Document</a> tracks generations. The renderer reuses eligible subtrees through sumi. A pair of sets does not predict the number of primitives drawn or the frames presented. Host state and layout can invalidate more work.</li>
     </ol>
@@ -745,13 +745,13 @@ NODE_ENV=production bun bench/stress.tsx "$host" --visible --json --only=type --
   <details>
     <summary>Run the driver and native checks</summary>
     <div class="split">
-      <pre class="snippet" tabindex="0">bun test packages/mirin-metal/test/store.test.ts \
-  packages/mirin-metal/test/store-render.test.tsx
+      <pre class="snippet" tabindex="0">bun test packages/metal/test/store.test.ts \
+  packages/metal/test/store-render.test.tsx
 
 cargo build --locked --manifest-path crates/mirin-metal/Cargo.toml \
   --bin mirin-metal-host
 MIRIN_METAL_TEST_HOST="$PWD/crates/mirin-metal/target/debug/mirin-metal-host" \
-  bun test packages/mirin-metal/test/store-native.test.tsx</pre>
+  bun test packages/metal/test/store-native.test.tsx</pre>
       <p>Use a desktop session with the <a href="../getting-started.md">host prerequisites</a>. Set <code>MIRIN_METAL_REFERENCE_HOST</code> to an unmodified host when comparing two builds. The native test waits for settled scenes and compares their digests. The <a href="diagnostics.md">timeline</a> estimates time to drawing. It cannot measure actual display presentation.</p>
     </div>
   </details>

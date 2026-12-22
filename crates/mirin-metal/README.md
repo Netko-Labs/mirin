@@ -33,7 +33,7 @@ React counter with the debug host, install Bun dependencies at the repository
 root, then run from this directory
 
 ```sh
-cd ../../packages/mirin-metal
+cd ../../packages/metal
 bun demo/counter.tsx
 ```
 

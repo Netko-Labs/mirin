@@ -4,8 +4,8 @@ Start with [Getting started](docs/getting-started.md) to install Bun and
 Rust, build the host and open a demo. Read [the conventions](docs/conventions.md)
 before editing. Branch from `main` and preserve unrelated work.
 
-The React driver lives in [packages/mirin-metal](packages/mirin-metal).
-[Metal UI](packages/mirin-metal-ui) builds on its public exports.
+The React driver lives in [packages/metal](packages/metal).
+[Metal UI](packages/metal-ui) builds on its public exports.
 The [Rust host](crates/mirin-metal) and [sumi](forks/sumi) have independent
 Cargo manifests and lockfiles. Follow the [fork instructions](forks/README.md)
 when changing engine code or an upstream dependency.

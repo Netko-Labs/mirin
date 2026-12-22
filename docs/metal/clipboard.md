@@ -57,7 +57,7 @@ with null. The read operations `readHtml` and `readImage` accept no other
 parameters. Each returns a string or null. Invalid inputs fail before
 publishing, and malformed or oversized native data produces `failed`.
 
-Run `bun test packages/mirin-metal/test/desktop-clipboard.test.ts` at the
+Run `bun test packages/metal/test/desktop-clipboard.test.ts` at the
 repository root. Run `cargo test --locked --lib desktop::clipboard::` in
 `crates/mirin-metal`. The macOS test uses a unique pasteboard. The Linux
 test requires an X display and uses its own test selection. Neither touches

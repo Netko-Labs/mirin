@@ -93,7 +93,7 @@ const root = render(
 );
 ```
 
-Run this from `packages/mirin-metal` after building the host.
+Run this from `packages/metal` after building the host.
 `spawnNativeHost` returns a `NativeHostTransport`. Call it once outside
 the component tree. `render` accepts one root element and a `NativeTransport`.
 The returned `NativeRoot` provides `unmount()`, `lastTree()` and
@@ -105,15 +105,15 @@ The returned `NativeRoot` provides `unmount()`, `lastTree()` and
   for an overlay that must escape a clipped parent.
 - `useHostProtocol()` reports capabilities announced by the host. Use the
   window hooks to observe scale, activation, appearance, chrome and glass.
-  [Driver exports](../packages/mirin-metal/src/index.ts) and
-  [types](../packages/mirin-metal/src/types.ts) list the available events,
+  [Driver exports](../packages/metal/src/index.ts) and
+  [types](../packages/metal/src/types.ts) list the available events,
   styles and handles.
 - The `mirin-metal run [--dev] <entry> [args...]` launcher selects the
   React environment. Apps supply the host path.
 
 ## 1a. Windows and surfaces
 
-The running API uses [NativeHostOptions](../packages/mirin-metal/src/host-options.ts)
+The running API uses [NativeHostOptions](../packages/metal/src/host-options.ts)
 and the transport. `setTitle`, `setSize` and `setMinSize` request updates.
 Supply both dimensions of a size together. With `deferred: true`, `open`
 creates a window and `hide` keeps the host ready to reopen it. Use
@@ -170,7 +170,7 @@ and Linux, `mirin-metal build` and `mirin-metal pack-update`.
 The menu API replaces a host's command list in one request. A listener
 receives a command ID only for the current accepted menu. The optional
 `UpdateCandidate.installAndRestart` requires explicit quit consent.
-The [editor demo](../packages/mirin-metal/demo/editor.tsx) exercises the
+The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`
 with a required `desktop` object. Existing custom transports can omit it.
@@ -237,5 +237,5 @@ accessibility and data attributes. Apps supply the look.
   triggers a development warning.
 
 See the [Metal UI guide](metal/metal-ui.md) for composition examples and
-the [parts exports](../packages/mirin-metal-ui/src/parts/index.ts) for the
+the [parts exports](../packages/metal-ui/src/parts/index.ts) for the
 complete set of controls.

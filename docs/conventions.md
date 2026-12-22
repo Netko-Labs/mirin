@@ -41,8 +41,8 @@ crates/mirin-metal/
   examples/         direct Rust examples
   tests/            integration tests and fixtures
 packages/
-  mirin-metal/      React renderer, transport, launcher, demos and engine gates
-  mirin-metal-ui/   unstyled parts, hooks, theme, Tailwind, icons and gallery
+  metal/            React renderer, transport, launcher, demos and engine gates
+  metal-ui/         unstyled parts, hooks, theme, Tailwind, icons and gallery
   docs/             Mirin Metal website and guides
 forks/
   sumi/             engine workspace
@@ -96,7 +96,7 @@ Rules for `shared/`:
 - Cross-package reuse should graduate to an explicit package export or a small
   dedicated package; do not reach across package `src/shared` folders.
 
-For example, `packages/mirin-metal-ui/src/parts/lib/` holds private
+For example, `packages/metal-ui/src/parts/lib/` holds private
 implementation details for the parts. The public option types belong in
 `parts/` and are exported through its barrel. Code in the renderer package
 uses the declared UI-independent contracts. UI parts import the renderer
@@ -296,14 +296,14 @@ cargo audit
 Use [Metal section 6](metal.md) for fork tests and engine gates. For an
 engine change, build both release hosts and run
 `bun bench/gates.ts <host> --reference=<previous-host>` from
-`packages/mirin-metal`.
+`packages/metal`.
 
 After building the debug host, use a real app for native behavior. From
 the repository root run one of the following commands.
 
 ```sh
-(cd packages/mirin-metal && bun demo/counter.tsx)
-(cd packages/mirin-metal-ui && bun bench/parts-check.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host)
+(cd packages/metal && bun demo/counter.tsx)
+(cd packages/metal-ui && bun bench/parts-check.tsx ../../crates/mirin-metal/target/debug/mirin-metal-host)
 ```
 
 Use the simulation channel for automated input. If a check cannot run,

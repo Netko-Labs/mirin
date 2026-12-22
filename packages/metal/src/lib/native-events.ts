@@ -131,6 +131,7 @@ export function nativeEventFromRecord(record: Record<string, unknown>): NativeEv
         nodeId,
         x: record.x,
         y: record.y,
+        ...(typeof record.offset === "number" ? { offset: record.offset } : {}),
         ...(modifiers ? { modifiers } : {}),
       };
     }
