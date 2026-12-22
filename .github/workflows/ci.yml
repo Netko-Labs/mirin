@@ -165,6 +165,13 @@ jobs:
           cargo fmt --all --check
           cargo test --locked --workspace --lib --tests
 
+      # The Mac platform crates only compile here: the window link's
+      # scheduler, the pasteboard, text and the Metal renderer.
+      - name: sumi's Mac tests
+        if: runner.os == 'macOS'
+        working-directory: forks/sumi
+        run: cargo test --locked -p sumi-macos -p sumi-apple --lib
+
   windows:
     name: Windows desktop launch
     if: github.event_name != 'schedule'

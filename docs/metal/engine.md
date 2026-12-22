@@ -410,6 +410,11 @@ The window keeps only the time of the last press. The next frame checks
 that time, so an idle window needs no timer. Changing the frame source
 clears the timestamp.
 
+The scheduler reaches AppKit through a pause switch, so its
+[link tests](../../forks/sumi/crates/sumi-macos/src/display_link/window/link_tests.rs)
+run without a window. They don't cover the key handler in `window.rs`
+that records the last press.
+
 A window drawing at 120 Hz can still be several frames behind. Sumi
 samples every eighth fast submission with a [Metal presentation handler](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler%28_%3A%29).
 Before drawing the third successor, it checks whether Metal has

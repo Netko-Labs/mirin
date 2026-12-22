@@ -1,53 +1,32 @@
 //! mirin: pace the window on the main thread without reserving its Metal
 //! drawable until Sumi has a scene to present.
-use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
-    sel,
-};
+use objc2::MainThreadMarker;
 use objc2_app_kit::NSWindow;
-use objc2_foundation::{NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes};
-use objc2_quartz_core::CADisplayLink;
 use std::{
     cell::{Cell, RefCell},
     time::{Duration, Instant},
 };
 
+mod native;
 mod presentation;
+use native::NativeLink;
 use presentation::Presentation;
 
 // mirin: let the app drive on-time redraws between keystrokes. A
 // quarter second without a key ends this preference on the next draw.
 const TYPING_IDLE: Duration = Duration::from_millis(250);
 
-struct Tick {
-    callback: Box<dyn Fn()>,
+// mirin: the scheduler needs only the pause switch, so tests can hold one
+// without AppKit.
+trait PauseSwitch {
+    fn is_paused(&self) -> bool;
+    fn set_paused(&self, value: bool);
 }
 
-define_class!(
-    // SAFETY: NSObject has no subclassing requirements. This target is
-    // created and invoked only on the main run loop.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = Tick]
-    struct SumiWindowTick;
-
-    unsafe impl NSObjectProtocol for SumiWindowTick {}
-
-    impl SumiWindowTick {
-        #[unsafe(method(sumiDisplayTick:))]
-        fn tick(&self, _link: &CADisplayLink) {
-            // The callback can close this window and invalidate the link.
-            let tick = self.retain();
-            (tick.ivars().callback)();
-        }
-    }
-);
-
 pub(crate) struct WindowLink {
-    link: Retained<CADisplayLink>,
+    switch: Box<dyn PauseSwitch>,
     // mirin: a fresh source gets its own queue and refresh interval.
     presentation: Option<Presentation>,
-    _main: MainThreadMarker,
 }
 
 impl WindowLink {
@@ -56,43 +35,23 @@ impl WindowLink {
         main: MainThreadMarker,
         callback: impl Fn() + 'static,
     ) -> Self {
-        let tick = SumiWindowTick::alloc(main).set_ivars(Tick {
-            callback: Box::new(callback),
-        });
-        // SAFETY: NSObject's designated initializer. The link retains its
-        // target, which only holds a weak reference back to the window.
-        let target: Retained<SumiWindowTick> = unsafe { msg_send![super(tick), init] };
-        // SAFETY: the caller selected this backend on macOS 14+. The method
-        // on SumiWindowTick above accepts exactly one CADisplayLink.
-        let link =
-            unsafe { window.displayLinkWithTarget_selector(&target, sel!(sumiDisplayTick:)) };
-        // SAFETY: the marker guarantees we are on the main run loop, which
-        // outlives this source. Common modes include drag tracking.
-        unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
         let presentation = window
             .screen()
             .map(|screen| screen.maximumFramesPerSecond())
             .filter(|hz| *hz > 60)
             .map(|hz| Presentation::new(Duration::from_secs(1) / hz as u32));
         Self {
-            link,
+            switch: Box::new(NativeLink::new(window, main, callback)),
             presentation,
-            _main: main,
         }
     }
 
-    pub(crate) fn set_paused(&self, value: bool) {
-        self.link.setPaused(value);
+    fn set_paused(&self, value: bool) {
+        self.switch.set_paused(value);
     }
 
-    pub(crate) fn is_paused(&self) -> bool {
-        self.link.isPaused()
-    }
-}
-
-impl Drop for WindowLink {
-    fn drop(&mut self) {
-        self.link.invalidate();
+    fn is_paused(&self) -> bool {
+        self.switch.is_paused()
     }
 }
 
@@ -180,7 +139,22 @@ impl WindowFrames {
         self.local.get() || self.in_callback.get()
     }
 
-    pub(crate) fn begin_frame(&self) {
+    /// Run one turn, native or local. A backlogged window waits for the
+    /// following tick instead, before `take` removes the window's callback,
+    /// so that turn sees the newest scene.
+    pub(crate) fn turn<T>(&self, take: impl FnOnce() -> Option<T>, draw: impl FnOnce(T)) {
+        if self.defer_redraw() {
+            return;
+        }
+        let Some(callback) = take() else {
+            return;
+        };
+        self.begin_frame();
+        draw(callback);
+        self.end_frame();
+    }
+
+    fn begin_frame(&self) {
         self.in_callback.set(true);
         self.local.set(false);
         self.demand.set(Demand::Idle);
@@ -189,7 +163,7 @@ impl WindowFrames {
 
     // mirin: only coalesce work begun by an invalidation. Leave the
     // source running and the demand intact until the next tick.
-    pub(crate) fn defer_redraw(&self) -> bool {
+    fn defer_redraw(&self) -> bool {
         if self.demand.get() == Demand::Redraw
             && let Ok(mut source) = self.source.try_borrow_mut()
             && let Some(link) = source.as_mut()
@@ -240,7 +214,7 @@ impl WindowFrames {
             })
     }
 
-    pub(crate) fn end_frame(&self) {
+    fn end_frame(&self) {
         self.in_callback.set(false);
         if let Some(source) = self.source.borrow().as_ref() {
             let pause = !self.needs_tick(source.presentation.as_ref(), Instant::now());
@@ -262,5 +236,7 @@ impl WindowFrames {
     }
 }
 
+#[cfg(test)]
+mod link_tests;
 #[cfg(test)]
 mod tests;
