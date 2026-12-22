@@ -76,10 +76,10 @@ test("a waiting release keeps its place and its files while a newer one is looke
   expect(seen).toEqual([{ kind: "ready", release: "0.10.0" }]);
 });
 
-test("a newer release that finishes during an installation doesn't offer a second one", async () => {
+test("a newer release that finishes during a declined installation is the one offered next", async () => {
   const swap = Promise.withResolvers<false>();
   const download = Promise.withResolvers<string>();
-  const { flow } = fixture([
+  const { flow, log } = fixture([
     candidate("0.2.0", { installAndRestart: () => swap.promise }),
     candidate("0.3.0", { stage: () => download.promise }),
   ]);
@@ -92,6 +92,10 @@ test("a newer release that finishes during an installation doesn't offer a secon
   expect(flow.status()).toEqual({ kind: "installing", release: "0.2.0" });
   swap.resolve(false);
   await installing;
+  expect(flow.status()).toEqual({ kind: "ready", release: "0.3.0" });
+  await flow.install();
+  expect(log).toEqual(["settle", "quit"]);
+  expect(flow.status()).toEqual({ kind: "ready", release: "0.3.0" });
 });
 
 test("a release this device went back from waits for the person, a newer one doesn't", async () => {
