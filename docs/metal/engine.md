@@ -403,9 +403,12 @@ slot. If an invalidation arrives any earlier, Sumi starts the link
 and waits for the next tick. On screens up to 60 Hz, the first draw
 still starts the link and an empty tick pauses it.
 
-Redraws stay at least half a refresh apart, on a tick or on the main
-queue. A screen shows one drawable per refresh, so a second one would
-wait in Metal's queue and delay every later frame of a steady stream.
+After eight draws in a row at the display's rate, redraws stay at least
+half a refresh apart, on a tick or on the main queue. A screen shows one
+drawable per refresh, so a second one would wait in Metal's queue and
+delay every later frame of the stream. A slower window empties that queue
+by itself. There the rule only made echoes wait: typing at rest took
+about 1 ms longer, so an echo can draw right after its key.
 
 One late update can also move a stream onto the display's ticks, where
 each new state waits for most of a refresh before it is drawn. After
@@ -427,8 +430,8 @@ The scheduler reaches AppKit through a pause switch, so its
 [link tests](../../forks/sumi/crates/sumi-macos/src/display_link/window/link_tests.rs)
 run without a window. A [simulated 120 Hz display](../../forks/sumi/crates/sumi-macos/src/display_link/window/simulation.rs)
 checks the delay and the missed updates over a stream. It models one
-drawable per refresh and cannot replace a measurement on a screen. Neither covers the key handler in `window.rs`
-that records the last press.
+drawable per refresh and cannot replace a measurement on a screen.
+Neither covers the key handler in `window.rs` that records the last press.
 
 A window drawing at 120 Hz can still be several frames behind. Sumi
 samples every eighth fast submission with a [Metal presentation handler](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler%28_%3A%29).

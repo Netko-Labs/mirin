@@ -219,9 +219,9 @@ fn a_draw_that_asks_for_another_is_never_stale() {
 }
 
 #[test]
-fn two_redraws_never_share_a_refresh() {
+fn two_redraws_of_a_steady_stream_never_share_a_refresh() {
     let (frames, link) = fast(true);
-    assert!(frames.wake(true));
+    submit(&frames, 8);
     assert!(turn(&frames, || submit_now(&frames)));
     Clock::advance(REFRESH / 4);
     assert!(!frames.wake(true));
@@ -229,6 +229,44 @@ fn two_redraws_never_share_a_refresh() {
     assert!(!turn(&frames, || {}), "an early tick waits too");
     Clock::advance(REFRESH / 4);
     assert!(turn(&frames, || submit_now(&frames)));
+}
+
+#[test]
+fn one_late_update_leaves_a_stream_steady() {
+    let (frames, _) = fast(true);
+    submit(&frames, 20);
+    Clock::advance(REFRESH);
+    submit_now(&frames);
+    Clock::advance(REFRESH / 4);
+    assert!(!frames.wake(true));
+}
+
+#[test]
+fn a_stream_that_slows_down_stops_being_steady() {
+    let (frames, _) = fast(true);
+    submit(&frames, 40);
+    for _ in 0..2 {
+        Clock::advance(REFRESH);
+        submit(&frames, 1);
+    }
+    Clock::advance(REFRESH);
+    submit_now(&frames);
+    Clock::advance(REFRESH / 4);
+    assert!(frames.wake(true));
+}
+
+#[test]
+fn an_echo_draws_right_after_its_key() {
+    let (frames, _) = fast(true);
+    submit(&frames, 20);
+    for idle in [8, 2, 2, 2] {
+        Clock::advance(REFRESH * idle);
+        for _ in 0..2 {
+            assert!(frames.wake(true));
+            assert!(turn(&frames, || submit_now(&frames)));
+            Clock::advance(REFRESH / 4);
+        }
+    }
 }
 
 #[test]

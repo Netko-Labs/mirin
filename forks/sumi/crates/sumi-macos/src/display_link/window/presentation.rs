@@ -20,6 +20,8 @@ const RETRY: Duration = Duration::from_millis(500);
 // and skip at most one tick a second.
 const STALE_DRAWS: u32 = 8;
 const SKIP_EVERY: Duration = Duration::from_secs(1);
+// Draws in a row at the display's rate that make a steady stream.
+const STEADY: u32 = 8;
 
 pub(super) struct Presentation {
     period: Duration,
@@ -29,6 +31,7 @@ pub(super) struct Presentation {
     displayed: Arc<AtomicU64>,
     late: Option<u64>,
     yielded: Option<Instant>,
+    streak: u32,
     stale: u32,
     skipped_at: Option<Instant>,
     skipping: bool,
@@ -44,6 +47,7 @@ impl Presentation {
             displayed: Arc::default(),
             late: None,
             yielded: None,
+            streak: 0,
             stale: 0,
             skipped_at: None,
             skipping: false,
@@ -62,10 +66,21 @@ impl Presentation {
         !self.crowded(now) && self.next.map_or(paused, |due| now + self.period / 2 >= due)
     }
 
-    // mirin: a screen shows one drawable per refresh. A second one stays
-    // in the queue and delays every later frame of a steady stream.
+    // mirin: a second drawable in one refresh delays every later frame of a
+    // steady stream. A slower window can draw an echo right after its key.
     fn crowded(&self, now: Instant) -> bool {
-        self.previous.is_some_and(|at| now < at + self.period / 2)
+        self.streak >= STEADY && self.previous.is_some_and(|at| now < at + self.period / 2)
+    }
+
+    // mirin: one late update halves a full streak and leaves it steady.
+    fn count(&mut self, now: Instant, track: bool) {
+        self.streak = if track {
+            (self.streak + 1).min(STEADY * 2)
+        } else if self.previous.is_some_and(|at| now < at + self.period * 4) {
+            self.streak / 2
+        } else {
+            0
+        };
     }
 
     /// The last tick was given up, so the next update can draw on arrival.
@@ -139,6 +154,7 @@ impl Presentation {
 
     pub(super) fn submit(&mut self, now: Instant) -> Option<impl Fn() + Send + Sync + use<>> {
         let track = self.recent(now);
+        self.count(now, track);
         self.previous = Some(now);
         // Avoid callbacks on isolated draws and slower streams such as
         // 60 Hz updates on a 120 Hz screen.
@@ -178,9 +194,8 @@ mod tests {
             assert!(!queue.backlogged(now));
             assert!(queue.submit(now).is_none());
             assert!(!queue.active(now));
-            assert!(!queue.ready(now, true), "one draw per refresh");
-            assert!(!queue.ready(now + TICK, false));
-            assert!(queue.ready(now + TICK, true));
+            assert!(!queue.ready(now, false));
+            assert!(queue.ready(now, true));
         }
         assert!(queue.submit(start + TICK * 119).is_none());
         assert!(queue.active(start + TICK * 119));
