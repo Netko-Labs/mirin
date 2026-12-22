@@ -43,7 +43,7 @@
     },
     "packages/metal": {
       "name": "@mirinjs/metal",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0-alpha.4",
       "bin": {
         "mirin-metal": "./src/cli.ts",
       },
@@ -61,9 +61,9 @@
     },
     "packages/metal-ui": {
       "name": "@mirinjs/metal-ui",
-      "version": "0.2.0-alpha.3",
+      "version": "0.2.0-alpha.4",
       "dependencies": {
-        "@mirinjs/metal": "0.1.0-alpha.3",
+        "@mirinjs/metal": "0.1.0-alpha.4",
         "lucide": "1.64.0",
       },
       "devDependencies": {

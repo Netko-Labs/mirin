@@ -216,6 +216,7 @@ export interface HeadOptions {
   readOnly?: boolean;
   pressOnRelease?: boolean;
   passRightPress?: boolean;
+  cursor?: boolean;
   /** A field's `onContextMenu` (a host that takes it). */
   fieldMenus?: boolean;
 }

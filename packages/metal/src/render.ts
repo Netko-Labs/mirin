@@ -258,6 +258,7 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
           readOnly: event.readOnly === true,
           pressOnRelease: event.pressOnRelease === true,
           passRightPress: event.passRightPress === true,
+          cursor: event.cursor === true,
           fieldMenus: event.fieldMenus === true,
         });
         break;

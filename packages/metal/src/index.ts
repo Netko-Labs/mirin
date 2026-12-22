@@ -66,6 +66,7 @@ export type {
   AccessibilityValue,
   Bounds,
   Color,
+  Cursor,
   DesktopHostTransport,
   Dimension,
   DotsProps,

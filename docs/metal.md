@@ -210,7 +210,9 @@ patches change it in place, in order (section "Patches").
   `pulse` (`{"from","to","periodMs","fps"}`: the view's opacity in a loop,
   below), `transitionMs` (offsets and opacity eased to new ones, "Motion"
   below), `material` (`thin|regular|thick|paper|veil`: glass the compositor
-  draws, "Glass (Dashi)" and "Glass (macOS)" in §4). `id` is required for `onPress`, `hoverBackground`, and `scroll`
+  draws, "Glass (Dashi)" and "Glass (macOS)" in §4), `cursor`
+  (`col-resize|row-resize`: the arrows a divider shows under the pointer).
+  `id` is required for `onPress`, `hoverBackground`, `cursor`, and `scroll`
   (GPUI keeps per-element state for those); the TypeScript side sends one for
   every node.
 - Looks for a state (`src/render/looks.rs`), drawn by the host with no round
@@ -335,6 +337,10 @@ patches change it in place, in order (section "Patches").
   tree with either, so a driver sends each only to a host that said so
   (`src/press.rs`, `press/gpui_tests.rs`; `packages/metal`
   `test/menu-presses.test.ts`).
+- `cursor`: a host that shows it says `"cursor":true` in its `protocol` line.
+  An older one refuses a tree with it, so `@mirinjs/metal` sends
+  `style.cursor` only to a host that said so. It wins over the pointing hand
+  an `onPress` view gets, and the view needs its `id`.
 - `text`: string children plus `color`, `size`, `weight`
   (`thin|extralight|light|normal|medium|semibold|bold|extrabold|black`, CSS's
   100 to 900), `mono` (the family
@@ -1783,12 +1789,16 @@ places them (below).
 
 ### Glass (macOS)
 
-A root `View` with `material` requests a blurred window background. The host
-switches sumi to `WindowBackgroundAppearance::Blurred` on the UI thread.
-AppKit draws an `NSVisualEffectView` behind the Metal layer, with the
-behind-window blending mode. Solid children shield page content and other
-parts of the window. Nested material views keep their fallback fills.
-There is no separate blur of content inside the window.
+A root `View` with `material="veil"` uses AppKit's native Liquid Glass
+(`NSGlassEffectView`) on macOS 26 or later. The host places the effect
+behind the Metal content on the UI thread and sizes it with the window.
+On older macOS versions, or for other root materials, sumi uses
+`WindowBackgroundAppearance::Blurred` with an `NSVisualEffectView` in
+behind-window blending mode.
+
+Opaque children shield page content and nested material views keep their
+fallback fills. Neither effect blurs content inside the window. Switching
+between two active effects preserves the current `drawing` state.
 
 AppKit controls the blur radius. The root's `backgroundColor` supplies a
 tint at 20, 35, 55, 75 or 90 percent of its alpha for `veil`, `thin`,

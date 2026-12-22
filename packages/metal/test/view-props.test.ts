@@ -85,3 +85,15 @@ test("a menu's presses go only to a host that takes them, with the handler they 
     '{"type":"view","props":{"id":"7","occlude":true}}',
   );
 });
+
+test("a resize cursor goes only to a host that shows it, and only the ones it knows", () => {
+  const grip: ViewProps = { style: { cursor: "col-resize" } };
+  expect(viewHeadJson("7", grip, false)).toBe('{"type":"view","props":{"id":"7"}}');
+  expect(viewHeadJson("7", grip, false, { cursor: true })).toBe(
+    '{"type":"view","props":{"id":"7","cursor":"col-resize"}}',
+  );
+  const unknown = { style: { cursor: "zoom" } } as unknown as ViewProps;
+  expect(viewHeadJson("7", unknown, false, { cursor: true })).toBe(
+    '{"type":"view","props":{"id":"7"}}',
+  );
+});
