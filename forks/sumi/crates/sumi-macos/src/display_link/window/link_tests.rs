@@ -188,8 +188,10 @@ fn a_stale_stream_gives_up_one_tick_and_draws_its_next_update_on_arrival() {
     assert!(frames.wake(false), "the window is still dirty");
     assert!(frames.local_frame_pending());
     assert!(turn(&frames, || submit_now(&frames)));
-    Clock::advance(REFRESH);
-    assert!(frames.wake(true), "the stream keeps its new slot");
+    Clock::advance(REFRESH / 4);
+    assert!(!frames.wake(true));
+    Clock::advance(REFRESH / 2);
+    assert!(!frames.wake(false), "only one update draws early");
 }
 
 #[test]
