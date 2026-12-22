@@ -47,6 +47,7 @@ export function parseBuild(args: readonly string[]): BuildOptions {
         "--resources",
         "--extension",
         "--name",
+        "--version",
       ].includes(flag) ||
       !value ||
       value.startsWith("-") ||
@@ -65,7 +66,8 @@ export function parseBuild(args: readonly string[]): BuildOptions {
   if (!id || !host || !out) throw new Error("Provide --id, --host and --out");
   const name = values.get("--name");
   const extension = values.get("--extension");
-  validateIdentity({ id, name, scheme, mime, extension }, process.platform);
+  const version = values.get("--version");
+  validateIdentity({ id, name, version, scheme, mime, extension }, process.platform);
   if (process.platform === "darwin" && !out.endsWith(".app"))
     throw new Error("Use a .app output directory on macOS");
   return {
@@ -74,6 +76,7 @@ export function parseBuild(args: readonly string[]): BuildOptions {
     entry: resolve(entry),
     output: resolve(out),
     name,
+    version,
     extension,
     scheme,
     mime,
@@ -135,6 +138,7 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
         "process.env.NODE_ENV": '"production"',
         "process.env.MIRIN_METAL_PACKAGED": '"1"',
         MIRIN_COMPILED_APP_ID: JSON.stringify(id),
+        MIRIN_COMPILED_VERSION: JSON.stringify(options.version ?? ""),
         MIRIN_COMPILED_SCHEME: JSON.stringify(options.scheme ?? ""),
         MIRIN_COMPILED_DOCUMENTS: JSON.stringify(Boolean(options.mime || options.extension)),
         MIRIN_COMPILED_EXTENSION: JSON.stringify(options.extension ?? ""),

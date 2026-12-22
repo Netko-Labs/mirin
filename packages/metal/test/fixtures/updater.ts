@@ -20,7 +20,6 @@ globalThis.fetch = Object.assign(
 const seen: UpdateStatus["kind"][] = [];
 const updater = createUpdater({
   appId: "test.mirin.driver",
-  currentRelease: "0.1.0",
   manifestUrl: "https://example.invalid/latest.json",
   publicKey,
   checkEvery: null,

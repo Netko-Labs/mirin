@@ -3,10 +3,11 @@ import { dirname } from "node:path";
 import { useSyncExternalStore } from "react";
 import { isCompiled } from "./lib/update-bundle.ts";
 import { UpdateFlow } from "./lib/update-flow.ts";
+import { packagedVersion } from "./packaged.ts";
 import { checkForUpdate, removePreviousVersion, type UpdateOptions } from "./updates.ts";
 
 export type UpdateStatus =
-  /** A development run, or another app's build. It never checks. */
+  /** A development run, or a build without a version. It never checks. */
   | { kind: "unsupported" }
   | { kind: "current"; checkedAt: number | null }
   | { kind: "checking" }
@@ -19,7 +20,9 @@ export type UpdateStatus =
   | { kind: "undone"; release: number | string }
   | { kind: "failed"; during: "check" | "install" };
 
-export interface UpdaterOptions extends UpdateOptions {
+export interface UpdaterOptions extends Omit<UpdateOptions, "currentRelease"> {
+  /** Defaults to the version given to `mirin-metal build`. */
+  currentRelease?: number | string;
   /** Close every window and owned resource before the restart, for example
    * `app.quit`. Return false to stay open. If it throws, the app is taken to
    * be open still. */
@@ -82,10 +85,11 @@ function report(error: unknown, during: "check" | "install"): void {
  */
 export function createUpdater(options: UpdaterOptions): Updater {
   const { quit, isWorking = () => true, checkEvery = CHECK_EVERY_MS, onError = report } = options;
-  if (!isCompiled(options.appId)) return inert;
+  const { currentRelease = packagedVersion() } = options;
+  if (!isCompiled(options.appId) || currentRelease === undefined) return inert;
   const settle = async (): Promise<unknown> => isWorking() && removePreviousVersion(options.appId);
   const flow = new UpdateFlow({
-    find: () => checkForUpdate(options),
+    find: () => checkForUpdate({ ...options, currentRelease }),
     settle,
     quit,
     reopen,

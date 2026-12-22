@@ -83,6 +83,10 @@ test("portable identity flags safely declare opt-in document types and protocols
   expect(plist).toContain("<key>LSHandlerRank</key><string>Alternate</string>");
   expect(desktopEntry(options, "/folder/app")).toContain("Name=Mirin Notes\n");
   expect(bundleInfo(parseBuild(args))).not.toContain("CFBundleURLTypes");
+  const versioned = bundleInfo(parseBuild([...args, "--version", "0.2.0-alpha.1"]));
+  expect(versioned).toContain("<key>CFBundleVersion</key><string>0.2.0</string>");
+  expect(versioned).toContain("<string>0.2.0-alpha.1</string>");
+  expect(() => parseBuild([...args, "--version", "1.0"])).toThrow("such as 0.2.0");
   const installer = windowsInstaller(options);
   expect(installer).toContain("PrivilegesRequired=lowest");
   expect(installer).toContain('AppUserModelID: "dev.mirin.editor"');
