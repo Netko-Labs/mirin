@@ -131,6 +131,7 @@ export type {
 export {
   checkForUpdate,
   removePreviousVersion,
+  rollBackFailedUpdate,
   type UpdateCandidate,
   type UpdateOptions,
   type UpdateProgress,

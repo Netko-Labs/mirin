@@ -345,12 +345,52 @@ if (candidate?.installAndRestart) {
 
 A veto returns false. The updater verifies the replacement again after
 approval, then restarts without launch arguments. A launch failure triggers
-rollback. A crash after a successful launch requires manual recovery.
+rollback. A crash after a successful launch needs
+[the next section](#go-back-when-a-new-release-crashes) or manual recovery.
 Keep the previous build until startup checks pass, then call
 `removePreviousVersion(appId)` to delete it with its downloads. It works for
 whole application releases on macOS and Linux and resolves to false when
 nothing is left. Installation never overwrites an existing backup, so the
 next update is refused until the previous one is gone.
+
+### Go back when a new release crashes
+
+A whole application release on macOS or Linux can return to the version it
+replaced. Make this the app's entry file, so that a crash while the rest
+loads counts too.
+
+```ts
+import { rollBackFailedUpdate } from "@mirinjs/metal";
+import { APP_ID, RELEASE } from "./release.ts";
+
+await rollBackFailedUpdate(APP_ID, RELEASE);
+await import("./main.tsx");
+```
+
+```mermaid
+flowchart LR
+  A[Update installed] --> B[First start: on trial]
+  B -- removePreviousVersion --> C[Kept]
+  B -- exit code 0 --> D[Next start: a new trial]
+  B -- crash, kill or another exit code --> E[Next start: swap back, run the old version]
+```
+
+An app that calls it must also call `removePreviousVersion` once the new
+version works, or a much later crash still goes back. It must end with
+another code than 0 when it fails, for example when its host dies, and turn
+SIGTERM into an orderly exit. A forced quit or a power cut during the trial
+counts as a crash.
+
+Going back checks the previous application's signature on macOS or its
+layout on Linux, keeps the launch arguments and leaves the failed release in
+`<app>.previous` until `removePreviousVersion`. If it isn't possible, the
+reason goes to stderr and the app starts as it is. Files that the failed
+release changed outside the bundle stay changed.
+
+`checkForUpdate` still returns a release that failed on this device, with
+`hasFailed` true. Skip it in automatic checks and let the person try it
+again. A release that dies before its own JavaScript runs can't go back.
+Neither can a driver-only release.
 
 ### Update just the driver on Linux or Windows
 

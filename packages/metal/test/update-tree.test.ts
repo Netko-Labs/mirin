@@ -14,9 +14,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { buildApplication } from "../src/lib/build-application.ts";
-import { removePrevious } from "../src/lib/update-bundle.ts";
 import { checkPinnedUpdate } from "../src/lib/update-check.ts";
 import { packUpdate } from "../src/lib/update-pack.ts";
+import { removePrevious } from "../src/lib/update-previous.ts";
 import { parseTree, type TreeFile, type TreeLink } from "../src/lib/update-tree.ts";
 import { heldContents, treeMatches, writeTree } from "../src/lib/update-tree-files.ts";
 

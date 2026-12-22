@@ -1,6 +1,7 @@
 import { appPaths } from "./app-paths.ts";
-import { installedRoot, removePrevious } from "./lib/update-bundle.ts";
+import { installedRoot } from "./lib/update-bundle.ts";
 import { checkPinnedUpdate } from "./lib/update-check.ts";
+import { proveRelease, removePrevious } from "./lib/update-previous.ts";
 
 export interface UpdateOptions {
   /** Stable identity and monotonic integer baked into this installed build. */
@@ -24,6 +25,9 @@ export interface UpdateCandidate {
   readonly release: number;
   readonly size: number;
   readonly sha256: string;
+  /** rollBackFailedUpdate has already gone back from this release on this
+   * device. It can be tried again, but only offer it when the person asks. */
+  readonly hasFailed: boolean;
   /** Download and verify this release. Returns a private local path: the
    * artifact, or a tree release's folder. Calls share one download. */
   stage(onProgress?: (progress: UpdateProgress) => void): Promise<string>;
@@ -52,4 +56,24 @@ export async function removePreviousVersion(appId: string): Promise<boolean> {
   const { cache } = appPaths(appId);
   const root = installedRoot(appId);
   return root ? removePrevious(root, cache) : false;
+}
+
+/**
+ * Go back to the previous application if this release was started before and
+ * died: it ended without exit code 0 and before removePreviousVersion. Going
+ * back restarts this process into the previous version. Call it on every
+ * start, before importing the rest of the app, so a crash there counts too.
+ * Rolling back never keeps an app from starting: a failure is only logged.
+ */
+export async function rollBackFailedUpdate(appId: string, currentRelease: number): Promise<void> {
+  if (!Number.isSafeInteger(currentRelease) || currentRelease < 0)
+    throw new Error("Expected an installed release number");
+  const { cache } = appPaths(appId);
+  const root = installedRoot(appId);
+  if (!root) return;
+  try {
+    await proveRelease(root, cache, appId, currentRelease);
+  } catch (error) {
+    console.error("[mirin-metal] could not go back to the previous version:", error);
+  }
 }
