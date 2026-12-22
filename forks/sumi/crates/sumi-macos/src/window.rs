@@ -2219,8 +2219,11 @@ impl PlatformWindow for MacWindow {
 
     // mirin: animation callbacks and present-only work use the next display tick.
     fn schedule_frame(&self) {
-        if let Some(window_frames) = &self.2 {
-            window_frames.wake(false);
+        if let Some(window_frames) = &self.2
+            && window_frames.wake(false)
+        {
+            let executor = self.0.lock().foreground_executor.clone();
+            post_window_frame(&executor, window_frames.clone(), Rc::downgrade(&self.0));
         }
     }
 
@@ -2234,16 +2237,7 @@ impl PlatformWindow for MacWindow {
             if let Some(frames) = frames.upgrade()
                 && frames.wake(true)
             {
-                let state = state.clone();
-                executor
-                    .spawn(async move {
-                        if frames.local_frame_pending()
-                            && let Some(state) = state.upgrade()
-                        {
-                            window_frame(&state, FrameRequestSource::LocalSchedule);
-                        }
-                    })
-                    .detach();
+                post_window_frame(&executor, frames, state.clone());
             }
         }))
     }
@@ -3595,6 +3589,23 @@ extern "C" fn step(view: *mut c_void) {
         });
         window_state.lock().request_frame_callback = Some(callback);
     }
+}
+
+// mirin: run a local turn on the next main-queue pass.
+fn post_window_frame(
+    executor: &ForegroundExecutor,
+    frames: Rc<WindowFrames>,
+    state: Weak<Mutex<MacWindowState>>,
+) {
+    executor
+        .spawn(async move {
+            if frames.local_frame_pending()
+                && let Some(state) = state.upgrade()
+            {
+                window_frame(&state, FrameRequestSource::LocalSchedule);
+            }
+        })
+        .detach();
 }
 
 // mirin: both the first dirty frame and display-paced frames go through

@@ -403,6 +403,19 @@ slot. If an invalidation arrives any earlier, Sumi starts the link
 and waits for the next tick. On screens up to 60 Hz, the first draw
 still starts the link and an empty tick pauses it.
 
+Redraws stay at least half a refresh apart, on a tick or on the main
+queue. A screen shows one drawable per refresh, so a second one would
+wait in Metal's queue and delay every later frame of a steady stream.
+
+One late update can also move a stream onto the display's ticks, where
+each new state waits for most of a refresh before it is drawn. After
+eight redraws in a row that are more than half a refresh old, Sumi gives
+up one tick and draws the next update when it arrives. It does this at
+most once a second. If no update follows, the next tick draws the state
+it was holding. Sumi measures the age from the newest update, so a source
+faster than the screen never loses a tick. Clearing the delay can cost one
+update that a newer one replaces.
+
 A continuous fast stream keeps the link running for smoother timing.
 For 250 ms after a key press, the window can pause it between on-time
 redraws to [deliver input sooner](latty-latency.md#typing-during-continuous-output).
@@ -412,7 +425,9 @@ clears the timestamp.
 
 The scheduler reaches AppKit through a pause switch, so its
 [link tests](../../forks/sumi/crates/sumi-macos/src/display_link/window/link_tests.rs)
-run without a window. They don't cover the key handler in `window.rs`
+run without a window. A [simulated 120 Hz display](../../forks/sumi/crates/sumi-macos/src/display_link/window/simulation.rs)
+checks the delay and the missed updates over a stream. It models one
+drawable per refresh and cannot replace a measurement on a screen. Neither covers the key handler in `window.rs`
 that records the last press.
 
 A window drawing at 120 Hz can still be several frames behind. Sumi
