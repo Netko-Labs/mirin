@@ -307,7 +307,7 @@ defaults to 10 and allows 1 to 100. The SDK does not upload reports.
 
 `checkForUpdate({appId, currentRelease, manifestUrl, publicKey, maxBytes})`
 checks one HTTPS manifest. Pin the raw Ed25519 public key as canonical
-base64 and the installed integer release in the build. A manifest is a
+base64 and the installed release in the build. A manifest is a
 JSON object with exactly `payload` and `signature`, each canonical base64.
 Sign the decoded UTF-8 payload bytes. A version 1 payload contains exactly
 `version` (1), `appId`, `platform`, `arch`, `release`, `size` in bytes,
@@ -318,15 +318,15 @@ A verified release at or below the installed number returns null.
 A newer release exposes `release`, `size`, `sha256` and `stage()`.
 Calling `stage()` streams and verifies the artifact in the private app
 cache. The manifest limit is 16 KiB. The default download limit is
-256 MiB and can be set up to 2 GiB. Redirects and content encodings
-other than identity are refused. A download gets two minutes plus the time
+256 MiB and can be set up to 2 GiB. Up to five redirects are followed, each
+over HTTPS. Content encodings other than identity are refused. A download gets two minutes plus the time
 its size takes at 50 KB/s. `stage(onProgress)` reports `{received, total}`
 in bytes. A version 1 manifest supports staging only. The publisher owns
 the feed, installer and staged file cleanup.
 
 ### Install after the app agrees to quit
 
-Versions 2, 3 and 4 add fields to the common payload above. A matching app
+Versions 2 to 5 add fields to the common payload above. A matching app
 built with `mirin-metal build` can expose `installAndRestart` for a supported
 release. A development script can only stage the download. Build the higher
 release number into the new driver and keep the same application ID.
@@ -490,3 +490,48 @@ result must match the index exactly: contents, modes, links and folders,
 with nothing extra. Extended attributes are not carried, so sign code that
 isn't Mach-O as a resource. Versions before `@mirinjs/metal` 0.1.0-alpha.5
 refuse a version 4 manifest.
+
+### Publish on GitHub Releases
+
+A version 5 release is one file, so it fits a GitHub release page, and it has
+a version such as `0.2.0` instead of a number. An installed app downloads
+only the parts of that file it doesn't hold. macOS only for now.
+
+1. Point the app at the repository, which has to be public.
+
+   ```ts
+   const candidate = await checkForUpdate({
+     appId: "dev.netko.mirin.editor",
+     currentRelease: "0.1.0",
+     manifestUrl: githubReleases("example/editor"),
+     publicKey: "…",
+   });
+   ```
+
+2. Pack the signed app. `--url` is the address the file will have.
+
+   ```sh
+   bun packages/metal/src/cli.ts pack-update dist/Editor.app \
+     --id dev.netko.mirin.editor --release 0.2.0 --kind pack \
+     --url https://github.com/example/editor/releases/download/v0.2.0/Editor-darwin-arm64.pack \
+     --out dist/release-0.2.0
+   ```
+
+3. Sign the exact bytes of `payload.json` and write the manifest described
+   above to `latest-darwin-arm64.json`.
+4. Create a draft release tagged `v0.2.0`. Attach that manifest and
+   `application.pack`, renamed to match `--url`. Then publish the draft.
+
+`githubReleases` reads GitHub's latest release, which leaves out drafts and
+releases marked as a pre-release. Each platform has its own manifest, so two
+machines can add theirs to the same draft.
+
+Versions follow [semantic versioning](https://semver.org) without build
+metadata: `0.2.0-alpha.2` comes before `0.2.0`. Any version is newer than any
+number, so an app that counted its releases can move to versions.
+
+Version 5 uses `kind: "pack"`. The file holds version 4's index, then each
+object once, in the order the index first names them. `size` and `sha256`
+describe the index. Any HTTPS server works if it answers `Range` requests
+with 206. Versions before `@mirinjs/metal` 0.1.0-alpha.7 refuse a version 5
+manifest.

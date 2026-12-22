@@ -54,6 +54,14 @@ function starts(release: number, verify = async (): Promise<void> => {}) {
   );
 }
 
+test("a trial remembers versions and numbers alike", () => {
+  writeTrial(cache, { state: "failed", release: "0.2.0-alpha.1" });
+  expect(hasFailed(cache, "0.2.0-alpha.1")).toBe(true);
+  expect(hasFailed(cache, "0.2.0")).toBe(false);
+  writeTrial(cache, { state: "failed", release: 6 });
+  expect(hasFailed(cache, 6)).toBe(true);
+});
+
 posix("a start is on trial only while the version it replaced is kept", async () => {
   await mkdir(root);
   await starts(2);

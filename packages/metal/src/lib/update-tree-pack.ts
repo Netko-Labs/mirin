@@ -1,8 +1,8 @@
 /** Publisher side of a tree release: an index and one object per content. */
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { macIdentity } from "./update-signature.ts";
-import { type Content, INDEX_LIMIT, parseTree, type TreeFile } from "./update-tree.ts";
+import { type Content, INDEX_LIMIT, objectsOf, parseTree, type TreeFile } from "./update-tree.ts";
 import { digestOf, scanTree, treeMatches, writeTree } from "./update-tree-files.ts";
 
 const LEVEL = 19;
@@ -62,4 +62,16 @@ export async function packTree(root: string, output: string, id: string): Promis
   await prove(output, root, id, index);
   await writeFile(join(output, "index.json"), index, { mode: 0o600, flag: "wx" });
   return contentOf(index);
+}
+
+/** One file for hosts that hold releases as a few assets: the index, then its objects. */
+export async function joinPack(output: string): Promise<void> {
+  const index = join(output, "index.json");
+  const objects = join(output, "objects");
+  const pack = join(output, "application.pack");
+  const tree = parseTree(await readFile(index), LIMIT);
+  await rename(index, pack);
+  for (const { sha256 } of objectsOf(tree))
+    await appendFile(pack, await readFile(join(objects, sha256)));
+  await rm(objects, { recursive: true });
 }

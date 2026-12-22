@@ -78,6 +78,11 @@ function linkTarget(path: string, value: unknown): string {
   return value;
 }
 
+/** Files with the same content share one object. A pack holds them in this order. */
+export function objectsOf({ files }: TreeIndex): Content[] {
+  return [...new Map(files.map(({ object }) => [object.sha256, object])).values()];
+}
+
 export function parents(path: string): string[] {
   const all: string[] = [];
   for (let parent = posix.dirname(path); parent !== "."; parent = posix.dirname(parent))

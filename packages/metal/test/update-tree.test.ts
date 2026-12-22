@@ -19,6 +19,7 @@ import { packUpdate } from "../src/lib/update-pack.ts";
 import { removePrevious } from "../src/lib/update-previous.ts";
 import { parseTree, type TreeFile, type TreeLink } from "../src/lib/update-tree.ts";
 import { heldContents, treeMatches, writeTree } from "../src/lib/update-tree-files.ts";
+import { packRequests } from "../src/lib/update-tree-stage.ts";
 
 const mac = process.platform === "darwin";
 const id = "test.mirin.driver";
@@ -200,6 +201,125 @@ test.skipIf(!mac)("staging resumes after a failure and reports its progress", as
   );
 });
 
+const mebibyte = 1024 ** 2;
+
+/** Three objects behind their index, served like GitHub serves a release file. */
+async function packed(release: unknown = "0.2.0") {
+  const files = [
+    entry("Contents/a", "first"),
+    entry("Contents/b", "second"),
+    entry("Contents/c", "third"),
+  ];
+  const index = indexOf([...files, { ...entry("Contents/d", "first") }]);
+  const pack = Buffer.concat([index, ...files.map((file) => file.packed)]);
+  const { publicKey, manifest } = await signed(
+    encode({
+      version: 5,
+      kind: "pack",
+      appId: id,
+      platform: process.platform,
+      arch: process.arch,
+      release,
+      size: index.length,
+      sha256: sha256(index),
+      url: "https://example.invalid/v0.2.0/app.pack",
+    }),
+  );
+  const ranges: string[] = [];
+  const answer = (init: RequestInit): Response => {
+    const range = new Headers(init.headers).get("range") ?? "";
+    ranges.push(range);
+    const [, from = 0, to = 0] = /^bytes=(\d+)-(\d+)$/.exec(range)?.map(Number) ?? [];
+    const headers = { "content-range": `bytes ${from}-${to}/${pack.length}` };
+    return new Response(new Uint8Array(pack.subarray(from, to + 1)), { status: 206, headers });
+  };
+  return { files, index, publicKey, manifest, ranges, answer };
+}
+
+const spans = (start: number, ...sizes: number[]): string =>
+  `bytes=${start}-${start + sizes.reduce((sum, size) => sum + size, 0) - 1}`;
+
+test.skipIf(!mac)("a pack arrives in one request and resumes with what is missing", async () => {
+  const { files, index, publicKey, manifest, ranges, answer } = await packed();
+  const [a = 0, b = 0, c = 0] = files.map(({ object }) => object.size);
+  let respond = answer;
+  const candidate = await checkPinnedUpdate(
+    { appId: id, currentRelease: 7, publicKey, manifestUrl: "https://example.invalid/latest" },
+    dir,
+    async (url, init) => (url.endsWith("/latest") ? Response.json(manifest) : respond(init)),
+  );
+  if (!candidate) throw new Error("Expected an update");
+  expect(candidate.release).toBe("0.2.0");
+
+  // The connection drops inside the second object.
+  respond = (init) => {
+    const whole = answer(init);
+    if (ranges.length === 1) return whole;
+    const cut = new Uint8Array(files.flatMap(({ packed }) => [...packed]).slice(0, a + 3));
+    return new Response(cut, { status: 206, headers: whole.headers });
+  };
+  await expect(candidate.stage()).rejects.toThrow("Incomplete");
+  expect(ranges).toEqual([spans(0, index.length), spans(index.length, a, b, c)]);
+
+  ranges.length = 0;
+  respond = answer;
+  const seen: { received: number; total: number }[] = [];
+  const folder = await candidate.stage((progress) => seen.push(progress));
+  expect(ranges).toEqual([spans(index.length + a, b, c)]);
+  expect(seen.at(-1)).toEqual({ received: b + c, total: b + c });
+  expect((await readdir(folder)).sort()).toEqual(
+    [...files.map(({ object }) => object.sha256), "index.json"].sort(),
+  );
+});
+
+test("a pack skips what the application holds", () => {
+  const files = ["a", "b", "c", "d", "e"].map((name) => entry(`Contents/${name}`, name.repeat(9)));
+  const index = parseTree(indexOf(files), mebibyte);
+  const held = files[1]?.object.sha256;
+  const remote = { url: "https://example.invalid/pack", offset: 0, size: 100, sha256: "" };
+  const requests = packRequests(remote, index, ({ sha256 }) => sha256 !== held);
+  const sizes = files.map(({ object }) => object.size);
+  expect(requests.map(({ offset, objects }) => [offset, objects.length])).toEqual([
+    [100, 1],
+    [100 + (sizes[0] ?? 0) + (sizes[1] ?? 0), 3],
+  ]);
+});
+
+test.skipIf(!mac)("a pack is refused from a server that ignores or changes the range", async () => {
+  const { publicKey, manifest, answer } = await packed();
+  const check = (respond: (init: RequestInit) => Response) =>
+    checkPinnedUpdate(
+      {
+        appId: id,
+        currentRelease: "0.1.9",
+        publicKey,
+        manifestUrl: "https://example.invalid/latest",
+      },
+      dir,
+      async (url, init) => (url.endsWith("/latest") ? Response.json(manifest) : respond(init)),
+    ).then((candidate) => candidate?.stage());
+  await expect(check(() => new Response("everything"))).rejects.toThrow("partial downloads");
+  await expect(check((init) => new Response(answer(init).body, { status: 206 }))).rejects.toThrow(
+    "Unexpected update response (206)",
+  );
+  await expect(
+    check((init) => {
+      const headers = { "content-range": "bytes 1-9/99" };
+      return new Response(answer(init).body, { status: 206, headers });
+    }),
+  ).rejects.toThrow("Unexpected update response (206)");
+});
+
+test("only a pack carries a version", async () => {
+  for (const release of [2, "2", "v0.2.0"]) {
+    const { publicKey, manifest } = await packed(release);
+    const options = { appId: id, currentRelease: 1, publicKey, manifestUrl: "https://a.invalid/x" };
+    await expect(
+      checkPinnedUpdate(options, dir, async () => Response.json(manifest)),
+    ).rejects.toThrow("Invalid release");
+  }
+});
+
 async function sign(app: string): Promise<void> {
   const signer = Bun.spawn(["/usr/bin/codesign", "--force", "--sign", "-", app], {
     stderr: "ignore",
@@ -216,9 +336,16 @@ async function furnish(app: string, note: string): Promise<void> {
   await sign(app);
 }
 
-test.skipIf(!mac || !process.geteuid?.())(
-  "a tree release replaces an application with its own resources, fetching only what changed",
-  async () => {
+const kinds = [
+  // The index, the driver, the note, the signature's resource list.
+  { kind: "tree", release: "2", file: "index.json", requests: 4 },
+  // The last two are neighbours in the pack.
+  { kind: "pack", release: "0.2.0", file: "application.pack", requests: 3 },
+];
+
+test.skipIf(!mac || !process.geteuid?.()).each(kinds)(
+  "a $kind release replaces an application with its own resources, fetching only what changed",
+  async ({ kind, release: number, file, requests }) => {
     const root = join(dir, "Original.app");
     const release = join(dir, "Updated.app");
     const source = join(dir, "new.ts");
@@ -235,10 +362,14 @@ test.skipIf(!mac || !process.geteuid?.())(
     await furnish(root, "old");
     await furnish(release, "a new note");
 
-    const url = "https://example.invalid/tree/index.json";
-    const args = [release, "--id", id, "--release", "2", "--url", url, "--out"];
-    await expect(packUpdate([...args, join(dir, "fixed")])).rejects.toThrow("Unexpected");
-    await packUpdate([...args, join(dir, "packed"), "--kind", "tree"]);
+    const url = `https://example.invalid/tree/${file}`;
+    const args = [release, "--id", id, "--url", url, "--out"];
+    const bundle = [...args, join(dir, "fixed"), "--release", "2"];
+    await expect(packUpdate(bundle)).rejects.toThrow("Unexpected");
+    await packUpdate([...args, join(dir, "packed"), "--kind", kind, "--release", number]);
+    expect((await readdir(join(dir, "packed"))).sort()).toEqual(
+      kind === "pack" ? [file, "payload.json"] : ["index.json", "objects", "payload.json"],
+    );
     const { publicKey, manifest } = await signed(await readFile(join(dir, "packed/payload.json")));
     await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
 
@@ -255,8 +386,7 @@ test.skipIf(!mac || !process.geteuid?.())(
       new Response(app.stderr).text(),
     ]);
     if (code !== 0) throw new Error(err);
-    // The index, the driver, the note, the signature's resource list.
-    expect(out.trim()).toBe("rejected changed host\nrequested 4\na new note");
+    expect(out.trim()).toBe(`rejected changed host\nrequested ${requests}\na new note`);
     expect(await readlink(join(root, "Contents/Resources/engine"))).toBe("Versions/A/engine.bin");
     const previous = `${root}.previous`;
     const note = join(previous, "Original.app/Contents/Resources/note.txt");

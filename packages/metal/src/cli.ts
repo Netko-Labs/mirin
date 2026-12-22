@@ -23,8 +23,8 @@ const USAGE = [
   "       mirin-metal build <entry> --id <app.id> --host <binary> --out <new directory>",
   "       [--name <display-name>] [--resources <directory>]",
   "       [--scheme <url-scheme>] [--mime <type/subtype>] [--extension <ext>]",
-  "       mirin-metal pack-update <application> --id <app.id> --release <number> --url <https-url> --out <new directory>",
-  "       [--kind bundle|tree]",
+  "       mirin-metal pack-update <application> --id <app.id> --release <number|version> --url <https-url> --out <new directory>",
+  "       [--kind bundle|tree|pack]",
 ].join("\n");
 /** The builder's own verb (`mirin-metal __bundle <entry>`), started by `run`. */
 const BUILD = "__bundle";

@@ -4,16 +4,29 @@ import { dirname, join, resolve } from "node:path";
 import { validateAppId } from "./app-directories.ts";
 import { updateUrl } from "./update-download.ts";
 import { type BundleBytes, inspectLayout, measureBundle } from "./update-layout.ts";
+import { isNumbered, isVersion, type Release } from "./update-release.ts";
 import { macIdentity } from "./update-signature.ts";
-import { packTree } from "./update-tree-pack.ts";
+import { joinPack, packTree } from "./update-tree-pack.ts";
 
 interface PackOptions {
   root: string;
   output: string;
   appId: string;
   url: string;
-  release: number;
-  kind: "bundle" | "tree";
+  release: Release;
+  kind: "bundle" | "tree" | "pack";
+}
+
+/** Only a pack carries a version. The older kinds count their releases. */
+function parseRelease(value: string | undefined, kind: PackOptions["kind"]): Release {
+  if (kind === "pack") {
+    if (isVersion(value)) return value;
+    throw new Error("Expected --release to be a version such as 0.2.0");
+  }
+  const number = Number(value);
+  if (!value || !/^[1-9]\d*$/.test(value) || !isNumbered(number))
+    throw new Error("Expected --release to be a whole number");
+  return number;
 }
 
 export function parsePack(args: readonly string[]): PackOptions {
@@ -35,23 +48,16 @@ export function parsePack(args: readonly string[]): PackOptions {
   }
   const appId = flags.get("--id");
   const output = flags.get("--out");
-  const number = flags.get("--release");
   const kind = flags.get("--kind") ?? "bundle";
-  if (kind !== "bundle" && kind !== "tree") throw new Error("Expected --kind bundle or tree");
-  if (
-    !appId ||
-    !output ||
-    !number ||
-    !/^[1-9]\d*$/.test(number) ||
-    !Number.isSafeInteger(Number(number))
-  )
-    throw new Error("Provide --id, --release, --url and --out");
+  if (kind !== "bundle" && kind !== "tree" && kind !== "pack")
+    throw new Error("Expected --kind bundle, tree or pack");
+  if (!appId || !output) throw new Error("Provide --id, --release, --url and --out");
   validateAppId(appId);
   return {
     root: resolve(input),
     output: resolve(output),
     appId,
-    release: Number(number),
+    release: parseRelease(flags.get("--release"), kind),
     url: updateUrl(flags.get("--url")),
     kind,
   };
@@ -66,8 +72,9 @@ export async function packUpdate(args: readonly string[]): Promise<void> {
   if (process.platform !== "darwin" && process.platform !== "linux")
     throw new Error("Whole application releases require macOS or Linux");
   const { root, output, appId, release, url, kind } = parsePack(args);
-  const isTree = kind === "tree";
-  if (isTree && process.platform !== "darwin") throw new Error("Tree releases require macOS");
+  const isTree = kind !== "bundle";
+  if (isTree && process.platform !== "darwin")
+    throw new Error("Tree and pack releases require macOS");
   if (!(await lstat(root)).isDirectory()) throw new Error("Expected a standalone app directory");
   if (!isTree) await inspectLayout(root, appId);
   if (process.platform === "darwin") await macIdentity(root, appId);
@@ -78,7 +85,7 @@ export async function packUpdate(args: readonly string[]): Promise<void> {
   await mkdir(output, { mode: 0o700 });
   try {
     const contents = isTree
-      ? { version: 4, kind, ...(await packTree(root, output, appId)) }
+      ? { version: kind === "pack" ? 5 : 4, kind, ...(await packTree(root, output, appId)) }
       : { version: 3, kind, ...(await packBundle(root, output)) };
     const payload = {
       platform: process.platform,
@@ -88,6 +95,7 @@ export async function packUpdate(args: readonly string[]): Promise<void> {
       url,
       ...contents,
     };
+    if (kind === "pack") await joinPack(output);
     await writeFile(join(output, "payload.json"), JSON.stringify(payload), {
       mode: 0o600,
       flag: "wx",

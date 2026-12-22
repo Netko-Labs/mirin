@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { privateDirectory } from "./private-directory.ts";
 import { checkLocation, directory } from "./update-bundle.ts";
 import { inspectLayout } from "./update-layout.ts";
+import { isNewer, type Release } from "./update-release.ts";
 import { macIdentity } from "./update-signature.ts";
 import { directoryExchange } from "./update-swap.ts";
 import { endTrial, hasDied, readTrial, writeTrial } from "./update-trial.ts";
@@ -36,14 +37,14 @@ export interface Rollback {
 export async function tryRelease(
   root: string,
   cache: string,
-  release: number,
+  release: Release,
   { verify, restart }: Rollback,
 ): Promise<void> {
   const previous = await previousOf(root);
   // Nothing may wait between this read and the claim below: another copy could take it.
   const trial = readTrial(cache);
   const died = trial !== undefined && hasDied(trial);
-  if (trial && trial.release > release) {
+  if (trial && isNewer(trial.release, release)) {
     if (died) writeTrial(cache, { state: "failed", release: trial.release });
     return;
   }
@@ -87,7 +88,7 @@ export async function proveRelease(
   root: string,
   cache: string,
   id: string,
-  release: number,
+  release: Release,
 ): Promise<void> {
   const exec = process.execve;
   if (!exec) return;
