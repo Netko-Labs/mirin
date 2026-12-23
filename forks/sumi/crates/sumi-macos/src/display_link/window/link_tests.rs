@@ -110,25 +110,35 @@ fn a_slow_screen_draws_locally_only_from_a_paused_link() {
 }
 
 #[test]
-fn a_backlogged_turn_keeps_its_callback_and_wakes_the_link() {
-    let (frames, link) = fast(true);
-    frames.wake(true);
-    submit(&frames, 11);
-    assert!(!frames.defer_redraw(), "one late sample is not a backlog");
-    submit(&frames, 8);
+fn a_queued_frame_costs_one_update_and_keeps_its_callback() {
+    let refresh = REFRESH / 1000;
+    let (frames, link) = attach(false, Some(Presentation::new(refresh)));
+    let draw = |wait| {
+        if let Some(presented) = frames.track_draw() {
+            presented(wait);
+        }
+        frames.presented();
+    };
+    for _ in 0..16 {
+        assert!(update(&frames, || draw(refresh)));
+        Clock::advance(refresh);
+    }
+    let mut late = 0;
+    while update(&frames, || draw(refresh * 2)) {
+        Clock::advance(refresh);
+        late += 1;
+        assert!(late < 32, "the queue was never noticed");
+    }
+    assert_eq!((link.is_paused(), frames.demand.get()), (false, Demand::Redraw));
+    Clock::advance(refresh / 2);
+    assert!(!turn(&frames, || {}), "a tick brings nothing newer");
+    Clock::advance(refresh / 2);
+    assert!(update(&frames, || draw(refresh)));
+}
 
-    let took = Cell::new(false);
-    frames.turn(
-        || {
-            took.set(true);
-            Some(())
-        },
-        |()| panic!("a backlogged window must not draw"),
-    );
-    assert!(!took.get());
-    assert!(!link.is_paused());
-    assert!(!frames.local_frame_pending());
-    assert_eq!(frames.demand.get(), Demand::Redraw);
+fn update(frames: &WindowFrames, draw: impl FnOnce()) -> bool {
+    frames.wake(true);
+    turn(frames, draw)
 }
 
 #[test]
@@ -170,7 +180,7 @@ fn stale_draw(frames: &WindowFrames, refresh: Duration) -> bool {
 
 fn submit_now(frames: &WindowFrames) {
     if let Some(presented) = frames.track_draw() {
-        presented();
+        presented(REFRESH);
     }
     frames.presented();
 }

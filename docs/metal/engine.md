@@ -392,8 +392,8 @@ queue while the display link stays paused. A second wake during a
 pending or running turn records demand. At the end of the turn, an
 unsatisfied request starts the link. This includes an animation, a
 redraw held by a power limit and the brief period of continued
-presentation after rapid input. A redraw held for a Metal
-acknowledgement starts the link before it returns.
+presentation after rapid input. A redraw given up to shorten the queue
+starts the link before it returns.
 
 Consecutive draws no more than 1½ refresh intervals apart keep
 their deadlines even when the link pauses between them.
@@ -430,23 +430,30 @@ The scheduler reaches AppKit through a pause switch, so its
 [link tests](../../forks/sumi/crates/sumi-macos/src/display_link/window/link_tests.rs)
 run without a window. A [simulated 120 Hz display](../../forks/sumi/crates/sumi-macos/src/display_link/window/simulation.rs)
 checks the delay and the missed updates over a stream. It models one
-drawable per refresh and cannot replace a measurement on a screen.
+drawable per refresh, late updates and held frames. It cannot replace a
+measurement on a screen.
 Neither covers the key handler in `window.rs` that records the last press.
 
-A window drawing at 120 Hz can still be several frames behind. Sumi
-samples every eighth fast submission with a [Metal presentation handler](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler%28_%3A%29).
-Before drawing the third successor, it checks whether Metal has
-acknowledged the sample. Two consecutive late samples suggest all three
-drawable slots are occupied. Sumi keeps the redraw pending so the next
-callback can draw the newest state. It waits at most 1½ intervals before
-accepting another turn, and cannot start another hold for 500 ms.
-A superseded update can therefore go unseen.
+The display sometimes keeps a frame for a second refresh. A stream at the
+display's own rate then stays one refresh behind, because each new frame
+waits for the one before it. Sumi samples every eighth fast submission with
+a [Metal presentation handler](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler%28_%3A%29)
+and reads how long that frame waited to be shown. Outside a stream it
+samples at most twice a second, to learn the shortest wait.
 
-Only a monotonic sequence number crosses threads. The handler never
-retains a window, scene or drawable. A new display link gets a fresh
-counter. Resize transactions and failed draws cannot leave an outstanding
-sample. The acknowledgement is a scheduling hint. For user-visible
-timing we measure when the compositor first shows a given update.
+Without a queue the wait varies by less than one refresh. Two samples in a
+row at least ⅞ of a refresh above the shortest mean a frame is queued. Sumi
+then gives up one update and draws the next one, or the same one after 1½
+intervals if nothing newer arrives. It waits 250 ms before trying again. If
+a later sample shows no gain, that delay doubles, up to 8 seconds. A
+superseded update can therefore go unseen.
+
+Only a sequence number and a wait cross threads, packed into one atomic. The
+handler never retains a window, scene or drawable. A new display link starts
+with nothing learned. Metal reports no time for a dropped drawable, so a
+resize or a failed draw leaves no sample. The wait is a scheduling hint. For
+user-visible timing we measure when the compositor first shows a given
+update.
 
 AppKit can put a window on screen before it reports any occlusion
 flags. Sumi seeds visibility from `NSWindow.isVisible` until the first

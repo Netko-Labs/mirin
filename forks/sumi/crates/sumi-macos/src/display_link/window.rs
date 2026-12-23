@@ -9,6 +9,7 @@ use std::{
 
 mod native;
 mod presentation;
+mod queue;
 use native::NativeLink;
 use presentation::Presentation;
 
@@ -124,7 +125,7 @@ impl WindowFrames {
         if let Some(queue) = &link.presentation {
             // mirin: a posted turn can satisfy the invalidator's second
             // wake. Check for any work left over at the end of the turn.
-            let resumes = pending && queue.skipping();
+            let resumes = pending && queue.is_holding();
             if (pending && !resumes) || self.turn_in_progress() {
                 return false;
             }
@@ -194,7 +195,7 @@ impl WindowFrames {
         false
     }
 
-    pub(crate) fn track_draw(&self) -> Option<impl Fn() + Send + Sync + use<>> {
+    pub(crate) fn track_draw(&self) -> Option<impl Fn(Duration) + Send + Sync + use<>> {
         let mut source = self.source.try_borrow_mut().ok()?;
         let queue = source.as_mut()?.presentation.as_mut()?;
         queue.submit(Clock::now())

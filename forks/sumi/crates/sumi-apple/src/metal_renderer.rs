@@ -28,14 +28,14 @@ use objc2_metal::{
 };
 #[cfg(any(test, feature = "test-support"))]
 use objc2_metal::{MTLBlitCommandEncoder, MTLOrigin, MTLRegion, MTLSize};
-use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
+use objc2_quartz_core::{CACurrentMediaTime, CAMetalDrawable, CAMetalLayer};
 use parking_lot::Mutex;
 use sumi::{
     AtlasTextureId, Bounds, ContentMask, DevicePixels, PaintSurface, PaintedPath, PrimitiveBatch,
     ScaledPixels, Scene, Size, quad_depth, quad_depth_scale, size,
 };
 
-use std::{cell::Cell, mem, mem::MaybeUninit, ops::Range, ptr, slice, sync::Arc};
+use std::{cell::Cell, mem, mem::MaybeUninit, ops::Range, ptr, slice, sync::Arc, time::Duration};
 
 #[cfg(not(feature = "runtime_shaders"))]
 const SHADERS_METALLIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.metallib"));
@@ -455,14 +455,14 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
-        self.draw_with_presentation(scene, || None::<fn()>);
+        self.draw_with_presentation(scene, || None::<fn(Duration)>);
     }
 
     /// mirin: the macOS window can observe presentation without retaining
     /// the drawable or blocking the main thread. Metal chooses the thread.
     /// Count only successful, asynchronous draws. A resize or an error
     /// must not leave a presentation permanently outstanding.
-    pub fn draw_with_presentation<F: Fn() + Send + Sync + 'static>(
+    pub fn draw_with_presentation<F: Fn(Duration) + Send + Sync + 'static>(
         &mut self,
         scene: &Scene,
         track: impl FnOnce() -> Option<F>,
@@ -505,10 +505,17 @@ impl MetalRenderer {
             drawable.present();
         } else {
             if let Some(presented) = track() {
-                let block =
-                    RcBlock::new(move |_: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
-                        presented();
-                    });
+                let submitted = CACurrentMediaTime();
+                let block = RcBlock::new(
+                    move |drawable: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                        // SAFETY: Metal keeps the drawable alive for this call.
+                        let shown = unsafe { drawable.as_ref() }.presentedTime();
+                        // A drawable that was never shown reports zero.
+                        if let Ok(wait) = Duration::try_from_secs_f64(shown - submitted) {
+                            presented(wait);
+                        }
+                    },
+                );
                 // SAFETY: the live block matches MTLDrawablePresentedHandler.
                 // Metal copies it, and it owns only thread-safe, static data.
                 unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&block)) };
@@ -1749,7 +1756,7 @@ mod tests {
         renderer.draw(&Scene::default());
         renderer.set_presents_with_transaction(true);
         renderer.update_drawable_size(size(DevicePixels(80), DevicePixels(72)));
-        renderer.draw_with_presentation(&Scene::default(), || -> Option<fn()> {
+        renderer.draw_with_presentation(&Scene::default(), || -> Option<fn(Duration)> {
             panic!("a synchronous resize cannot enqueue presentation feedback");
         });
         renderer.set_presents_with_transaction(false);
