@@ -256,7 +256,9 @@ at the default size.
 
 On 2026-12-22 two release hosts that differ only in the
 [redraw spacing and skipped tick](engine.md) ran the same Latty driver and
-engine, six pairs per grid in alternating order. Values are milliseconds.
+engine, six pairs per grid in alternating order. Both were the older
+"Before" driver and engine [listed below](#reproduce-the-comparisons).
+Values are milliseconds.
 
 | Case | Grid | Before, mean / p95 | After, mean / p95 |
 | --- | --- | ---: | ---: |
@@ -280,6 +282,43 @@ pair of runs, whose new host used the same rules for a steady stream, had
 150 and 428. Single launches of the old host ranged from 3 to 173, so
 these runs show no change in delivery. Other apps used the CPU during both
 runs, so they show nothing about CPU either.
+
+We repeated the comparison that evening with the current driver and engine
+(`721b6e5c3663`, `70b667841ef1`), four pairs per grid. The 120 Hz redraw
+went from 20.5 to 17.7 ms and was faster in 6 of 8 pairs. The 95% interval
+for the difference runs from 7.2 ms faster to 1.6 ms slower, so this run
+alone does not confirm the gain. Typing showed no difference in any case.
+
+Both hosts can still fall behind. During 120 Hz output, 12 of 16 launches
+ran two or more refreshes late for 19 to 89 frames in a row. Only 10 of
+2,844 frames appeared within 9 ms of their write. If every frame made the
+first refresh after about 9.5 ms, we estimate the mean would be 14 ms.
+
+## Clearing a queued frame
+
+In the recordings above, 33 of 34 steps into a longer delay came without a
+late write or a missed update, and all 58 steps back came with a missed
+update. The display had kept one frame for a second refresh, and the stream
+stayed behind until an update was lost. The host now
+[measures that wait](engine.md#presenting-a-changed-window-on-macos) and
+gives up one update by itself.
+
+On 2026-12-22 we compared release hosts before (`6749f95c03a3`) and after
+(`f3ec65cd0872`) that change, with the current driver and engine
+(`721b6e5c3663`, `70b667841ef1`), 12 pairs per grid. We chose the pass rule
+before the run. Values are mean milliseconds. The interval is the 95%
+interval of the paired difference over both grids.
+
+| Case | 172 × 43 | 93 × 23 | Both grids | Interval | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 120 Hz redraw | 20.28 → 15.64 | 16.93 → 13.96 | 18.61 → 14.80 | −5.43 to −2.18 | 19 of 24 |
+| Typing over 120 Hz output | 24.12 → 22.38 | 24.86 → 19.72 | 24.49 → 21.05 | −5.45 to −1.43 | 18 of 24 |
+| Typing over 60 Hz output | 16.36 → 15.89 | 14.63 → 13.78 | 15.49 → 14.83 | −1.51 to +0.19 | 16 of 24 |
+| Typing at rest | 12.74 → 12.57 | 12.44 → 12.81 | 12.59 → 12.69 | −0.31 to +0.51 | 12 of 24 |
+
+Redraws are timed from the write and typing from the key event, both to the
+first compositor observation. Missed updates at 120 Hz went from 2.48% to
+1.76%. We did not measure CPU.
 
 ## Reproduce the comparisons
 

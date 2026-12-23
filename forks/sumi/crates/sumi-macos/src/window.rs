@@ -2207,7 +2207,7 @@ impl PlatformWindow for MacWindow {
 
     fn draw(&self, scene: &sumi::Scene) {
         let mut this = self.0.lock();
-        // mirin: the callback retains only an atomic sequence number.
+        // mirin: the callback retains only an atomic number.
         if let Some(frames) = &self.2 {
             this.renderer
                 .draw_with_presentation(scene, || frames.track_draw());
