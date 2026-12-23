@@ -178,6 +178,8 @@ The same day the owner asked for updates through GitHub Releases, with normal
 versions, as a framework feature: `githubReleases`, `pack-update --kind pack`,
 and versions wherever a release number was accepted. `createUpdater` and
 `useUpdater` are the flow on top, so an app only draws the button.
+`mirin-metal build --version`, `keygen` and `release --github` are the
+publisher's half, and `packagedVersion` is the version a build was given.
 The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`

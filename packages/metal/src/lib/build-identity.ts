@@ -1,8 +1,10 @@
 import { validateAppId } from "./app-directories.ts";
+import { isVersion } from "./update-release.ts";
 
 export interface BuildIdentity {
   id: string;
   name?: string;
+  version?: string;
   scheme?: string;
   mime?: string;
   extension?: string;
@@ -11,7 +13,7 @@ export interface BuildIdentity {
 /** These fields become literal desktop, plist and installer metadata.
  * Keep them free of command, markup and installer metacharacters. */
 export function validateIdentity(options: BuildIdentity, platform: string): void {
-  const { id, name, scheme, mime, extension } = options;
+  const { id, name, version, scheme, mime, extension } = options;
   validateAppId(id);
   if (!/^[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)+$/.test(id) || id.length > 200)
     throw new Error("Expected a reverse-domain application id");
@@ -23,6 +25,8 @@ export function validateIdentity(options: BuildIdentity, platform: string): void
       /[ .]$|^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(name))
   )
     throw new Error("Invalid application name");
+  if (version !== undefined && !isVersion(version))
+    throw new Error("Expected --version to be a version such as 0.2.0");
   if (
     scheme !== undefined &&
     (!/^[a-z][a-z0-9+.-]{0,62}$/.test(scheme) ||
@@ -42,7 +46,9 @@ export function validateIdentity(options: BuildIdentity, platform: string): void
 
 export function bundleInfo(options: BuildIdentity): string {
   validateIdentity(options, "darwin");
-  const { id, name, scheme, mime, extension } = options;
+  const { id, name, version, scheme, mime, extension } = options;
+  // Apple allows only numbers here. The full version is the short one.
+  const build = version?.split("-")[0] ?? "1";
   const urls = scheme
     ? `
   <key>CFBundleURLTypes</key><array><dict>
@@ -70,7 +76,12 @@ export function bundleInfo(options: BuildIdentity): string {
   <key>CFBundleName</key><string>${name ?? id}</string>
   <key>CFBundleDisplayName</key><string>${name ?? id}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>${build}</string>${
+    version
+      ? `
+  <key>CFBundleShortVersionString</key><string>${version}</string>`
+      : ""
+  }
   <key>NSHighResolutionCapable</key><true/>${urls}${document}
 </dict>
 </plist>\n`;
@@ -81,7 +92,7 @@ export function bundleInfo(options: BuildIdentity): string {
  * the user's default extension, protocol or UserChoice key. */
 export function windowsInstaller(options: BuildIdentity): string {
   validateIdentity(options, "win32");
-  const { id, name = id, scheme, mime, extension } = options;
+  const { id, name = id, version = "1", scheme, mime, extension } = options;
   const capabilities = `Software\\${id}\\Capabilities`;
   const registry: string[] = [];
   function value(key: string, label: string, text: string): void {
@@ -117,7 +128,7 @@ export function windowsInstaller(options: BuildIdentity): string {
     "\uFEFF[Setup]",
     `AppId=${id}`,
     `AppName=${name}`,
-    "AppVersion=1",
+    `AppVersion=${version}`,
     "PrivilegesRequired=lowest",
     `DefaultDirName={localappdata}\\Programs\\${id}`,
     `OutputBaseFilename=${id}-setup`,

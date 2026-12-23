@@ -277,7 +277,8 @@ bun packages/metal/src/cli.ts build packages/metal/demo/editor.tsx \
 
 Use a new output directory for each build. The driver embeds Bun, uses
 production React and can call `packagedHostPath()` to locate the adjacent
-host. Pass `--resources <directory>` to bundle files and use
+host. Pass `--version 0.2.0` to name the release. The app reads it with
+`packagedVersion()`. Pass `--resources <directory>` to bundle files and use
 `packagedResourcePath("images/icon.png")` with `Bun.file`. The compiler sets `process.env.MIRIN_METAL_PACKAGED` to `"1"` in
 the compiled code. Only compiled assets and the supplied host travel with
 the app. Use the native build for the current OS and architecture.
@@ -313,7 +314,6 @@ import {
 const app = createApplication({ binaryPath, appId: "dev.netko.mirin.editor" });
 const updater = createUpdater({
   appId: "dev.netko.mirin.editor",
-  currentRelease: "0.1.0",
   manifestUrl: githubReleases("example/editor"),
   publicKey: "…",
   quit: app.quit,
@@ -336,7 +336,7 @@ Also call `rollBackFailedUpdate` in the entry file, so the app
 
 | `status.kind` | Meaning |
 | --- | --- |
-| `unsupported` | A development run. It never checks |
+| `unsupported` | A development run, or a build without `--version`. It never checks |
 | `current` | Nothing newer. `checkedAt` is null before the first check |
 | `checking`, `downloading` | At work. `share` goes from 0 to 1 |
 | `ready` | Downloaded and verified. `restart()` installs it |
@@ -487,7 +487,7 @@ bun packages/metal/src/cli.ts pack-update dist/Editor.app \
 Upload `application.bin` at that URL. Sign the exact bytes of
 `payload.json` offline with the publisher's Ed25519 key. Publish the
 base64 payload and detached signature in the manifest described above.
-The command never takes a private key or publishes files.
+`pack-update` never takes a private key or publishes files.
 
 Version 3 uses `kind: "bundle"` and `sizes`, an array of positive byte
 lengths that sum to `size`. The binary concatenates the driver and host,
@@ -555,38 +555,56 @@ refuse a version 4 manifest.
 
 ### Publish on GitHub Releases
 
-A version 5 release is one file, so it fits a GitHub release page, and it has
-a version such as `0.2.0` instead of a number. An installed app downloads
-only the parts of that file it doesn't hold. macOS only for now.
+Three commands take an app from source to an update on people's machines.
+You need a public repository and the [GitHub command line](https://cli.github.com),
+signed in. macOS only for now.
 
-1. Point the app at the repository, which has to be public.
-
-   ```ts
-   const candidate = await checkForUpdate({
-     appId: "dev.netko.mirin.editor",
-     currentRelease: "0.1.0",
-     manifestUrl: githubReleases("example/editor"),
-     publicKey: "…",
-   });
-   ```
-
-2. Pack the signed app. `--url` is the address the file will have.
+1. Make the signing key, once per app. Put the printed `publicKey` in
+   `createUpdater`.
 
    ```sh
-   bun packages/metal/src/cli.ts pack-update dist/Editor.app \
-     --id dev.netko.mirin.editor --release 0.2.0 --kind pack \
-     --url https://github.com/example/editor/releases/download/v0.2.0/Editor-darwin-arm64.pack \
-     --out dist/release-0.2.0
+   mirin-metal keygen --id dev.netko.mirin.editor
    ```
 
-3. Sign the exact bytes of `payload.json` and write the manifest described
-   above to `latest-darwin-arm64.json`.
-4. Create a draft release tagged `v0.2.0`. Attach that manifest and
-   `application.pack`, renamed to match `--url`. Then publish the draft.
+2. Build with a version. The app then knows which release it is. Sign it with
+   your Developer ID if you have one.
 
-`githubReleases` reads GitHub's latest release, which leaves out drafts and
-releases marked as a pre-release. Each platform has its own manifest, so two
-machines can add theirs to the same draft.
+   ```sh
+   mirin-metal build src/app.ts --id dev.netko.mirin.editor --version 0.2.0 \
+     --host <binary> --out dist/Editor.app
+   ```
+
+3. Try the build, then publish it.
+
+   ```sh
+   mirin-metal release dist/Editor.app --id dev.netko.mirin.editor --github example/editor
+   ```
+
+`release` packs and signs the app, uploads it to a draft named `v0.2.0` and
+publishes the draft once it is whole. It stops before touching GitHub if the
+version isn't newer than the latest release, or if another key signed that one.
+
+| Option | Use |
+| --- | --- |
+| `--draft` | Leave the draft open. Another machine can add its platform, and the last one leaves this out |
+| `--notes <file>` | Release notes. GitHub writes them from the commits otherwise |
+| `--commit <hash>` | What the new tag points at. The default branch otherwise |
+| `--key <file>` | A key from `keygen --out <file>` |
+
+**Back up the key.** Without it, installed copies can never update again. On
+macOS it lives in the login Keychain. This copies it, ready for a password
+manager.
+
+```sh
+security find-generic-password -s "Mirin update signing key" -a dev.netko.mirin.editor -w | pbcopy
+```
+
+A build server reads the same text from the `MIRIN_UPDATE_KEY` variable.
+
+The app side is `manifestUrl: githubReleases("example/editor")`. GitHub's
+latest release leaves out drafts and releases marked as a pre-release, so
+publish an alpha as a normal release. Each platform has its own signed
+manifest, `latest-<platform>-<arch>.json`.
 
 Versions follow [semantic versioning](https://semver.org) without build
 metadata: `0.2.0-alpha.2` comes before `0.2.0`. Any version is newer than any
@@ -595,5 +613,7 @@ number, so an app that counted its releases can move to versions.
 Version 5 uses `kind: "pack"`. The file holds version 4's index, then each
 object once, in the order the index first names them. `size` and `sha256`
 describe the index. Any HTTPS server works if it answers `Range` requests
-with 206. Versions before `@mirinjs/metal` 0.1.0-alpha.7 refuse a version 5
+with 206. For another host, run `pack-update --kind pack` with a version and
+the file's `--url`, sign the exact bytes of `payload.json` and upload the
+manifest last. Versions before `@mirinjs/metal` 0.1.0-alpha.7 refuse a version 5
 manifest.

@@ -21,10 +21,13 @@ import { cachedBundle, claimBuild } from "./lib/bundle-cache.ts";
 const USAGE = [
   "usage: mirin-metal run [--dev] [bun flags] <entry> [args…]",
   "       mirin-metal build <entry> --id <app.id> --host <binary> --out <new directory>",
-  "       [--name <display-name>] [--resources <directory>]",
+  "       [--name <display-name>] [--version <version>] [--resources <directory>]",
   "       [--scheme <url-scheme>] [--mime <type/subtype>] [--extension <ext>]",
   "       mirin-metal pack-update <application> --id <app.id> --release <number|version> --url <https-url> --out <new directory>",
   "       [--kind bundle|tree|pack]",
+  "       mirin-metal keygen --id <app.id> [--out <key file>]",
+  "       mirin-metal release <application> --id <app.id> --github <owner/name>",
+  "       [--key <key file>] [--notes <file>] [--commit <hash>] [--draft]",
 ].join("\n");
 /** The builder's own verb (`mirin-metal __bundle <entry>`), started by `run`. */
 const BUILD = "__bundle";
@@ -90,6 +93,35 @@ if (verb === "pack-update") {
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Could not pack the application");
     console.error(USAGE);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+if (verb === "keygen") {
+  try {
+    const { createSigningKey } = await import("./lib/update-key.ts");
+    const [idFlag, id = "", outFlag, out, ...extra] = rest;
+    if (idFlag !== "--id" || (outFlag && (outFlag !== "--out" || !out)) || extra.length > 0)
+      throw new Error("Provide --id, and optionally --out");
+    console.log(`publicKey: "${await createSigningKey(id, out)}"`);
+    console.error("Back up the secret half. Without it, installed copies can never update again.");
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Could not make a signing key");
+    console.error(USAGE);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+if (verb === "release") {
+  try {
+    const { parsePublish, publishRelease, runGh } = await import("./lib/update-publish.ts");
+    const { readSigningKey } = await import("./lib/update-key.ts");
+    const options = parsePublish(rest);
+    const key = await readSigningKey(options.appId, options.keyFile);
+    const download = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+    console.log(await publishRelease(options, key, { gh: runGh, download, log: console.log }));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Could not publish the release");
     process.exit(1);
   }
   process.exit(0);
