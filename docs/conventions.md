@@ -1,7 +1,7 @@
 # Conventions
 
-Shared code-style and structure rules for mirin. `CLAUDE.md` and `AGENTS.md`
-are equivalent repository entrypoints. Both reference this rulebook.
+Shared code-style and structure rules for mirin. `AGENTS.md` is the
+repository entrypoint and references this rulebook. `CLAUDE.md` only imports it.
 
 ## Source Of Truth
 

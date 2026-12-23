@@ -4,8 +4,7 @@ Mirin Metal is a Bun-native desktop framework. React runs in Bun and a Rust
 host draws native UI with sumi. These instructions apply to the whole
 repository unless a deeper entry file overrides them.
 
-Keep `AGENTS.md` and `CLAUDE.md` equivalent. If one changes, update both in
-the same change.
+`CLAUDE.md` only imports this file. Edit this one.
 
 ## Source of truth
 
