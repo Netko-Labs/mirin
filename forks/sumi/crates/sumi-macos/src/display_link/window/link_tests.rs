@@ -123,13 +123,14 @@ fn a_queued_frame_costs_one_update_and_keeps_its_callback() {
         assert!(update(&frames, || draw(refresh)));
         Clock::advance(refresh);
     }
-    let mut late = 0;
-    while update(&frames, || draw(refresh * 2)) {
+    let noticed = (0..32).any(|_| {
+        let drew = update(&frames, || draw(refresh * 2));
         Clock::advance(refresh);
-        late += 1;
-        assert!(late < 32, "the queue was never noticed");
-    }
-    assert_eq!((link.is_paused(), frames.demand.get()), (false, Demand::Redraw));
+        !drew
+    });
+    assert!(noticed);
+    assert!(!link.is_paused());
+    assert_eq!(frames.demand.get(), Demand::Redraw);
     Clock::advance(refresh / 2);
     assert!(!turn(&frames, || {}), "a tick brings nothing newer");
     Clock::advance(refresh / 2);
