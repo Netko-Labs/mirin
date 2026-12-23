@@ -120,13 +120,12 @@ fn a_queued_frame_costs_one_update_and_keeps_its_callback() {
         frames.presented();
     };
     for _ in 0..16 {
-        assert!(update(&frames, || draw(refresh)));
         Clock::advance(refresh);
+        assert!(update(&frames, || draw(refresh)));
     }
     let noticed = (0..32).any(|_| {
-        let drew = update(&frames, || draw(refresh * 2));
         Clock::advance(refresh);
-        !drew
+        !update(&frames, || draw(refresh * 2))
     });
     assert!(noticed);
     assert!(!link.is_paused());
