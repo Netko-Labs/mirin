@@ -256,7 +256,9 @@ at the default size.
 
 On 2026-12-22 two release hosts that differ only in the
 [redraw spacing and skipped tick](engine.md) ran the same Latty driver and
-engine, six pairs per grid in alternating order. Values are milliseconds.
+engine, six pairs per grid in alternating order. Both were the older
+"Before" driver and engine [listed below](#reproduce-the-comparisons).
+Values are milliseconds.
 
 | Case | Grid | Before, mean / p95 | After, mean / p95 |
 | --- | --- | ---: | ---: |
@@ -280,6 +282,17 @@ pair of runs, whose new host used the same rules for a steady stream, had
 150 and 428. Single launches of the old host ranged from 3 to 173, so
 these runs show no change in delivery. Other apps used the CPU during both
 runs, so they show nothing about CPU either.
+
+We repeated the comparison that evening with the current driver and engine
+(`721b6e5c3663`, `70b667841ef1`), four pairs per grid. The 120 Hz redraw
+went from 20.5 to 17.7 ms and was faster in 6 of 8 pairs. The 95% interval
+for the difference runs from 7.2 ms faster to 1.6 ms slower, so this run
+alone does not confirm the gain. Typing showed no difference in any case.
+
+Both hosts can still fall behind. During 120 Hz output, 12 of 16 launches
+ran two or more refreshes late for 19 to 89 frames in a row. Only 10 of
+2,844 frames appeared within 9 ms of their write. If every frame made the
+first refresh after about 9.5 ms, we estimate the mean would be 14 ms.
 
 ## Reproduce the comparisons
 
