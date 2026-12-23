@@ -10,7 +10,12 @@
 //! registered for it. What a client reads is not affected: extents are
 //! answered from the tree when asked.
 //!
-//! The registry is asked when bounds change, at most once in `ASK_EVERY`:
+//! Whether anything registered for more than the focus and windows is asked
+//! with it: the application publishes little until something does, or reads
+//! it (`readers.rs`).
+//!
+//! The registry is asked when bounds change (or anything does, in an
+//! application nothing has read), at most once in `ASK_EVERY`:
 //! nothing follows its signals (a stream on the bus's connection outlives
 //! the connection's own tasks when accessibility is turned off, and keeps
 //! the application on the bus, answering nobody), and nothing wakes while
@@ -49,17 +54,22 @@ pub(crate) struct BoundsChange {
     pub(crate) ask: bool,
 }
 
+/// Whether the registry's last answer is old, and it is time to ask again.
+pub(crate) fn due() -> bool {
+    let (now, asked) = (clock(), ASKED.load(Ordering::Relaxed));
+    let due = asked == 0 || now.saturating_sub(asked) > ASK_EVERY.as_millis() as u64;
+    if due {
+        ASKED.store(now, Ordering::Relaxed);
+    }
+    due
+}
+
 /// A node's bounds changed: whether the signal goes out, and whether it is
 /// time to ask the registry again who listens.
 pub(crate) fn bounds_changed() -> BoundsChange {
-    let (now, asked) = (clock(), ASKED.load(Ordering::Relaxed));
-    let ask = asked == 0 || now.saturating_sub(asked) > ASK_EVERY.as_millis() as u64;
-    if ask {
-        ASKED.store(now, Ordering::Relaxed);
-    }
     BoundsChange {
+        ask: due(),
         send: BOUNDS_HEARD.load(Ordering::Relaxed),
-        ask,
     }
 }
 
@@ -81,15 +91,20 @@ pub fn signals_queued() -> u64 {
     SIGNALS.load(Ordering::Relaxed)
 }
 
-/// Ask the registry who listens. On any failure bounds changes are sent, as
+/// Ask the registry who listens: whether it is only for the focus and
+/// windows. On any failure everything is taken to be listened for, as
 /// upstream.
-pub(crate) async fn ask(conn: &Connection) {
-    let heard = match registered(conn).await {
-        Ok(events) => events.iter().any(|(_, event)| hears_bounds(event)),
-        Err(_) => true,
+pub(crate) async fn ask(conn: &Connection) -> bool {
+    let (heard, only_focus) = match registered(conn).await {
+        Ok(events) => (
+            events.iter().any(|(_, event)| hears_bounds(event)),
+            events.iter().all(|(_, event)| only_focus(event)),
+        ),
+        Err(_) => (true, false),
     };
     BOUNDS_HEARD.store(heard, Ordering::Relaxed);
     ASKED.store(clock(), Ordering::Relaxed);
+    only_focus
 }
 
 /// `Registry.GetRegisteredEvents`: each listener's bus name and event. A
@@ -111,20 +126,35 @@ async fn registered(conn: &Connection) -> zbus::Result<Vec<(String, String)>> {
 /// "Object:BoundsChanged", "object", "object:", "*", "") takes in bounds
 /// changes: the class and the event, however they are spelled.
 fn hears_bounds(event: &str) -> bool {
+    let [class, major, _] = parts(event);
+    matches!(&*class, "" | "*" | "object") && matches!(&*major, "" | "*" | "boundschanged")
+}
+
+/// Whether a registration for `event` takes in nothing but where the
+/// keyboard is: a node's focus, or its window's state.
+fn only_focus(event: &str) -> bool {
+    let [class, major, minor] = parts(event);
+    match &*class {
+        "focus" | "window" => true,
+        "object" => major == "statechanged" && matches!(&*minor, "focused" | "active"),
+        _ => false,
+    }
+}
+
+/// A registration's class, event and detail, spelled one way.
+fn parts(event: &str) -> [String; 3] {
     let spelled: String = event
         .chars()
         .filter(|c| !matches!(c, '-' | '_'))
         .flat_map(char::to_lowercase)
         .collect();
-    let mut parts = spelled.split(':');
-    let class = parts.next().unwrap_or_default();
-    let major = parts.next().unwrap_or_default();
-    matches!(class, "" | "*" | "object") && matches!(major, "" | "*" | "boundschanged")
+    let mut parts = spelled.split(':').map(str::to_owned);
+    [(); 3].map(|()| parts.next().unwrap_or_default())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{bounds_changed, forget, hears_bounds};
+    use super::{bounds_changed, forget, hears_bounds, only_focus};
 
     #[test]
     fn the_registry_is_asked_once_in_a_while() {
@@ -159,6 +189,31 @@ mod tests {
             "document:load-complete",
         ] {
             assert!(!hears_bounds(event), "{event}");
+        }
+    }
+
+    #[test]
+    fn a_focus_watcher_is_told_from_a_screen_reader() {
+        for event in [
+            "Object:StateChanged:Focused",
+            "object:state-changed:focused",
+            "object:state-changed:active",
+            "focus:",
+            "window",
+            "Window:Activate",
+        ] {
+            assert!(only_focus(event), "{event}");
+        }
+        for event in [
+            "object:state-changed",
+            "object:state-changed:checked",
+            "object:children-changed",
+            "object",
+            "document:load-complete",
+            "*",
+            "",
+        ] {
+            assert!(!only_focus(event), "{event}");
         }
     }
 }

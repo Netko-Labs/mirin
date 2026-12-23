@@ -9,6 +9,7 @@ use super::linux::{name_app, Publisher};
 use super::published::Published;
 #[cfg(not(target_os = "linux"))]
 use super::silent::{name_app, Publisher};
+use super::stub::Stub;
 use super::{act, tree};
 use crate::layout::LayoutMap;
 use crate::patch::Document;
@@ -87,6 +88,8 @@ pub(crate) struct Accessibility {
     last: Option<Built>,
     /// The tree as the adapter has it.
     published: Published,
+    /// What it has instead while nothing has read the application.
+    stub: Option<Stub>,
     /// Where a screen reader's press or focus goes (shared with the adapter's thread).
     targets: Arc<Mutex<tree::Targets>>,
     /// Whether the adapter was last told the window has the keyboard.
@@ -137,6 +140,7 @@ impl Accessibility {
             title: title.to_owned(),
             last: None,
             published: Published::default(),
+            stub: None,
             targets,
             window_active: None,
             publisher: Publisher::new(press, wake),
@@ -178,7 +182,14 @@ impl Accessibility {
             window_active,
             title: self.title.clone(),
         };
-        if !self.publisher.wants_whole() && self.last.as_ref().is_some_and(|last| last.same(&now)) {
+        let same = self.last.as_ref().is_some_and(|last| last.same(&now));
+        let unread = self.publisher.unread();
+        let read_at_last = !unread && self.stub.is_some();
+        if same && !read_at_last && !self.publisher.wants_whole() {
+            return;
+        }
+        if unread {
+            self.refresh_stub(tree, now, layout);
             return;
         }
         let started = std::time::Instant::now();
@@ -194,11 +205,14 @@ impl Accessibility {
             selection: now.focused.as_ref().and_then(|focused| focused.selection),
         };
         let (published, targets) = (&mut self.published, &self.targets);
+        let stub = &mut self.stub;
         let signals = self.publisher.signals();
         let mut made = None;
+        let mut given_whole = false;
         self.publisher.publish(window_active, |whole| {
-            if whole {
-                // The adapter has no tree: it gets every node again.
+            given_whole = whole || stub.take().is_some();
+            if given_whole {
+                // The adapter has no tree, or a stub: it gets every node.
                 layout.drop_changes();
                 *published = Published::default();
                 if let Ok(mut targets) = targets.lock() {
@@ -211,6 +225,9 @@ impl Accessibility {
             update.tree
         });
         self.window_active = Some(window_active);
+        if given_whole {
+            self.publisher.whole_tree_given();
+        }
         // The adapter stopped listening meanwhile: nothing was made.
         let Some((built, compared, sent, tree_took)) = made else {
             return;
@@ -230,8 +247,27 @@ impl Accessibility {
         self.last = Some(now);
     }
 
+    /// Nothing has read the application: only the focus and the window go out.
+    fn refresh_stub(&mut self, tree: &Document, now: Built, layout: &LayoutMap) {
+        if !self.published.is_empty() {
+            self.forget(layout);
+        }
+        let focused = now.focused.as_ref().map(|focused| focused.id.as_str());
+        let stub = Stub::new(&self.title, tree, focused);
+        if self.stub.as_ref() != Some(&stub) || self.publisher.wants_whole() {
+            self.publisher
+                .publish(now.window_active, |_whole| stub.update());
+            self.stub = Some(stub);
+        } else if self.window_active != Some(now.window_active) {
+            self.publisher.window_active(now.window_active);
+        }
+        self.window_active = Some(now.window_active);
+        self.last = Some(now);
+    }
+
     /// Nobody listens: nothing is kept for them.
     fn forget(&mut self, layout: &LayoutMap) {
+        self.stub = None;
         if self.last.take().is_none() && self.published.is_empty() {
             return;
         }
