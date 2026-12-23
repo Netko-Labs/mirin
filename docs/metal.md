@@ -2028,18 +2028,33 @@ updates described below apply to Linux.
   line after each paint in which the element tree, painted bounds, the
   focus, the typed text, its caret or selection, or the window's focus
   changed.
-- **What it costs.** Nothing while the session has accessibility off, and
-  what changed while it is on.
+- **What it costs.** Nothing while the session has accessibility off, next
+  to nothing while it is on and nothing has read the application, and what
+  changed once something has.
   - *Who listens.* AccessKit's adapter joins the accessibility bus when
     `org.a11y.Status.IsEnabled` is true on the session bus (GNOME's
     `toolkit-accessibility` setting; a screen reader turns it on, and it
-    stays on) and asks the window for its tree then. That is all it knows:
-    not whether anything on that bus reads the tree. Until it asks, and
+    stays on) and asks the window for its tree then. Until it asks, and
     after the setting goes off, the host builds nothing and keeps nothing
     (it used to build the whole tree on every update either way). Asked,
     the adapter is told there is no tree yet and the window is woken to
     publish one at once, painted or not (the tree lives on the window's
     thread; a window out of sight paints no frame).
+  - *Who reads.* Accessibility stays on for a whole session once anything
+    turns it on (the Dashi shell does, for its agents), so being on the bus
+    says nothing of a reader. Until something reads the application a window
+    publishes a stub (`access/stub.rs`): itself and the element with the
+    keyboard, under the ids the whole tree gives them, so a program that
+    follows only the focus hears it move. The application is read once
+    anything calls one of its nodes (or its own object's methods), or
+    registers for more than the focus and window events, as Orca does. The
+    call that finds it unread waits until every window has handed over its
+    whole tree and all of it is on the bus, then is answered from that:
+    no reader ever sees the stub. From then on the application costs what
+    changed, until accessibility is turned off. The gate is in mirin's fork
+    of the adapter (`forks/accesskit_unix/src/readers.rs`); with
+    `MIRIN_METAL_ACCESSIBLE=all` whole trees go out from the start, as
+    before. `bench/a11y/unread.tsx` checks it over the bus.
   - *What an update carries.* The host keeps the tree as the adapter has it
     (`access/published.rs`) and hands over only nodes that differ from it.
     A view's subtree is remembered by `Document::subtree_generation`, so a
@@ -2234,7 +2249,8 @@ updates described below apply to Linux.
   (`ACCESSIBLE_MARKER`); a host without it rejects a tree with `access` props
   (unknown fields are refused), so a driver greps the binary before it sends
   them, as it does for `MIRIN_METAL_RESIDENT`. `MIRIN_METAL_ACCESSIBLE=0`
-  turns the tree off; `MIRIN_METAL_ACCESS_CHECK=1` compares every update
+  turns the tree off, and `=all` publishes it before anything reads it;
+  `MIRIN_METAL_ACCESS_CHECK=1` compares every update
   with a tree made from nothing and reports, on stderr, what can be pressed
   or focused and has no name (no label, no words under it; a field with
   neither a label nor a placeholder). `MIRIN_METAL_APP_NAME` needs no check: a host from
@@ -2955,6 +2971,22 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   the bus at once (no frame is painted for it), it leaves the bus and
   builds nothing while off, and is whole again, as the app then is, when
   turned back on.
+- Accessibility nobody reads (2026-12-23; release hosts, a wall of 2,500
+  cards against a list of 500 rows, switched every 150 ms by a real pointer
+  in a nested session; accessibility on and the Dashi shell's focus watcher
+  the only listener, as on the laptop):
+
+  | per switch | before | after |
+  | --- | --- | --- |
+  | host CPU, every thread | 150–155 ms | 41 ms |
+  | signals to the bus | 15,500–21,000 | 0 |
+  | the host's own memory after the run | 146–149 MB | 101 MB |
+
+  The CPU is what the host takes with `MIRIN_METAL_ACCESSIBLE=0` (40–43 ms).
+  The first call of a reader took 2 ms on a window of 204 nodes, its whole
+  tree being built, handed over and put on the bus meanwhile.
+  `bench/a11y/extents.tsx` gives the same 21 dumps, byte for byte, from the
+  host before and this one, the first of them being the first read.
 - Accessibility when content moves (2026-11-11; release host, `host-r2`
   and this one back to back, three runs each on the stress bench and two
   on the others, medians; accessibility on, as it is in the session the

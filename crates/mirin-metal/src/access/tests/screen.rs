@@ -16,6 +16,7 @@ use accesskit_consumer::{common_filter, Tree, TreeChangeHandler};
 use sumi::{point, px, size, Bounds, Pixels};
 
 use super::super::published::Published;
+use super::super::stub::Stub;
 use super::super::tree::{node_id, Facts, Targets};
 use crate::layout::{scroll_group, LayoutMap};
 use crate::patch::{parse_patch, Document};
@@ -424,6 +425,21 @@ impl Screen {
             assert_eq!(boxes.get(&node.0).copied(), painted, "where {id} is");
         }
         took
+    }
+
+    /// Nothing reads the application: only the window's stub is heard. The
+    /// nodes the adapter has, and which has the focus.
+    pub(super) fn update_unread(&mut self) -> (Vec<NodeId>, NodeId) {
+        self.published = Published::default();
+        self.targets = Mutex::default();
+        let stub = Stub::new(&self.title, &self.document, self.focused.as_deref()).update();
+        let focus = stub.focus;
+        match &mut self.heard {
+            Some(heard) => heard.update_and_process_changes(stub, &mut Quiet),
+            None => self.heard = Some(Tree::new(stub, true)),
+        }
+        let nodes = self.heard.as_ref().map(nodes_of).unwrap_or_default();
+        (nodes.into_keys().map(NodeId).collect(), focus)
     }
 
     pub(super) fn heard(&self, id: NodeId) -> Option<Node> {

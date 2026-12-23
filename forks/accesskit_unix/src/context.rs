@@ -27,6 +27,8 @@ use crate::{
     adapter::{AdapterState, Callback, Message, focused_on_creation},
     atspi::{Bus, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
     executor::Executor,
+    // mirin: whether anything has read the application.
+    readers,
     util::block_on,
 };
 
@@ -97,6 +99,33 @@ struct AdapterEntry {
     activation_handler: Box<dyn ActivationHandler>,
     deactivation_handler: Box<dyn DeactivationHandler>,
     state: Arc<Mutex<AdapterState>>,
+    // mirin: its whole tree is on the bus (`readers.rs`).
+    whole: bool,
+}
+
+// mirin: something reads the application: each window is asked for its whole
+// tree, as when it was activated.
+fn ask_whole_trees(adapters: &mut [AdapterEntry]) {
+    if !readers::begin() {
+        return;
+    }
+    for entry in adapters.iter_mut() {
+        let mut state = entry.state.lock().unwrap();
+        let tree = entry.activation_handler.request_initial_tree();
+        entry.whole = false;
+        if let (AdapterState::Active(r#impl), Some(tree)) = (&mut *state, tree) {
+            r#impl.update(tree);
+            entry.whole = true;
+        }
+    }
+    whole_trees_given(adapters);
+}
+
+// mirin: whoever waits to read is answered once every window has its tree up.
+fn whole_trees_given(adapters: &[AdapterEntry]) {
+    if adapters.iter().all(|entry| entry.whole) {
+        readers::opened();
+    }
 }
 
 fn activate_adapter(entry: &mut AdapterEntry) {
@@ -253,6 +282,7 @@ async fn process_adapter_message(
                     activation_handler,
                     deactivation_handler,
                     state,
+                    whole: false,
                 },
             );
             if atspi_bus.is_some() {
@@ -262,6 +292,7 @@ async fn process_adapter_message(
         Message::RemoveAdapter { id } => {
             if let Ok(index) = adapters.binary_search_by(|entry| entry.id.cmp(&id)) {
                 adapters.remove(index);
+                whole_trees_given(adapters);
             }
         }
         Message::RegisterInterfaces { node, interfaces } => {
@@ -326,10 +357,21 @@ async fn process_adapter_message(
                 bus.emit_cache_remove(adapter_id, node_id).await?;
             }
         }
-        // mirin: who listens for bounds changes (`listeners.rs`).
+        // mirin: who listens (`listeners.rs`); one that asks for more than
+        // the focus is a reader.
         Message::AskListeners => {
-            if let Some(bus) = atspi_bus {
-                bus.ask_listeners().await;
+            if let Some(bus) = atspi_bus
+                && !bus.ask_listeners().await
+            {
+                ask_whole_trees(adapters);
+            }
+        }
+        // mirin: something calls the application's objects (`readers.rs`).
+        Message::Read => ask_whole_trees(adapters),
+        Message::WholeTree { id } => {
+            if let Ok(index) = adapters.binary_search_by(|entry| entry.id.cmp(&id)) {
+                adapters[index].whole = true;
+                whole_trees_given(adapters);
             }
         }
     }

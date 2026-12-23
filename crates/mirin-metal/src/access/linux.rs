@@ -8,7 +8,7 @@
 //! one from its own: asked for the first tree, it is told there is none
 //! yet and the window is woken to publish it (`wake`). Until it asks, and
 //! after accessibility is turned off again, nobody listens and the window
-//! builds nothing.
+//! builds nothing; until something reads it, next to nothing (`stub.rs`).
 //!
 //! A shown window that has the keyboard announces itself (`window:activate`,
 //! then the focused node: the vendored adapter, forks/accesskit_unix), and
@@ -87,6 +87,12 @@ pub(crate) fn name_app(name: &str) {
     accesskit_unix::set_app_name(name);
 }
 
+/// `MIRIN_METAL_ACCESSIBLE=all`: whole trees from the start, as if something
+/// read them (`access/stub.rs`).
+fn wants_all() -> bool {
+    std::env::var(super::ACCESSIBLE_MARKER).is_ok_and(|value| value == "all")
+}
+
 pub(crate) struct Publisher {
     adapter: Adapter,
     listening: Arc<Listening>,
@@ -108,6 +114,9 @@ impl Publisher {
         act: impl Fn(ActionRequest) + Send + 'static,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
+        if !wants_all() {
+            accesskit_unix::wait_for_readers();
+        }
         let listening: Arc<Listening> = Arc::default();
         let adapter = Adapter::new(
             Activation {
@@ -129,6 +138,16 @@ impl Publisher {
     /// Whether the adapter waits for its first tree.
     pub(crate) fn wants_whole(&self) -> bool {
         self.listening.whole.load(Ordering::Acquire)
+    }
+
+    /// Whether nothing has read the application: a stub of the tree will do.
+    pub(crate) fn unread(&self) -> bool {
+        accesskit_unix::unread()
+    }
+
+    /// The last update was the whole tree, for something that waits to read it.
+    pub(crate) fn whole_tree_given(&self) {
+        self.adapter.whole_tree_given();
     }
 
     /// How many AT-SPI signals the process has made for the accessibility

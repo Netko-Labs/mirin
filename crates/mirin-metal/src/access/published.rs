@@ -135,6 +135,13 @@ pub(crate) struct Update {
     pub compared: usize,
 }
 
+/// What a window's first update says of its tree.
+pub(super) fn tree_info() -> TreeInfo {
+    let mut info = TreeInfo::new(ROOT);
+    info.toolkit_name = Some("mirin metal".into());
+    info
+}
+
 /// One window's accessibility tree as last handed to the adapter.
 #[derive(Default)]
 pub(crate) struct Published {
@@ -264,11 +271,7 @@ impl Published {
             }
         }
         drop(targets);
-        let info = first.then(|| {
-            let mut info = TreeInfo::new(ROOT);
-            info.toolkit_name = Some("mirin metal".into());
-            info
-        });
+        let info = first.then(tree_info);
         Update {
             tree: TreeUpdate {
                 nodes,

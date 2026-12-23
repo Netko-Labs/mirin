@@ -38,9 +38,11 @@ def line(node, depth):
             parts.append("actions=" + ",".join(names))
     except GLib.Error:
         pass
-    text = node.get_text_iface()
-    if text is not None:
-        parts.append("text=" + repr(text.get_text(0, text.get_character_count())))
+    if node.get_text_iface() is not None:
+        # By the interface: `get_text` on the node is an older call of the
+        # accessible's own that takes no range.
+        count = Atspi.Text.get_character_count(node)
+        parts.append("text=" + repr(Atspi.Text.get_text(node, 0, count)))
     return " ".join(parts)
 
 

@@ -20,6 +20,8 @@ use tokio::sync::mpsc::UnboundedSender as Sender;
 use crate::context::{get_or_init_app_context, get_or_init_messages};
 // mirin: bounds changes go out only while something listens for them.
 use crate::listeners::{bounds_changed, count_signal};
+// mirin: an application nothing has read says little.
+use crate::readers::heard;
 
 pub(crate) struct Callback {
     messages: Sender<Message>,
@@ -31,7 +33,7 @@ impl Callback {
         Self { messages }
     }
 
-    fn send_message(&self, message: Message) {
+    pub(crate) fn send_message(&self, message: Message) {
         #[cfg(not(feature = "tokio"))]
         let _ = self.messages.try_send(message);
         #[cfg(feature = "tokio")]
@@ -59,6 +61,11 @@ impl AdapterCallback for Callback {
     }
 
     fn emit_event(&self, adapter: &AdapterImpl, event: Event) {
+        // mirin: nothing has read the application: only the focus and its
+        // windows are told (`readers.rs`).
+        if !heard(&event) {
+            return;
+        }
         // mirin: a bounds change nothing registered for is not sent (they
         // come one a node: `listeners.rs`); every other signal is counted.
         if let Event::Object {
@@ -252,6 +259,12 @@ impl Adapter {
         }
     }
 
+    /// mirin: the last update carried the window's whole tree, for
+    /// something that reads it (`readers.rs`).
+    pub fn whole_tree_given(&self) {
+        self.send_message(Message::WholeTree { id: self.id });
+    }
+
     /// Update the tree state based on whether the window is focused.
     pub fn update_window_focus_state(&mut self, is_focused: bool) {
         let mut state = self.state.lock().unwrap();
@@ -307,6 +320,12 @@ pub(crate) enum Message {
         adapter_id: usize,
         node_id: FullNodeId,
     },
-    // mirin: bounds are changing: time to ask the registry who listens.
+    // mirin: time to ask the registry who listens.
     AskListeners,
+    // mirin: something reads the application (`readers.rs`).
+    Read,
+    // mirin: a window's whole tree is on the bus, for whoever reads it.
+    WholeTree {
+        id: usize,
+    },
 }

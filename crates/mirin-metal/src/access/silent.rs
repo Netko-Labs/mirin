@@ -23,6 +23,12 @@ impl Publisher {
         false
     }
 
+    pub(crate) fn unread(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn whole_tree_given(&self) {}
+
     pub(crate) fn signals(&self) -> u64 {
         0
     }

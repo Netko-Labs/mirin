@@ -7,6 +7,8 @@ use crate::{
     atspi::{ObjectId, cache_path, interfaces::*},
     context::get_or_init_app_context,
     executor::{Executor, Task},
+    // mirin: a first call waits for the whole tree.
+    readers::{Read, guard_properties},
 };
 use accesskit_atspi_common::{
     DocumentEvent, FullNodeId, NodeIdOrRoot, ObjectEvent, PlatformNode, PlatformRoot, Property,
@@ -61,7 +63,9 @@ impl Bus {
         let socket_proxy = SocketProxy::new(&conn).await?;
         // mirin: who listens for bounds changes on this bus (`listeners.rs`).
         crate::listeners::forget();
-        crate::listeners::ask(&conn).await;
+        // mirin: and whether anything but the focus is listened for
+        // (`readers.rs`).
+        crate::readers::connected(crate::listeners::ask(&conn).await);
         let mut bus = Bus {
             conn,
             _task,
@@ -72,9 +76,10 @@ impl Bus {
         Ok(bus)
     }
 
-    // mirin: ask the registry who listens for bounds changes (`listeners.rs`).
-    pub(crate) async fn ask_listeners(&self) {
-        crate::listeners::ask(&self.conn).await;
+    // mirin: ask the registry who listens (`listeners.rs`): whether it is
+    // only for the focus.
+    pub(crate) async fn ask_listeners(&self) -> bool {
+        crate::listeners::ask(&self.conn).await
     }
 
     fn unique_name(&self) -> &OwnedUniqueName {
@@ -101,11 +106,11 @@ impl Bus {
                 .object_server()
                 .at(
                     path,
-                    RootAccessibleInterface::new(
+                    Read(RootAccessibleInterface::new(
                         self.unique_name().to_owned(),
                         node.clone(),
                         Arc::clone(&self.desktop),
-                    ),
+                    )),
                 )
                 .await?;
 
@@ -113,11 +118,11 @@ impl Bus {
                 .object_server()
                 .at(
                     cache_path(),
-                    CacheInterface::new(
+                    Read(CacheInterface::new(
                         self.unique_name().to_owned(),
                         node,
                         Arc::clone(&self.desktop),
-                    ),
+                    )),
                 )
                 .await?;
         }
@@ -138,6 +143,9 @@ impl Bus {
                 NodeAccessibleInterface::new(bus_name.clone(), node.clone()),
             )
             .await?;
+            // mirin: its properties wait for a reader too (`readers.rs`).
+            let guarded = guard_properties(self.conn.object_server(), &path).await;
+            map_or_ignoring_recoverable_error(guarded, (), |()| ())?;
         }
         if new_interfaces.contains(Interface::Action) {
             self.register_interface(&path, ActionInterface::new(node.clone()))
@@ -193,7 +201,7 @@ impl Bus {
         T: zbus::object_server::Interface,
     {
         map_or_ignoring_recoverable_error(
-            self.conn.object_server().at(path, interface).await,
+            self.conn.object_server().at(path, Read(interface)).await,
             false,
             |result| result,
         )
@@ -255,7 +263,7 @@ impl Bus {
         T: zbus::object_server::Interface,
     {
         map_or_ignoring_recoverable_error(
-            self.conn.object_server().remove::<T, _>(path).await,
+            self.conn.object_server().remove::<Read<T>, _>(path).await,
             false,
             |result| result,
         )

@@ -24,6 +24,8 @@ mod context;
 mod executor;
 // mirin: which events are listened for, and how many signals were made.
 mod listeners;
+// mirin: whether anything has read the application's tree.
+mod readers;
 mod util;
 
 pub use adapter::Adapter;
@@ -31,3 +33,5 @@ pub use adapter::Adapter;
 pub use context::set_app_name;
 // mirin: how many signals this process has queued for the bus.
 pub use listeners::signals_queued;
+// mirin: whole trees only for an application something reads.
+pub use readers::{unread, wait_for_readers};
