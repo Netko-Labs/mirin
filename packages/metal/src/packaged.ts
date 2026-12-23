@@ -1,6 +1,13 @@
 import { dirname, join } from "node:path";
 import { resourceIndex } from "./lib/resource-index.ts";
 
+declare const MIRIN_COMPILED_VERSION: string;
+
+/** The version given to `mirin-metal build --version`, or undefined without one. */
+export function packagedVersion(): string | undefined {
+  return (typeof MIRIN_COMPILED_VERSION === "string" && MIRIN_COMPILED_VERSION) || undefined;
+}
+
 /** Resolve the host next to a driver compiled by `mirin-metal build`. */
 export function packagedHostPath(): string {
   const binary = process.platform === "win32" ? "mirin-metal-host.exe" : "mirin-metal-host";

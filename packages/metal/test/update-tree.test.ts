@@ -412,7 +412,7 @@ test.skipIf(!mac || !process.geteuid?.())(
     await writeFile(source, `console.log("the new version");`);
     const host = "/usr/bin/true";
     const entry = join(import.meta.dir, "fixtures/updater.ts");
-    await buildApplication({ id, entry, host, output: root });
+    await buildApplication({ id, entry, host, output: root, version: "0.1.0" });
     await buildApplication({ id, entry: source, host, output: release });
     const url = "https://example.invalid/v0.2.0/app.pack";
     const packing = ["--id", id, "--release", "0.2.0", "--kind", "pack", "--url", url, "--out"];

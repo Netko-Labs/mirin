@@ -19,14 +19,19 @@ async function run(command: string[]): Promise<string> {
   return output || diagnostic;
 }
 
+export async function plistValue(root: string, key: string): Promise<string> {
+  const info = join(root, "Contents/Info.plist");
+  return (await run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", info])).trimEnd();
+}
+
 /** A locally signed build can test an Ed25519-signed release locally. A
  * Developer ID app must retain the same Apple-anchored team and identifier. */
 export async function macIdentity(root: string, id: string): Promise<string> {
   validateAppId(id);
-  const info = join(root, "Contents/Info.plist");
-  const value = async (key: string): Promise<string> =>
-    (await run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", info])).trimEnd();
-  if ((await value("CFBundleIdentifier")) !== id || (await value("CFBundleExecutable")) !== "app")
+  if (
+    (await plistValue(root, "CFBundleIdentifier")) !== id ||
+    (await plistValue(root, "CFBundleExecutable")) !== "app"
+  )
     throw new Error("Unexpected application bundle identity");
   // A bundle can be validly signed but lack a runnable slice for this release.
   const architecture = process.arch === "arm64" ? "arm64" : "x86_64";

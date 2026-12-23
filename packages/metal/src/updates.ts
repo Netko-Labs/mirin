@@ -3,6 +3,7 @@ import { installedRoot } from "./lib/update-bundle.ts";
 import { checkPinnedUpdate } from "./lib/update-check.ts";
 import { proveRelease, removePrevious } from "./lib/update-previous.ts";
 import { isRelease } from "./lib/update-release.ts";
+import { packagedVersion } from "./packaged.ts";
 
 export interface UpdateOptions {
   /** Stable identity baked into this installed build. */
@@ -80,11 +81,13 @@ export async function removePreviousVersion(appId: string): Promise<boolean> {
  * back restarts this process into the previous version. Call it on every
  * start, before importing the rest of the app, so a crash there counts too.
  * Rolling back never keeps an app from starting: a failure is only logged.
+ * The release defaults to the packaged version. A build without one has no trials.
  */
 export async function rollBackFailedUpdate(
   appId: string,
-  currentRelease: number | string,
+  currentRelease: number | string | undefined = packagedVersion(),
 ): Promise<void> {
+  if (currentRelease === undefined) return;
   if (!isRelease(currentRelease))
     throw new Error("Expected an installed version or release number");
   const { cache } = appPaths(appId);

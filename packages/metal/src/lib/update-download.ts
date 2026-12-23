@@ -88,7 +88,7 @@ export async function readUpdate(
     },
     signal: AbortSignal.timeout(timeout),
   });
-  if (!response.body) throw new Error("Empty update response");
+  if (!response.body) throw new Error(`Empty update response (${response.status})`);
   const reader = response.body.getReader();
   let count = 0;
   try {
