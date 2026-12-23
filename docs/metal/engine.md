@@ -422,11 +422,12 @@ update that a newer one replaces.
 A continuous fast stream keeps the link running for smoother timing.
 For 250 ms after a key press, wheel event, click or drag, the window can
 pause it between on-time redraws to
-[deliver input sooner](latty-latency.md#typing-during-continuous-output).
+deliver [keys](latty-latency.md#typing-during-continuous-output) and
+[pointer input](latty-latency.md#wheel-and-drag-during-output) sooner.
 A pointer that moves with no button held does not count, so passing over a
 busy window changes nothing. The window keeps only the time of the last
-input. The next frame checks that time, so an idle window needs no timer. Changing the frame source
-clears the timestamp.
+input. The next frame checks that time, so an idle window needs no timer.
+Changing the frame source clears the timestamp.
 
 The scheduler reaches AppKit through a pause switch, so its
 [link tests](../../forks/sumi/crates/sumi-macos/src/display_link/window/link_tests.rs)
