@@ -2163,13 +2163,17 @@ impl Window {
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
                 let high_rate_input = input_rate_tracker.borrow_mut().is_high_rate();
+                // mirin: not on Linux, where the compositor owns the display's
+                // rate: a change during fast input was drawn again on the GPU
+                // at every refresh for the next second.
+                let keep_display_fast = high_rate_input && !cfg!(target_os = "linux");
                 let has_next_frame_callbacks = !next_frame_callbacks.borrow().is_empty();
                 let has_demand_besides_animation = invalidator.is_dirty()
                     || force_render
                     || has_next_frame_callbacks
                     || request_frame_options.require_presentation
                     || needs_present.get()
-                    || high_rate_input;
+                    || keep_display_fast;
                 let has_frame_demand =
                     has_demand_besides_animation || scene_animation_interval.get().is_some();
 
@@ -2257,7 +2261,7 @@ impl Window {
                 let needs_present = request_frame_options.require_presentation
                     || needs_present.get()
                     || scene_animation_interval.get().is_some()
-                    || high_rate_input;
+                    || keep_display_fast;
                 if should_draw {
                     measure("frame duration", || {
                         handle
