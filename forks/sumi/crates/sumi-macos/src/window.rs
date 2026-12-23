@@ -2863,6 +2863,10 @@ extern "C" fn handle_key_event(
     let Some(event) = event else {
         return Bool::NO;
     };
+    // mirin: the per-window clock only needs the time of the input.
+    if let FrameSource::Window(frames) = &lock.frame_source {
+        frames.record_input(&event);
+    }
 
     let run_callback = |event: PlatformInput| -> Bool {
         let mut callback = window_state.as_ref().lock().event_callback.take();
@@ -2877,10 +2881,6 @@ extern "C" fn handle_key_event(
 
     match event {
         PlatformInput::KeyDown(key_down_event) => {
-            // mirin: the per-window clock only needs the time of the key.
-            if let FrameSource::Window(frames) = &lock.frame_source {
-                frames.record_key();
-            }
             // For certain keystrokes, macOS will first dispatch a "key equivalent" event.
             // If that event isn't handled, it will then dispatch a "key down" event. GPUI
             // makes no distinction between these two types of events, so we need to ignore
@@ -3026,6 +3026,10 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
     let event = unsafe { platform_input_from_native(native_event, Some(window_height)) };
 
     if let Some(mut event) = event {
+        // mirin: a wheel or a drag needs quick delivery as much as a key.
+        if let FrameSource::Window(frames) = &lock.frame_source {
+            frames.record_input(&event);
+        }
         // AppKit unhides the cursor on the next mouse movement; mirror that here.
         if matches!(
             event,
