@@ -10,6 +10,7 @@ mod frames;
 mod random;
 mod roles;
 mod screen;
+mod stub;
 
 use super::window::app_name;
 

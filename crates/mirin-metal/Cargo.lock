@@ -74,6 +74,7 @@ dependencies = [
  "async-channel",
  "async-executor",
  "async-task",
+ "async-trait",
  "atspi",
  "futures-lite",
  "futures-util",

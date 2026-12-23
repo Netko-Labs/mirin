@@ -7,13 +7,15 @@
 //! the keyboard (`{"kind":"focus"}`) and never presses it.
 //!
 //! It costs what changed. While the session has accessibility off nothing is
-//! built at all; once the adapter is on the accessibility bus the tree is
-//! kept (`published.rs`) and each update makes and hands over only the nodes
-//! that differ: the ones a patch reached, the ones laid out differently,
+//! built at all, and while it is on but nothing has read the application a
+//! window is itself and the element with the keyboard (`stub.rs`). Once
+//! something reads it the tree is kept (`published.rs`) and each update makes
+//! and hands over only the nodes that differ: the ones a patch reached, the ones laid out differently,
 //! the one with the keyboard. What only moved (a scroll, a push from above)
 //! is one node: the frame it moved in (`place.rs`).
 //!
-//! On by default; `MIRIN_METAL_ACCESSIBLE=0` turns it off. A driver checks
+//! On by default; `MIRIN_METAL_ACCESSIBLE=0` turns it off, and `=all` has
+//! it whole before anything reads it. A driver checks
 //! the host binary for `ACCESSIBLE_MARKER` before it sends `access` props:
 //! a host without them rejects a tree that has them.
 //!
@@ -35,6 +37,7 @@ mod relations;
 mod roles;
 #[cfg(not(target_os = "linux"))]
 mod silent;
+mod stub;
 #[cfg(test)]
 mod tests;
 mod text;
