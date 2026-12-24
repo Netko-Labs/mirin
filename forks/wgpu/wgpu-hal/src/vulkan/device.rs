@@ -330,6 +330,7 @@ impl super::Device {
             format: desc.format,
             copy_size: desc.copy_extent(),
             identity,
+            kept: Default::default(),
         }
     }
 
@@ -1338,6 +1339,8 @@ impl crate::Device for super::Device {
             dimension: desc.dimension,
             texture_identity: texture.identity,
             view_identity: identity,
+            // mirin: `Texture::keep`.
+            repaint: texture.kept.lock().map(|kept| kept.repaint),
         })
     }
     unsafe fn destroy_texture_view(&self, view: super::TextureView) {

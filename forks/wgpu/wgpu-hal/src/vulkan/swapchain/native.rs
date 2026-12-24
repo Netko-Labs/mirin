@@ -581,6 +581,7 @@ impl Swapchain for NativeSwapchain {
                     depth: 1,
                 },
                 identity,
+                kept: Default::default(),
             },
             metadata: Box::new(NativeSurfaceTextureMetadata {
                 acquire_semaphores: acquire_semaphore_arc,
@@ -650,6 +651,25 @@ impl Swapchain for NativeSwapchain {
         } else {
             vk_info
         };
+
+        // mirin: tell the compositor what changed (`Texture::keep`).
+        let changed = texture.texture.kept.lock().map(|kept| {
+            [vk::RectLayerKHR::default()
+                .offset(kept.changed.offset)
+                .extent(kept.changed.extent)]
+        });
+        let regions = changed
+            .as_ref()
+            .map(|changed| [vk::PresentRegionKHR::default().rectangles(changed)]);
+        let mut present_regions;
+        if let Some(regions) = regions.as_ref().filter(|_| {
+            self.device
+                .enabled_extensions
+                .contains(&khr::incremental_present::NAME)
+        }) {
+            present_regions = vk::PresentRegionsKHR::default().regions(regions);
+            vk_info = vk_info.push_next(&mut present_regions);
+        }
 
         if let Some(chain) = self.next_present_chain.take() {
             // SAFETY: The contract on `Surface::set_next_present_chain()` keeps the chain
