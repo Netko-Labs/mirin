@@ -22,7 +22,7 @@ const USAGE = [
   "usage: mirin-metal run [--dev] [bun flags] <entry> [args…]",
   "       mirin-metal build <entry> --id <app.id> --host <binary> --out <new directory>",
   "       [--name <display-name>] [--version <version>] [--resources <directory>]",
-  "       [--scheme <url-scheme>] [--mime <type/subtype>] [--extension <ext>]",
+  "       [--scheme <url-scheme>] [--mime <type/subtype>] [--extension <ext>] [--aot]",
   "       mirin-metal pack-update <application> --id <app.id> --release <number|version> --url <https-url> --out <new directory>",
   "       [--kind bundle|tree|pack]",
   "       mirin-metal keygen --id <app.id> [--out <key file>]",

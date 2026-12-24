@@ -7,7 +7,7 @@ import { buildResources } from "../src/lib/build-resources.ts";
 import { inspectLayout } from "../src/lib/update-layout.ts";
 import { packagedResourcePath } from "../src/packaged.ts";
 
-test("embedded resources survive relocation and keep the signed update layout", async () => {
+async function buildAndRelocate(...flags: string[]): Promise<void> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "mirin assets ")));
   try {
     const resources = join(root, "input");
@@ -29,6 +29,7 @@ test("embedded resources survive relocation and keep the signed update layout", 
       id,
       "--resources",
       resources,
+      ...flags,
     ]);
     const executable = await buildApplication(options);
     if (process.platform !== "win32") await inspectLayout(output, id);
@@ -61,6 +62,14 @@ test("embedded resources survive relocation and keep the signed update layout", 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+test("embedded resources survive relocation and keep the signed update layout", async () => {
+  await buildAndRelocate();
+}, 60_000);
+
+test("so they do in an app compiled ahead of time", async () => {
+  await buildAndRelocate("--aot");
 }, 60_000);
 
 test("the resource snapshot rejects hidden files, output overlap and links", async () => {
