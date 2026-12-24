@@ -334,7 +334,7 @@ fn enabled() -> bool {
 /// Whether a view renders from its own props alone (its children are
 /// checked separately): nothing it draws reads renderer-side state that
 /// changes without its content changing or GPUI notifying it.
-fn pure_view(props: &ViewProps, children: &[NodeSpec]) -> bool {
+pub(crate) fn pure_view(props: &ViewProps, children: &[NodeSpec]) -> bool {
     !(props.focusable
         || props.focus_group
         || props.focus_trap

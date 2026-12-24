@@ -13,18 +13,21 @@
 
 mod patch;
 mod rows;
+mod sync;
 
-use rows::{find_rows, Spacing};
+use rows::{children, find_rows, only_shows, Spacing};
 pub(crate) use rows::{might_wrap_rows, virtualizes, MAX_WRAPPERS};
+use sync::RowKey;
 
 pub(crate) use patch::sync_patch;
+pub(crate) use sync::sync;
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use sumi::{div, list, prelude::*, px, AnyElement, Context, Div, ListAlignment, ListState};
+use sumi::{div, list, prelude::*, px, AnyElement, App, Context, Div, ListState};
 
+use crate::patch::Document;
 use crate::render::{node_id, record_child_bounds, render_node, watches_layout};
 use crate::tree::{NodeSpec, ViewProps};
 use crate::window::RootView;
@@ -35,14 +38,42 @@ const OVERDRAW: f32 = 400.0;
 /// Renderer-owned state of one virtualized list.
 pub(crate) struct VirtualList {
     pub(crate) state: ListState,
-    /// The rows, cloned from the tree when it changes (not per frame).
-    rows: Rc<Vec<NodeSpec>>,
+    /// The rows `state` holds heights for. They are drawn from the tree.
+    keys: Vec<RowKey>,
+    place: Rc<Place>,
+    /// The tree generation it was last brought in line with (`patch::Document`).
+    synced: u64,
     spacing: Spacing,
     /// The driver reads or sets this list's offset (`scroll.rs`), so the
     /// rows not laid out yet are counted (`estimate`).
     estimates: bool,
     /// They are, for the rows as they now are.
     counted: Counted,
+}
+
+/// Where a list was in the tree at its last sync.
+struct Place {
+    path: Box<[usize]>,
+    /// How many wrappers its rows are inside (`find_rows`).
+    wrappers: usize,
+}
+
+impl Place {
+    /// The rows of list `id` in `tree`, a share of `doc`'s. A patch elsewhere
+    /// may have shifted the list since.
+    fn rows<'t>(&self, id: &str, doc: &Document, tree: &'t NodeSpec) -> &'t [NodeSpec] {
+        let list = self
+            .path
+            .iter()
+            .try_fold(tree, |node, &at| children(node).get(at))
+            .filter(|node| node.key() == Some(id))
+            .or_else(|| doc.find_in(tree, id));
+        (0..self.wrappers)
+            .try_fold(list.map_or(&[][..], children), |rows, _| {
+                rows.first().map(children)
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// How wide a list was when its rows were last counted (`estimate_rows`),
@@ -102,157 +133,19 @@ impl VirtualList {
         self.counted.get().is_some()
     }
 
-    /// The row node `id` is, or is in.
-    pub(crate) fn row_of(&self, id: &str) -> Option<usize> {
+    /// The row of list `list` that node `id` is, or is in.
+    pub(crate) fn row_of(&self, list: &str, id: &str, doc: &Document) -> Option<usize> {
         fn holds(node: &NodeSpec, id: &str) -> bool {
             if crate::render::node_id(node).as_deref() == Some(id) {
                 return true;
             }
-            match node {
-                NodeSpec::View { children, .. } => children.iter().any(|child| holds(child, id)),
-                _ => false,
-            }
+            children(node).iter().any(|child| holds(child, id))
         }
-        self.rows.iter().position(|row| holds(row, id))
+        self.place
+            .rows(list, doc, doc.tree())
+            .iter()
+            .position(|row| holds(row, id))
     }
-}
-
-/// Bring list state in line with a new tree: create state for new lists,
-/// invalidate changed rows, and drop lists that left the tree.
-pub(crate) fn sync(lists: &mut HashMap<String, VirtualList>, tree: &NodeSpec) {
-    let mut found = Vec::new();
-    collect(tree, &mut found);
-    let mut next = HashMap::with_capacity(found.len());
-    for (id, rows, spacing, listened) in found {
-        let entry = match lists.remove(id) {
-            Some(mut entry) => {
-                // A list whose driver reads its offset counts all its rows,
-                // as one it has scrolled does, from here on.
-                entry.estimates |= listened;
-                if entry.spacing == spacing {
-                    let keeps = entry.estimates;
-                    if let Some(range) = invalidate_changed(&entry.state, &entry.rows, rows, keeps)
-                    {
-                        if keeps && range.came > range.went {
-                            count_new(&entry.state, &entry.counted);
-                        }
-                        // Only the rows that changed are copied: a selection
-                        // changes a few rows of a list of thousands.
-                        let from = range.start;
-                        Rc::make_mut(&mut entry.rows).splice(
-                            from..from + range.went,
-                            rows[from..from + range.came].iter().cloned(),
-                        );
-                    }
-                } else {
-                    entry.state.reset(rows.len());
-                    entry.counted.set(None);
-                    entry.rows = Rc::new(rows.to_vec());
-                }
-                entry.spacing = spacing;
-                entry
-            }
-            None => {
-                crate::trace::log(format_args!("virtual list {id}: {} rows", rows.len()));
-                VirtualList {
-                    state: ListState::new(rows.len(), ListAlignment::Top, px(OVERDRAW)),
-                    rows: Rc::new(rows.to_vec()),
-                    spacing,
-                    estimates: listened,
-                    counted: Rc::default(),
-                }
-            }
-        };
-        next.insert(id.to_string(), entry);
-    }
-    *lists = next;
-}
-
-/// A list found in the tree: its id, rows and spacing, and whether its
-/// driver listens to its offset (`onScroll`).
-type Found<'a> = (&'a str, &'a [NodeSpec], Spacing, bool);
-
-fn collect<'a>(node: &'a NodeSpec, out: &mut Vec<Found<'a>>) {
-    if let NodeSpec::View { props, children } = node {
-        if let (Some(id), Some((rows, spacing, _))) =
-            (props.id.as_deref(), find_rows(props, children))
-        {
-            out.push((id, rows, spacing, props.on_scroll));
-            // Rows render through the list; nested lists inside rows are found
-            // when walking the rows themselves.
-            for row in rows {
-                collect(row, out);
-            }
-            return;
-        }
-        for child in children {
-            collect(child, out);
-        }
-    }
-}
-
-/// The rows a tree changed in a list: from row `start`, `went` of the old
-/// rows gave way to `came` new ones.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Changed {
-    start: usize,
-    went: usize,
-    came: usize,
-}
-
-/// Tell the list which rows changed: the range between the unchanged head
-/// and tail of the rows, so cached heights survive for every row that did
-/// not change. That range, when any did.
-///
-/// A changed row is laid out again when it next shows. Until then a list
-/// counts it as nothing (`ListState::splice`), which is no matter to a list
-/// a person scrolls. In one whose driver reads or sets its offset (`keeps`)
-/// it would be: a file list changes rows whenever its selection does, and
-/// every row above the view that lost its height would move the offset the
-/// list tells and the place a `scrollTo` lands (Dashi's Files: Select All at
-/// 1200 said 0, and a marquee's step to 98 landed at 722). There a changed
-/// row keeps the height it had until it is laid out again
-/// (`ListState::remeasure_items`), and only rows that are new have none.
-fn invalidate_changed(
-    state: &ListState,
-    old: &[NodeSpec],
-    new: &[NodeSpec],
-    keeps: bool,
-) -> Option<Changed> {
-    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    if prefix == old.len() && old.len() == new.len() {
-        return None;
-    }
-    let room = old.len().min(new.len()) - prefix;
-    let mut suffix = old
-        .iter()
-        .rev()
-        .zip(new.iter().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    // The first row has no gap above it; if it changed identity, re-measure
-    // the row that becomes first as well.
-    if prefix == 0 && suffix > 0 && suffix == new.len().min(old.len()) {
-        suffix -= 1;
-    }
-    let (went, came) = (old.len() - prefix - suffix, new.len() - prefix - suffix);
-    if keeps {
-        // The rows that stand where others stood keep those heights; the
-        // rest of the old ones go, and the rest of the new ones come.
-        let stays = went.min(came);
-        state.remeasure_items(prefix..prefix + stays);
-        if went != came {
-            state.splice(prefix + stays..prefix + went, came - stays);
-        }
-    } else {
-        state.splice(prefix..prefix + went, came);
-    }
-    Some(Changed {
-        start: prefix,
-        went,
-        came,
-    })
 }
 
 /// Render a virtualized list inside its already-styled container. Padding
@@ -273,7 +166,7 @@ pub(crate) fn render_list(
     // A list whose driver reads its offset, or has scrolled it, counts all
     // its rows, as soon as one is laid out (`scroll.rs`).
     let counted = entry.estimates.then(|| Rc::clone(&entry.counted));
-    let rows = entry.rows.clone();
+    let place = Rc::clone(&entry.place);
     let spacing = entry.spacing;
     let layout = view.layout.clone();
     let events = view.events.clone();
@@ -284,8 +177,19 @@ pub(crate) fn render_list(
     let group = crate::layout::scroll_group(id);
     let around = view.group;
     let rows_group = Some(group);
+    let list_id: Rc<str> = id.into();
+    let count_row = {
+        let (place, list_id, root) = (Rc::clone(&place), Rc::clone(&list_id), cx.entity());
+        move |index: usize, cx: &App| {
+            let doc = &root.read(cx).tree;
+            let rows = place.rows(&list_id, doc, doc.tree());
+            rows.get(index).is_some_and(only_shows)
+        }
+    };
     let render_row = cx.processor(move |view: &mut RootView, index: usize, window, cx| {
-        let Some(node) = rows.get(index) else {
+        // Shared only while the row is built, as a retained subtree is (`retain.rs`).
+        let tree = Rc::clone(view.tree.tree());
+        let Some(node) = place.rows(&list_id, &view.tree, &tree).get(index) else {
             return div().into_any_element();
         };
         let outer = std::mem::replace(&mut view.group, rows_group);
@@ -321,6 +225,7 @@ pub(crate) fn render_list(
         .on_content_origin(move |origin, _window, _cx| {
             layout.touch_group(group, around, origin, true);
         })
+        .count_unseen(count_row)
         .size_full()
         .pt(px(spacing.top))
         .pb(px(spacing.bottom));

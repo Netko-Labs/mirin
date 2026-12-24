@@ -1,32 +1,33 @@
-//! Refresh a few changed rows without comparing or cloning their neighbours.
+//! Refresh a few changed rows without comparing their neighbours.
 
 use std::collections::HashMap;
-use std::rc::Rc;
 
+use super::sync::row_key;
 use super::{find_rows, sync, VirtualList};
+use crate::patch::Document;
 use crate::tree::NodeSpec;
 
 pub(crate) fn sync_patch(
     lists: &mut HashMap<String, VirtualList>,
-    tree: &NodeSpec,
+    doc: &Document,
     applied: &crate::patch::Applied,
+    old: Option<&NodeSpec>,
 ) {
-    if sync_rows(lists, tree, &applied.set_slots).is_none() {
-        sync(lists, tree);
+    if sync_rows(lists, doc, &applied.set_slots).is_none() {
+        sync(lists, doc, old);
     }
 }
 
 struct Update<'a> {
     id: &'a str,
-    rows: &'a [NodeSpec],
     changed: Vec<usize>,
 }
 
 /// A set inside a nested list changes one row of each enclosing list.
-/// Validate all paths before touching heights or the previous row copies.
+/// Validate all paths before touching heights.
 pub(super) fn sync_rows(
     lists: &mut HashMap<String, VirtualList>,
-    tree: &NodeSpec,
+    doc: &Document,
     slots: &[Vec<usize>],
 ) -> Option<()> {
     if slots.is_empty() {
@@ -34,7 +35,7 @@ pub(super) fn sync_rows(
     }
     let mut updates: Vec<Update> = Vec::new();
     for path in slots {
-        let mut node = tree;
+        let mut node: &NodeSpec = doc;
         for (depth, &child) in path.iter().enumerate() {
             let NodeSpec::View { props, children } = node else {
                 return None;
@@ -46,22 +47,19 @@ pub(super) fn sync_rows(
                         let at = *path.get(depth + wrappers)?;
                         let row = rows.get(at)?;
                         if list.spacing != spacing
-                            || list.rows.len() != rows.len()
+                            || list.keys.len() != rows.len()
                             || row.key().is_none()
-                            || row.key() != list.rows[at].key()
+                            || row_key(row) != list.keys[at]
                         {
                             return None;
                         }
-                        if *row != list.rows[at] {
-                            if let Some(update) = updates.iter_mut().find(|u| u.id == id) {
-                                update.changed.push(at);
-                            } else {
-                                updates.push(Update {
-                                    id,
-                                    rows,
-                                    changed: vec![at],
-                                });
-                            }
+                        if let Some(update) = updates.iter_mut().find(|u| u.id == id) {
+                            update.changed.push(at);
+                        } else {
+                            updates.push(Update {
+                                id,
+                                changed: vec![at],
+                            });
                         }
                     }
                     (None, None) => {}
@@ -71,29 +69,19 @@ pub(super) fn sync_rows(
             node = children.get(child)?;
         }
     }
-    for Update {
-        id,
-        rows,
-        mut changed,
-    } in updates
-    {
+    for Update { id, changed } in updates {
         // The map is unchanged since all entries were checked above.
         let list = lists.get_mut(id)?;
-        changed.sort_unstable();
-        changed.dedup();
-        // Retain exactly the old height invalidation interval, including
-        // rows between the ends. Only the changed copies need replacing.
-        let start = *changed.first()?;
-        let end = *changed.last()? + 1;
+        // The same height invalidation interval as a full sync, including
+        // rows between the ends.
+        let start = *changed.iter().min()?;
+        let end = *changed.iter().max()? + 1;
         if list.estimates {
             list.state.remeasure_items(start..end);
         } else {
             list.state.splice(start..end, end - start);
         }
-        let kept = Rc::make_mut(&mut list.rows);
-        for at in changed {
-            kept[at] = rows[at].clone();
-        }
+        list.synced = doc.generation();
     }
     Some(())
 }
