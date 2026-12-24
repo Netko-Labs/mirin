@@ -2971,6 +2971,22 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   the bus at once (no frame is painted for it), it leaves the bus and
   builds nothing while off, and is whole again, as the app then is, when
   turned back on.
+- A glyph placed from its line, down as across (2026-12-23; release hosts,
+  a wall of 2,500 cards scrolled 15 px a step by a real pointer in a nested
+  session, 500 steps, two runs of each host in turns). A card's subtitle
+  has its baseline 0.0015 px from a half pixel. Past device pixel 512 an
+  `f32` is too coarse to say on which side of the half a moved one falls, so
+  five of the sixteen rows in view were drawn again each step. The line's
+  device position and the glyph's distance from it are now rounded apart
+  (`place_glyph_y`), as they are across, and only the rows the view's edges
+  cut are drawn. Where scaling is not exact, or the line is on no exact
+  position, the baseline is rounded as before.
+
+  | per scrolled step | before | after |
+  | --- | --- | --- |
+  | host CPU, every thread | 7.6–8.5 ms | 3.2–3.6 ms |
+  | instructions | 35.1–36.0 M | 13.4–13.5 M |
+
 - Accessibility nobody reads (2026-12-23; release hosts, a wall of 2,500
   cards against a list of 500 rows, switched every 150 ms by a real pointer
   in a nested session; accessibility on and the Dashi shell's focus watcher
