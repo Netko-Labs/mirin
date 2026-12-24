@@ -1,4 +1,4 @@
-use super::{general, grid_sets, parse_patch, PatchOp};
+use super::{compact, general, parse_patch, PatchOp};
 
 const GRID: &str = r#"{"op":"set","id":"2","node":{"type":"textgrid","props":{"id":"2","columns":4,"cellWidth":8,"cellHeight":18,"lines":[[{"x":0,"width":4,"text":"界AB"}]]}}}"#;
 const LABEL: &str = r##"{"op":"set","id":"8","node":{"type":"text","props":{"id":"8","color":"#abc123"},"children":["\"}],\\","\u754c"]}}"##;
@@ -22,11 +22,11 @@ fn a_moving_cursor_keeps_the_grid_decoder_in_both_orders() {
         [GRID, INSERT, MOVE, CARET],
     ] {
         let line = patch(&ops);
-        let decoded = grid_sets(&line).expect("compact React operations");
+        let decoded = compact(&line).expect("compact React operations");
         assert_eq!(decoded.len(), ops.len());
         assert_eq!(decoded, general(&line).unwrap());
     }
-    let ops = grid_sets(&patch(&[REMOVE, LABEL, GRID, CARET])).unwrap();
+    let ops = compact(&patch(&[REMOVE, LABEL, GRID, CARET])).unwrap();
     assert!(matches!(&ops[0], PatchOp::Remove {id} if id=="3"));
 }
 
@@ -49,7 +49,7 @@ fn a_bad_sibling_is_never_dropped_or_partially_applied() {
     ] {
         for input in [patch(&[GRID, &op]), patch(&[&op, GRID])] {
             assert!(general(&input).is_err(), "{input}");
-            assert!(grid_sets(&input).is_none(), "{input}");
+            assert!(compact(&input).is_none(), "{input}");
             assert!(parse_patch(&input).is_err(), "{input}");
         }
     }
@@ -68,7 +68,7 @@ fn recursive_views_still_use_the_outer_json_depth_limit() {
             view = format!(r#"{{"type":"view","children":[{view}]}}"#);
             let sibling = format!(r#"{{"op":"{op}",{target},"node":{view}}}"#);
             let input = patch(&[GRID, &sibling]);
-            assert!(grid_sets(&input).is_none(), "depth {depth}");
+            assert!(compact(&input).is_none(), "depth {depth}");
             assert_eq!(
                 parse_patch(&input).ok(),
                 general(&input).ok(),
@@ -82,14 +82,14 @@ fn recursive_views_still_use_the_outer_json_depth_limit() {
 fn changing_mixed_patch_delimiters_never_bypasses_validation() {
     let input = patch(&[MOVE, INSERT, REMOVE, LABEL, GRID, CARET]);
     for (index, ch) in input.char_indices() {
-        assert!(grid_sets(&input[..index]).is_none());
+        assert!(compact(&input[..index]).is_none());
         if !matches!(ch, '{' | '}' | '[' | ']' | ':' | ',' | '"' | '\\') {
             continue;
         }
         for replacement in ["", "\"", ",", "}", "]", "\\", "\0"] {
             let mut changed = input.clone();
             changed.replace_range(index..index + ch.len_utf8(), replacement);
-            if let Some(ops) = grid_sets(&changed) {
+            if let Some(ops) = compact(&changed) {
                 assert_eq!(ops, general(&changed).unwrap(), "{changed}");
             }
         }

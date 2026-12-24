@@ -143,7 +143,7 @@ impl Heights {
 fn collect_ids(node: &NodeSpec, ids: &mut HashSet<String>) {
     if let NodeSpec::View { props, children } = node {
         if let (Some(id), Some(_)) = (props.id.as_ref(), transition_ms(props)) {
-            ids.insert(id.clone());
+            ids.insert(id.to_string());
         }
         for child in children {
             collect_ids(child, ids);

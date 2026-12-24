@@ -5,7 +5,7 @@
 
 use sumi::{canvas, prelude::*, px, AnyElement};
 
-use crate::tree::ViewProps;
+use crate::tree::{Look, ViewProps};
 use crate::window::RootView;
 
 /// The group of the content of scroll view `id`: the same for the same view
@@ -24,7 +24,7 @@ pub(crate) fn scroll_group(id: &str) -> u64 {
 /// first among its children. It is prepainted before them, where the
 /// content's top left is now (the view's corner, scrolled), which is where
 /// the group is; what the children draw is then placed in it.
-pub(crate) fn scroll_frame(props: &ViewProps, view: &RootView) -> Option<(u64, AnyElement)> {
+pub(crate) fn scroll_frame(props: &Look<ViewProps>, view: &RootView) -> Option<(u64, AnyElement)> {
     let id = props.id.as_deref()?;
     if !(props.scroll || props.scroll_x) {
         return None;

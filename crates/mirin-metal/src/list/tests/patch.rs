@@ -1,24 +1,18 @@
 use super::{scroll_view, view};
 use crate::list::{patch::sync_rows, sync, sync_patch};
 use crate::patch::{Document, PatchOp, Touched};
-use crate::tree::{NodeSpec, TextProps, ViewProps};
+use crate::tree::{Look, NodeSpec, TextProps, ViewProps};
 use std::collections::HashMap;
 
 fn label(id: &str, value: &str) -> NodeSpec {
     NodeSpec::Text {
-        props: TextProps {
-            id: Some(id.to_string()),
-            ..Default::default()
-        },
-        children: vec![value.to_string()],
+        props: Look::named(id, TextProps::default()),
+        words: value.into(),
     }
 }
 
-fn container(id: &str) -> ViewProps {
-    ViewProps {
-        id: Some(id.to_string()),
-        ..Default::default()
-    }
+fn container(id: &str) -> Look<ViewProps> {
+    Look::named(id, ViewProps::default())
 }
 
 fn table(id: &str) -> NodeSpec {
@@ -30,18 +24,14 @@ fn table(id: &str) -> NodeSpec {
             )
         })
         .collect();
-    view(
-        ViewProps {
-            id: Some(id.to_string()),
-            ..scroll_view()
-        },
-        vec![view(container(&format!("{id}-wrap")), rows)],
-    )
+    let mut scroll = scroll_view();
+    scroll.id = Some(id.into());
+    view(scroll, vec![view(container(&format!("{id}-wrap")), rows)])
 }
 
 fn write(id: &str) -> PatchOp {
     PatchOp::Set {
-        id: id.to_string(),
+        id: id.into(),
         node: Box::new(label(id, "new")),
     }
 }
@@ -83,13 +73,16 @@ fn changing_only_a_wrapper_can_create_or_remove_the_first_list() {
     let mut lists = HashMap::new();
     sync(&mut lists, &doc);
     let wrap = |color: Option<&str>, gap: f32| PatchOp::Set {
-        id: "jobs-wrap".to_string(),
+        id: "jobs-wrap".into(),
         node: Box::new(view(
-            ViewProps {
-                background: color.map(str::to_string),
-                gap,
-                ..container("jobs-wrap")
-            },
+            Look::named(
+                "jobs-wrap",
+                ViewProps {
+                    background: color.map(str::to_string),
+                    gap,
+                    ..Default::default()
+                },
+            ),
             vec![],
         )),
     };

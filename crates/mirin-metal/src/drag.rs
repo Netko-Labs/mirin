@@ -215,7 +215,7 @@ impl RootView {
             return;
         }
         if props.on_drop && inside {
-            *found = props.id.clone();
+            *found = props.id.as_deref().map(str::to_owned);
         }
         for child in children {
             self.find_drop_target(child, at, found);

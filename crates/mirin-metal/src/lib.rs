@@ -85,8 +85,8 @@ pub use surface::{parse_surface, Surface, EXCLUSIVE_ZONE_MARKER, OPAQUE_SURFACE_
 pub use text_grid::{GridSpan, TextGridProps, Underline, TEXT_GRID_MARKER};
 pub use titlebar::{Chrome, Controls, TitleBar};
 pub use tree::{
-    parse_tree, Align, Direction, InputProps, InputRun, Justify, NodeSpec, SelectionRange,
-    TextProps, ViewProps, Weight,
+    parse_tree, Align, Direction, InputProps, InputRun, Justify, Look, NodeId, NodeSpec,
+    SelectionRange, TextProps, ViewProps, Weight, Words,
 };
 pub use value::REBASE_MARKER;
 pub use window::{DriverMessage, NativeUiOptions};

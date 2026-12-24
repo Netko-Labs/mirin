@@ -26,7 +26,7 @@ use std::rc::Rc;
 use sumi::{div, list, prelude::*, px, AnyElement, Context, Div, ListAlignment, ListState};
 
 use crate::render::{node_id, record_child_bounds, render_node, watches_layout};
-use crate::tree::{NodeSpec, ViewProps};
+use crate::tree::{Look, NodeSpec, ViewProps};
 use crate::window::RootView;
 
 /// How far beyond the viewport rows are laid out, so fast scrolls stay filled.
@@ -260,7 +260,7 @@ fn invalidate_changed(
 /// with the rows, as padding inside a CSS scroll container does.
 pub(crate) fn render_list(
     mut container: Div,
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     view: &mut RootView,
     cx: &mut Context<RootView>,
 ) -> AnyElement {

@@ -423,10 +423,11 @@ patches change it in place, in order (section "Patches").
   The Rust reader decodes compact numeric-ID grid sets directly into
   `TextGridProps`, avoiding two tagged enums per grid. It reads
   [escaped text and styles](metal/engine.md#quotes-links-and-dimmed-output)
-  without restarting the row. Serde reads
+  without restarting the row. The
   [other operations in the same patch](metal/engine.md#redrawing-a-grid-and-moving-the-cursor),
-  including cursor updates. A nested view tree, an unsupported envelope
-  or a failed decode sends the entire patch through the general parser.
+  cursor updates included, are read as section 5b says. An unsupported
+  envelope or a failed decode sends the entire patch through the general
+  parser.
   Wire format, operation order, rollback and resync stay the same.
   A 172 × 43 screen
   of four-character spans, all of it new 60 times a second, took 4.2 ms a
@@ -2619,10 +2620,18 @@ row, repeating screens and unique redraws. The [Bun 1.5 replay](metal/engine.md#
 compares the two release hosts on the same commands and reports parsing
 separately from scene construction. No new host capability is required.
 
-Write a node's `type` and an op's `op` first, as both drivers do. The
-host then reads the rest straight into that kind (`src/tree/tagged.rs`).
-A tag that comes later is taken too, but serde has to copy everything
-inside the node to find it, once for each view around it.
+Write a line as both drivers do: no spaces, a node's `type` first, then
+`props`, then `children`, an op's `op` first, and equal props in the same
+order with only the `id` between them different. The host reads that shape
+itself (`src/tree/read.rs`): a screen of thousands of nodes has a handful
+of looks, so a node's props are compared with the bytes of the ones seen
+before, and nodes with the same props share them (`Look`). Only the id is a
+node's own, kept in place when it is short, as a text's words are
+(`src/tree/short.rs`). Props are kept from the second time they come, 256
+of them at most. Any other shape is read by serde as before, whole line at
+a time, straight into its kind when the tag comes first
+(`src/tree/tagged.rs`); a tag that comes later is taken too, but serde has
+to copy everything inside the node to find it, once for each view around it.
 `cargo test --locked --release --lib patch::intake -- --ignored
 --nocapture` measures a screen that comes and goes whole: reading,
 applying and freeing it.

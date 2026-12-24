@@ -1,6 +1,6 @@
 //! Recognize a vertical list, including padding-only wrappers.
 
-use crate::tree::{Align, Direction, NodeSpec, ViewProps};
+use crate::tree::{Align, Direction, Look, NodeSpec, ViewProps};
 
 /// Lists shorter than this render as plain scroll views.
 const MIN_ROWS: usize = 64;
@@ -49,7 +49,7 @@ pub(crate) const MAX_WRAPPERS: usize = 4;
 /// the view would. Rows may sit inside layout-only wrappers, like
 /// `<ScrollArea><div className="p-4">{rows}</div></ScrollArea>`.
 pub(super) fn find_rows<'a>(
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     children: &'a [NodeSpec],
 ) -> Option<(&'a [NodeSpec], Spacing, usize)> {
     if !props.scroll
@@ -111,7 +111,6 @@ fn layout_only(props: &ViewProps) -> bool {
         return false;
     }
     let bare = ViewProps {
-        id: None,
         gap: 0.0,
         padding: 0.0,
         padding_x: None,
@@ -123,13 +122,13 @@ fn layout_only(props: &ViewProps) -> bool {
         flex: 0.0,
         grow: 0.0,
         shrink: None,
-        ..props.clone()
+        ..ViewProps::clone(props)
     };
     bare == ViewProps::default()
 }
 
 /// Whether a view renders as a virtualized list.
-pub(crate) fn virtualizes(props: &ViewProps, children: &[NodeSpec]) -> bool {
+pub(crate) fn virtualizes(props: &Look<ViewProps>, children: &[NodeSpec]) -> bool {
     find_rows(props, children).is_some()
 }
 

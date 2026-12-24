@@ -6,7 +6,7 @@ use super::*;
 fn text(value: &str) -> NodeSpec {
     NodeSpec::Text {
         props: Default::default(),
-        children: vec![value.to_string()],
+        words: value.into(),
     }
 }
 
@@ -14,37 +14,34 @@ fn rows(values: &[&str]) -> Vec<NodeSpec> {
     values.iter().map(|value| text(value)).collect()
 }
 
-fn view(props: ViewProps, children: Vec<NodeSpec>) -> NodeSpec {
+fn view(props: impl Into<Look<ViewProps>>, children: Vec<NodeSpec>) -> NodeSpec {
     NodeSpec::View {
-        props: Box::new(props),
+        props: props.into(),
         children,
     }
 }
 
-fn scroll_view() -> ViewProps {
-    ViewProps {
-        id: Some("list".into()),
+fn scroll_view() -> Look<ViewProps> {
+    let props = ViewProps {
         scroll: true,
         padding: 4.0,
         ..ViewProps::default()
-    }
+    };
+    Look::named("list", props)
 }
 
 #[test]
 fn direct_sets_keep_the_same_rows_as_a_full_sync_and_leave_a_held_frame_alone() {
     use crate::patch::{Document, PatchOp};
     let row = |id: &str, height: f32| {
-        view(
-            ViewProps {
-                id: Some(id.to_owned()),
-                height: Some(height),
-                ..ViewProps::default()
-            },
-            Vec::new(),
-        )
+        let props = ViewProps {
+            height: Some(height),
+            ..ViewProps::default()
+        };
+        view(Look::named(id, props), Vec::new())
     };
     let set = |id: &str, height| PatchOp::Set {
-        id: id.to_owned(),
+        id: id.into(),
         node: Box::new(row(id, height)),
     };
     let initial: Vec<_> = (0..80).map(|i| row(&i.to_string(), 30.0)).collect();
@@ -71,9 +68,9 @@ fn direct_sets_keep_the_same_rows_as_a_full_sync_and_leave_a_held_frame_alone() 
     // Structural changes, a large batch, or a change on the scroll container fall back.
     let moved = doc
         .apply(vec![PatchOp::Move {
-            id: "79".to_string(),
-            parent: "list".to_string(),
-            before: Some("0".to_string()),
+            id: "79".into(),
+            parent: "list".into(),
+            before: Some("0".into()),
         }])
         .unwrap();
     assert!(moved.set_slots.is_empty());
@@ -191,12 +188,14 @@ fn what_a_changed_row_costs_a_long_list() {
     const ROWS: usize = 5000;
     let row = |index: usize, lit: bool| {
         let props = ViewProps {
-            id: Some(format!("row{index}")),
             height: Some(26.0),
             background: lit.then(|| "#1e3a8a".to_string()),
             ..ViewProps::default()
         };
-        view(props, vec![text(&format!("note-{index}.txt"))])
+        view(
+            Look::named(format!("row{index}"), props),
+            vec![text(&format!("note-{index}.txt"))],
+        )
     };
     let plain: Vec<NodeSpec> = (0..ROWS).map(|index| row(index, false)).collect();
     let one: Vec<NodeSpec> = (0..ROWS).map(|index| row(index, index == 2500)).collect();

@@ -148,7 +148,7 @@ pub(super) struct Took {
 fn ids_under(node: &NodeSpec, ids: &mut Vec<String>) {
     match node {
         NodeSpec::View { props, children } => {
-            ids.extend(props.id.clone());
+            ids.extend(props.id.as_deref().map(str::to_owned));
             children.iter().for_each(|child| ids_under(child, ids));
         }
         NodeSpec::Input { props } => ids.push(props.id.clone()),

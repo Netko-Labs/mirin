@@ -22,7 +22,7 @@ use super::relations::{Relations, Said};
 use super::tree::{self, node_id, Facts, ROOT};
 use crate::layout::scroll_group;
 use crate::patch::Document;
-use crate::tree::{NodeSpec, ViewProps};
+use crate::tree::{Look, NodeSpec, ViewProps};
 
 /// One update's pass over the element tree.
 pub(super) struct Walk<'a> {
@@ -214,9 +214,9 @@ impl<'a> Walk<'a> {
                 making.placed |= fragment.placed;
                 making.children.push(fragment);
             }
-            NodeSpec::Text { props, children } => {
+            NodeSpec::Text { props, words } => {
                 self.words(
-                    children.concat(),
+                    words.to_string(),
                     props.native_id.as_deref(),
                     place,
                     making,
@@ -266,7 +266,7 @@ impl<'a> Walk<'a> {
 
     /// The group view `props` moves its content as, if it does: a scroll
     /// view's content, or a retained subtree.
-    fn frame_of(&self, props: &ViewProps) -> Option<u64> {
+    fn frame_of(&self, props: &Look<ViewProps>) -> Option<u64> {
         let id = props.id.as_deref()?;
         if props.scroll || props.scroll_x {
             // A virtualized list's rows are its content's group too (`list.rs`).
@@ -280,7 +280,7 @@ impl<'a> Walk<'a> {
     /// made again, its child views the same way.
     fn view(
         &mut self,
-        props: &ViewProps,
+        props: &Look<ViewProps>,
         children: &[NodeSpec],
         id: &str,
         old: Option<Fragment>,

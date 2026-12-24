@@ -2,16 +2,17 @@
 //! when it last changed.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 
 use super::error::{error, PatchError};
-use crate::tree::NodeSpec;
+use crate::tree::{NodeId, NodeSpec};
 
 /// Where a node is (its parent's id; none for the root, or under a node with
 /// no id) and when it changed.
 #[derive(Debug, Clone)]
 pub(super) struct Entry {
-    pub(super) parent: Option<String>,
+    pub(super) parent: Option<NodeId>,
     // Structural edits can shift siblings. Verify this hint against the ID on every read.
     pub(super) offset: Cell<usize>,
     /// The update its own props, text, or list of children last changed in.
@@ -20,7 +21,7 @@ pub(super) struct Entry {
     pub(super) subtree: u64,
 }
 
-pub(super) type Index = HashMap<String, Entry>;
+pub(super) type Index = FxHashMap<NodeId, Entry>;
 
 /// Every node with an id, where it is. Ids must be unique, and the root must
 /// have one, or nothing can be addressed.
@@ -28,7 +29,7 @@ pub(super) fn build_index(root: &NodeSpec, generation: u64) -> Result<Index, Pat
     if root.key().is_none() {
         return Err(error("the root has no id"));
     }
-    let mut index = Index::new();
+    let mut index = Index::default();
     add_subtree(&mut index, root, None, generation, 0)?;
     Ok(index)
 }
@@ -38,16 +39,16 @@ pub(super) fn build_index(root: &NodeSpec, generation: u64) -> Result<Index, Pat
 pub(super) fn add_subtree(
     index: &mut Index,
     node: &NodeSpec,
-    parent: Option<&str>,
+    parent: Option<&NodeId>,
     generation: u64,
     offset: usize,
 ) -> Result<(), PatchError> {
-    let key = node.key();
-    if let Some(key) = key {
+    let key = node.key().map(NodeId::from);
+    if let Some(key) = &key {
         let old = index.insert(
-            key.to_owned(),
+            key.clone(),
             Entry {
-                parent: parent.map(str::to_owned),
+                parent: parent.cloned(),
                 offset: Cell::new(offset),
                 own: generation,
                 subtree: generation,
@@ -59,7 +60,7 @@ pub(super) fn add_subtree(
     }
     if let NodeSpec::View { children, .. } = node {
         for (at, child) in children.iter().enumerate() {
-            add_subtree(index, child, key, generation, at)?;
+            add_subtree(index, child, key.as_ref(), generation, at)?;
         }
     }
     Ok(())
@@ -194,7 +195,7 @@ pub(super) fn touch(index: &mut Index, id: &str, generation: u64) {
 
 /// Mark `id` and its ancestors as having changed below in `generation`,
 /// stopping at the first ancestor already marked (its own are too).
-pub(super) fn propagate(index: &mut Index, id: String, generation: u64) {
+pub(super) fn propagate(index: &mut Index, id: NodeId, generation: u64) {
     let mut current = Some(id);
     while let Some(id) = current {
         let Some(entry) = index.get_mut(&id) else {

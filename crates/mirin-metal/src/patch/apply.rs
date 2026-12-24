@@ -9,13 +9,13 @@ use super::index::{
 };
 use super::undo::Undo;
 use super::{PatchOp, Touched};
-use crate::tree::NodeSpec;
+use crate::tree::{NodeId, NodeSpec};
 
 /// What one patch's ops changed so far.
 pub(super) struct Changes {
     pub(super) generation: u64,
     /// Nodes whose own props or children changed, for `propagate`.
-    pub(super) changed: Vec<String>,
+    pub(super) changed: Vec<NodeId>,
     pub(super) applied: Applied,
     /// How to take back each op applied, should a later one fail.
     pub(super) undo: Vec<Undo>,
@@ -174,7 +174,7 @@ pub(super) fn apply_op(
             }
             // A field that stays where it was keeps its place in the Tab order.
             if matches!(&*node, NodeSpec::Input { .. }) {
-                changes.applied.fields.push(id.clone());
+                changes.applied.fields.push(id.to_string());
             } else {
                 changes.applied.touched |= Touched::of_node(target) | Touched::of_node(&node);
             }

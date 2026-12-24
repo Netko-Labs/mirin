@@ -401,7 +401,7 @@ fn describe(node: &NodeSpec, id: &str) -> String {
                     props.on_press,
                     children.len(),
                     children.iter().find_map(|child| match child {
-                        NodeSpec::Text { children, .. } => Some(children.concat()),
+                        NodeSpec::Text { words, .. } => Some(words.as_str()),
                         _ => None,
                     })
                 );

@@ -25,7 +25,7 @@ use sumi::{point, px, App, Bounds, Context, Pixels, Window};
 
 use crate::events::EventSender;
 use crate::scrollbar::{Geometry, Scrolled};
-use crate::tree::{NodeSpec, ViewProps};
+use crate::tree::{Look, NodeSpec, ViewProps};
 use crate::window::RootView;
 
 /// In the host binary while a scroll view reports its offset and takes one
@@ -227,7 +227,7 @@ pub(crate) fn nearest(from: f32, to: f32, start: f32, end: f32) -> f32 {
 
 /// The views around node `id`, outermost first; `None` when the tree has no
 /// such node.
-fn ancestors<'t>(node: &'t NodeSpec, id: &str, path: &mut Vec<&'t ViewProps>) -> bool {
+fn ancestors<'t>(node: &'t NodeSpec, id: &str, path: &mut Vec<&'t Look<ViewProps>>) -> bool {
     if crate::render::node_id(node).as_deref() == Some(id) {
         return true;
     }

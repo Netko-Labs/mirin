@@ -92,20 +92,20 @@ fn update(tick: usize, height: usize, cursor: bool) -> String {
 #[test]
 fn replay_uses_the_driver_grid_decoders() {
     let moving = update(1, 8, true);
-    let ops = super::grid_sets(&moving).expect("grids with a cursor");
+    let ops = super::compact(&moving).expect("grids with a cursor");
     assert_eq!(ops.len(), ROWS.div_ceil(8) + 1);
     assert_eq!(ops, super::general(&moving).unwrap());
     assert_eq!(moving.matches(BLANK).count(), ROWS);
     for label in [QUOTED, DIM] {
         let wire = moving.replace(BLANK, label);
         assert_eq!(
-            super::grid_sets(&wire).unwrap(),
+            super::compact(&wire).unwrap(),
             super::general(&wire).unwrap()
         );
     }
     for height in [1, 8, ROWS] {
         let wire = update(1, height, false);
-        let ops = super::grid_sets(&wire).expect("numeric grid sets");
+        let ops = super::compact(&wire).expect("numeric grid sets");
         assert_eq!(ops.len(), ROWS.div_ceil(height));
         assert_eq!(ops, super::general(&wire).unwrap());
         for y in (0..ROWS).step_by(height) {

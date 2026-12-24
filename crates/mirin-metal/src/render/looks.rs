@@ -14,7 +14,7 @@
 
 use sumi::{prelude::*, rgba, Div, ElementId, SharedString, Stateful, StyleRefinement};
 
-use crate::tree::{parse_color, NodeSpec, TextProps, ViewProps};
+use crate::tree::{parse_color, Look, NodeSpec, TextProps, ViewProps};
 
 /// Named by a host binary that draws these looks: a driver checks for it
 /// before it sends `pressedBackground`, `hoverBorderColor`,
@@ -86,7 +86,7 @@ pub(crate) fn hovers_texts(children: &[NodeSpec]) -> bool {
 /// is hovered; as it was when it has no `hoverColor`, no `id`, or no group.
 pub(crate) fn text_hover(
     element: Div,
-    props: &TextProps,
+    props: &Look<TextProps>,
     group: Option<&SharedString>,
 ) -> sumi::AnyElement {
     let hover = props.hover_color.as_deref().and_then(parse_color);
