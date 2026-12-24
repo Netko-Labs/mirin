@@ -84,7 +84,7 @@ mod plan;
 mod recording;
 mod steady;
 
-pub(crate) use grid::Grid;
+pub(crate) use grid::{Grid, is_exact_scale};
 pub(crate) use masks::MaskMap;
 pub(crate) use parked::Parking;
 pub(crate) use plan::Drawn;

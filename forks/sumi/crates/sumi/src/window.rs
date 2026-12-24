@@ -6060,23 +6060,34 @@ impl Window {
         let glyph_origin = origin.scale(scale_factor);
         // mirin: share placement and retained rounding with cell-grid runs.
         let x = self.grid_glyph_x(glyph_origin.x);
-        self.paint_placed_glyph(x, glyph_origin.y, font_id, glyph_id, font_size, color)
+        let y = self.retained_glyph_y(glyph_origin.y);
+        self.paint_placed_glyph(x, y, font_id, glyph_id, font_size, color)
     }
 
-    /// mirin: paint a glyph of a line whose origin is at `line_x`, `offset`
-    /// across from it (logical pixels; `y` is the glyph's baseline, as
-    /// `paint_glyph`'s origin). The pixel and subpixel variant across are
+    /// mirin: a baseline at `y` (device pixels) quantized to a variant,
+    /// telling a retained subtree being drawn anew what it rounds.
+    fn retained_glyph_y(&self, y: ScaledPixels) -> ScaledPixels {
+        let variants = SUBPIXEL_VARIANTS_Y as f32;
+        self.retained_round_half(1, y.0 * variants, variants);
+        ScaledPixels(round_half_toward_zero(y.0 * variants) / variants)
+    }
+
+    /// mirin: paint a glyph of a line whose origin is at `line`, `offset`
+    /// from it (logical pixels; `y` is the glyph's baseline summed in the
+    /// window, as `paint_glyph`'s origin). The pixel and subpixel variant across are
     /// worked out from the line's device position and the glyph's distance
     /// from it apart (`place_glyph_x`): the same line moved a whole number
     /// of device pixels puts each glyph exactly that much further, on the
     /// same variant, so a retained subtree with text moves across even
     /// where a glyph sits near where its variant turns (`paint_glyph` fixes
     /// its axis then). Only a line position not exact in `f32` keeps it
-    /// from moving across.
+    /// from moving across. Down, the pixel is worked out the same way where
+    /// scaling is exact and the line is on such a position, as layout leaves
+    /// it; elsewhere from `y`, as `paint_glyph` does.
     pub(crate) fn paint_line_glyph(
         &mut self,
-        line_x: Pixels,
-        offset: Pixels,
+        line: Point<Pixels>,
+        offset: Point<Pixels>,
         y: Pixels,
         font_id: FontId,
         glyph_id: GlyphId,
@@ -6086,21 +6097,22 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let line = line_x.0 * scale_factor;
-        self.retained_exact(0, line);
-        let x = place_glyph_x(line, offset.0 * scale_factor);
-        self.paint_placed_glyph(
-            x,
-            y.scale(scale_factor),
-            font_id,
-            glyph_id,
-            font_size,
-            color,
-        )
+        let line = line.scale(scale_factor);
+        let offset = offset.scale(scale_factor);
+        self.retained_exact(0, line.x.0);
+        let x = place_glyph_x(line.x.0, offset.x.0);
+        let is_line_exact =
+            crate::elements::is_exact_scale(scale_factor) && crate::elements::is_exact(line.y.0);
+        let y = if SUBPIXEL_VARIANTS_Y == 1 && is_line_exact {
+            place_glyph_y(line.y.0, offset.y.0)
+        } else {
+            self.retained_glyph_y(y.scale(scale_factor))
+        };
+        self.paint_placed_glyph(x, y, font_id, glyph_id, font_size, color)
     }
 
     /// mirin: a glyph painted at `x` across and `y` down (device pixels,
-    /// `y` unrounded).
+    /// `y` quantized to a variant).
     fn paint_placed_glyph(
         &mut self,
         x: PlacedGlyphX,
@@ -6112,19 +6124,9 @@ impl Window {
     ) -> Result<()> {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
-        // mirin: what a retained subtree being drawn anew rounds.
-        self.retained_round_half(
-            1,
-            y.0 * SUBPIXEL_VARIANTS_Y as f32,
-            SUBPIXEL_VARIANTS_Y as f32,
-        );
-        let quantized_y =
-            round_half_toward_zero(y.0 * SUBPIXEL_VARIANTS_Y as f32) / SUBPIXEL_VARIANTS_Y as f32;
-        let subpixel_variant = Point::new(
-            x.variant,
-            (quantized_y.fract() * SUBPIXEL_VARIANTS_Y as f32) as u8,
-        );
-        let integer_origin = point(x.pixel, ScaledPixels(quantized_y.trunc()));
+        let subpixel_variant =
+            Point::new(x.variant, (y.0.fract() * SUBPIXEL_VARIANTS_Y as f32) as u8);
+        let integer_origin = point(x.pixel, ScaledPixels(y.0.trunc()));
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size);
         // mirin: foreground colour usually stays the same across a run.
         let dilation = self.glyph_tiles.dilation(color, |color| {
@@ -9260,6 +9262,13 @@ pub(crate) fn place_glyph_x(line: f32, offset: f32) -> PlacedGlyphX {
     }
 }
 
+/// mirin: `place_glyph_x` down, where a glyph has one variant: the whole
+/// pixel a baseline `offset` below a line at `line` rounds to.
+pub(crate) fn place_glyph_y(line: f32, offset: f32) -> ScaledPixels {
+    let pixel = line.floor();
+    ScaledPixels(pixel + round_half_toward_zero((line - pixel) + offset))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -9269,7 +9278,7 @@ mod tests {
         time::Duration,
     };
 
-    use super::{PlacedGlyphX, place_glyph_x};
+    use super::{PlacedGlyphX, place_glyph_x, place_glyph_y};
 
     // mirin: `Window::paint_line_glyph`.
     #[test]
@@ -9296,6 +9305,22 @@ mod tests {
         assert_eq!(place_glyph_x(10.5, 0.125).variant, 2);
         assert_eq!(place_glyph_x(10.0, 0.875).pixel, ScaledPixels(10.0));
         assert_eq!(place_glyph_x(10.0, 0.876).pixel, ScaledPixels(11.0));
+    }
+
+    // mirin: `Window::paint_line_glyph`, down.
+    #[test]
+    fn a_baseline_near_a_half_moves_with_its_line() {
+        for offset in [9.498_535_f32, 9.499_999, 9.500_001, 12.501_465, 14.3] {
+            let placed = place_glyph_y(446.0, offset).0;
+            for by in [1.0f32, 15.0, 60.0, 66.0, 578.0, -400.0] {
+                assert_eq!(place_glyph_y(446.0 + by, offset).0, placed + by);
+            }
+        }
+        assert_eq!(place_glyph_y(446.0, 14.3), ScaledPixels(460.0));
+        assert_eq!(place_glyph_y(446.0, 9.6), ScaledPixels(456.0));
+        // Halves toward zero, as `paint_glyph` rounds them.
+        assert_eq!(place_glyph_y(10.0, 0.5), ScaledPixels(10.0));
+        assert_eq!(place_glyph_y(10.5, 0.25), ScaledPixels(11.0));
     }
 
     use crate::{

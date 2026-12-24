@@ -27,14 +27,21 @@ interface BuildOptions extends BuildIdentity {
   host: string;
   output: string;
   resources?: string;
+  aot?: boolean;
 }
 
 export function parseBuild(args: readonly string[]): BuildOptions {
   const [entry, ...flags] = args;
   if (!entry || entry.startsWith("-")) throw new Error("Expected an entry file");
   const values = new Map<string, string>();
+  let aot = false;
   for (let i = 0; i < flags.length; i += 2) {
     const flag = flags[i];
+    if (flag === "--aot" && !aot) {
+      aot = true;
+      i -= 1;
+      continue;
+    }
     const value = flags[i + 1];
     if (
       !flag ||
@@ -81,6 +88,7 @@ export function parseBuild(args: readonly string[]): BuildOptions {
     scheme,
     mime,
     resources: resources && resolve(resources),
+    aot,
   };
 }
 
@@ -149,6 +157,7 @@ export async function buildApplication(options: BuildOptions): Promise<string> {
         autoloadBunfig: false,
         autoloadTsconfig: false,
         autoloadPackageJson: false,
+        ...(options.aot && { aot: true }),
         ...(process.platform === "win32" && {
           windows: { title: options.name ?? id, description: options.name ?? id },
         }),
