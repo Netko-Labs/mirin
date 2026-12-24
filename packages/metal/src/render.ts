@@ -93,8 +93,8 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
     onCommit() {
       sync.commit();
     },
-    command(id, line, kind) {
-      sync.command(id, line, kind);
+    command(node, line, kind) {
+      sync.command(node, line, kind);
     },
   };
   // A host that says its protocol first gets the first tree once, after it has said it.
