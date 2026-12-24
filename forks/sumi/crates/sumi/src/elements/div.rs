@@ -5589,6 +5589,27 @@ mod tests {
         assert_eq!(*clicks.borrow(), vec!["a"]);
     }
 
+    #[test]
+    fn a_release_draws_only_when_the_focus_moved() {
+        let (mut cx, window, _clicks, focus_a, focus_b) = setup_keyboard_activation_test();
+        focus_and_draw(&mut cx, window, &focus_a);
+        let keystroke = Keystroke::parse("enter").unwrap();
+        cx.update_window(window, |_, window, cx| {
+            let release = KeyUpEvent {
+                keystroke,
+                key_code: None,
+            };
+            window.refresh();
+            window.dispatch_event(release.clone().to_platform_input(), cx);
+            assert!(window.is_dirty(), "it drew for a release");
+
+            window.focus(&focus_b, cx);
+            window.dispatch_event(release.to_platform_input(), cx);
+            assert!(!window.is_dirty(), "the release must reach the new focus");
+        })
+        .unwrap();
+    }
+
     /// A key-down whose key-up lands on a *different* element (because focus
     /// moved in between) must not leak a synthesized click onto the newly
     /// focused element. This is the core regression: previously the key-up

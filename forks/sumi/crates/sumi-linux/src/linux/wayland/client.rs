@@ -763,6 +763,30 @@ impl WaylandClientStatePtr {
         }
     }
 
+    /// Draw the frame of `surface_id` that waits (`FrameWait`) at `deadline`.
+    pub fn schedule_wait_end(&self, surface_id: &ObjectId, deadline: Instant) {
+        let client = self.get_client();
+        let state = client.borrow();
+        let surface_id = surface_id.clone();
+        let this = self.clone();
+        if let Err(err) =
+            state
+                .loop_handle
+                .insert_source(Timer::from_deadline(deadline), move |_, _, _| {
+                    let Some(client) = this.0.upgrade() else {
+                        return TimeoutAction::Drop;
+                    };
+                    let window = get_window(&mut client.borrow_mut(), &surface_id);
+                    if let Some(window) = window {
+                        window.wait_timer_fired();
+                    }
+                    TimeoutAction::Drop
+                })
+        {
+            log::error!("Failed to schedule the end of a frame's wait: {err}");
+        }
+    }
+
     pub fn get_serial(&self, kind: SerialKind) -> Serial {
         self.0.upgrade().unwrap().borrow().serial_tracker.get(kind)
     }

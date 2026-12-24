@@ -48,6 +48,7 @@ impl LineLayoutCache {
             font_size,
             runs,
             wrap_width: None,
+            max_lines: None,
             force_width: None,
             tab_size: 0,
         } as &dyn AsCacheKeyRef;
@@ -66,7 +67,7 @@ impl LineLayoutCache {
                 self.platform_text_system
                     .layout_line(&text, font_size, runs),
             );
-            let key = Arc::new(CacheKey::new(text, font_size, runs, None, None, 0));
+            let key = Arc::new(CacheKey::new(text, font_size, runs, None, None, None, 0));
             state.grid.remember(key.clone(), line.clone());
             (key, line)
         };

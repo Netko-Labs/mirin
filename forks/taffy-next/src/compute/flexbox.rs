@@ -1034,6 +1034,12 @@ fn tree_measure_cross(
     )
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// mirin: measure the automatic minimums that clamp nothing too, for tests.
+    pub(crate) static MEASURES_EVERY_MINIMUM: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
 fn determine_flex_base_size(
     tree: &mut impl LayoutFlexboxContainer,
     constants: &AlgoConstants,
@@ -1295,7 +1301,19 @@ fn determine_flex_base_size(
         let style_min_main_size =
             child.min_size.or(child.overflow.map(Overflow::maybe_into_automatic_min_size).into()).main(dir);
 
+        // mirin: the automatic minimum is at most the item's own main size. Where the flex
+        // base size is no less than that and the item never shrinks, it clamps nothing (here,
+        // in the container's intrinsic size and in resolving flexible lengths), so the item's
+        // content is not measured for it.
+        let is_minimum_moot =
+            child.flex_shrink == 0.0 && child.size.main(dir).is_some_and(|size| size <= child.flex_basis);
+        #[cfg(test)]
+        let is_minimum_moot = is_minimum_moot && !MEASURES_EVERY_MINIMUM.with(|every| every.get());
+
         child.resolved_minimum_main_size = style_min_main_size.unwrap_or_else(|| {
+            if is_minimum_moot {
+                return padding_border_sum;
+            }
             let min_content_main_size = {
                 let child_available_space = Size::MIN_CONTENT.with_cross(dir, cross_axis_available_space);
 

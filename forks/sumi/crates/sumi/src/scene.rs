@@ -1825,7 +1825,7 @@ impl TransformationMatrix {
 
     /// The smallest bounds that contain `bounds` once it is transformed.
     #[inline] // mirin: asked of every sprite a copied drawing has
-    pub(crate) fn transform_bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    pub fn transform_bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         if *self == Self::unit() {
             return bounds;
         }
@@ -2118,6 +2118,24 @@ impl PaintedPath {
 
     pub fn tile_count(&self) -> usize {
         self.tiles.tiles().len()
+    }
+
+    /// mirin: the pixels it may paint.
+    pub fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
+        self.bounds.intersect(&self.paint.content_mask.bounds)
+    }
+
+    /// mirin: whether it paints what `other` does, in the same place of its
+    /// scene's order.
+    pub fn draws_same(&self, other: &Self) -> bool {
+        self.order == other.order
+            && self.paint.bounds == other.paint.bounds
+            && self.paint.content_mask == other.paint.content_mask
+            && self.paint.color == other.paint.color
+            && self.paint.even_odd == other.paint.even_odd
+            && (Rc::ptr_eq(&self.tiles, &other.tiles)
+                || self.tiles.tiles() == other.tiles.tiles()
+                    && self.tiles.curves() == other.tiles.curves())
     }
 
     pub fn append_to(
