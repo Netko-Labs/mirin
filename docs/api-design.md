@@ -180,6 +180,7 @@ and versions wherever a release number was accepted. `createUpdater` and
 `useUpdater` are the flow on top, so an app only draws the button.
 `mirin-metal build --version`, `keygen` and `release --github` are the
 publisher's half, and `packagedVersion` is the version a build was given.
+`mirin-metal build --aot` (2026-12-23) is opt-in, while Bun calls it experimental.
 The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`
