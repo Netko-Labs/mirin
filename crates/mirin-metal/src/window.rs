@@ -253,7 +253,7 @@ pub(crate) struct RootView {
     /// The caret's blink (`caret/blink.rs`), and the timer for its next
     /// change while it holds shown or hidden.
     pub(crate) caret_blink: crate::caret::blink::Blink,
-    pub(crate) caret_timer: Option<sumi::Task<()>>,
+    pub(crate) caret_wake: crate::caret::wake::Wake,
 }
 
 /// A view with `onKeyDown`: its focus, and whether it still has to take it.
@@ -316,7 +316,7 @@ impl RootView {
             group: None,
             pulses: crate::pulse::Pulses::default(),
             caret_blink: crate::caret::blink::Blink::default(),
-            caret_timer: None,
+            caret_wake: Default::default(),
         };
         view.boundaries.sync(None, &view.tree, false, cx);
         view.focus.sync(&view.tree, cx);
@@ -552,24 +552,6 @@ impl RootView {
     }
 }
 
-impl RootView {
-    /// Sumi presents each fade. Wake the view only at the next phase.
-    fn schedule_caret(&mut self, cx: &mut Context<Self>) {
-        use crate::caret::blink::Next;
-        match self.caret_blink.end() {
-            Next::At(delay) | Next::FadeUntil(delay) => {
-                // A new timer drops (cancels) the one before it.
-                self.caret_timer = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(delay).await;
-                    // The window may be gone by then: nothing to render.
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                }));
-            }
-            Next::Rest => self.caret_timer = None,
-        }
-    }
-}
-
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The tree is immutable per frame; hold a reference so input state can
@@ -596,7 +578,7 @@ impl Render for RootView {
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);
-        self.schedule_caret(cx);
+        self.caret_wake.set(self.caret_blink.end(), cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);

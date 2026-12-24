@@ -19,7 +19,7 @@
 //! 2.2.2).
 //!
 //! Sumi presents a fading quad at the display rate (`Next::FadeUntil`).
-//! Only transitions between fades and holds wake the view on a timer.
+//! Only transitions between fades and holds wake the view (`wake.rs`).
 //! Under Reduce Motion (`pulse::reduced`) there is no fade. The caret
 //! blinks twice as a hard on and off at the same rhythm, then stays.
 //! With the host's caret blink off (`{"caretBlink":
