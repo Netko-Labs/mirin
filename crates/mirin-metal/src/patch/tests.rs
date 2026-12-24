@@ -54,7 +54,7 @@ fn children(node: &NodeSpec, id: &str) -> Vec<String> {
 
 fn text_of(node: &NodeSpec, id: &str) -> String {
     match node {
-        NodeSpec::Text { props, children } if props.id.as_deref() == Some(id) => children.concat(),
+        NodeSpec::Text { props, words } if props.id.as_deref() == Some(id) => words.to_string(),
         NodeSpec::View { children, .. } => children.iter().map(|c| text_of(c, id)).collect(),
         _ => String::new(),
     }

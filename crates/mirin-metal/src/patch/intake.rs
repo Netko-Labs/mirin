@@ -113,7 +113,8 @@ fn lines() -> Vec<String> {
 fn screens_that_come_and_go() {
     const ROUNDS: usize = 60;
     let lines = Arc::new(lines());
-    let (send, read) = mpsc::sync_channel(0);
+    let (send, read) = mpsc::channel();
+    let (done, idle) = mpsc::channel::<()>();
     let written = Arc::clone(&lines);
     let reader = std::thread::spawn(move || {
         for line in (0..ROUNDS).flat_map(|_| written.iter()) {
@@ -124,6 +125,8 @@ fn screens_that_come_and_go() {
                 Line::Tree(parse_tree(line).expect("a driver's tree"))
             };
             send.send((message, started.elapsed())).unwrap();
+            // A person switches tabs once a frame is up: no line is read while another is applied.
+            idle.recv().unwrap();
         }
     });
     let mut document = Document::new(NodeSpec::empty());
@@ -146,6 +149,7 @@ fn screens_that_come_and_go() {
         for (stage, time) in stages.iter_mut().zip([parse, apply, started.elapsed()]) {
             stage.push(time);
         }
+        done.send(()).unwrap();
     }
     reader.join().unwrap();
     for (line, stages) in lines.iter().zip(times) {

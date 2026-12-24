@@ -34,7 +34,7 @@ pub(crate) use counts::take_counts;
 
 use crate::patch::Document;
 use crate::render::render_view;
-use crate::tree::{NodeSpec, ViewProps};
+use crate::tree::{Look, NodeSpec, ViewProps};
 use crate::window::RootView;
 
 /// The fewest nodes a subtree has to be worth keeping: each kept subtree
@@ -76,7 +76,7 @@ struct Traits {
 }
 
 impl Traits {
-    fn of_view(props: &ViewProps, children: &[NodeSpec]) -> Traits {
+    fn of_view(props: &Look<ViewProps>, children: &[NodeSpec]) -> Traits {
         Traits {
             pure: pure_view(props, children),
             movable: !props.on_layout,
@@ -336,7 +336,7 @@ fn enabled() -> bool {
 /// Whether a view renders from its own props alone (its children are
 /// checked separately): nothing it draws reads renderer-side state that
 /// changes without its content changing or GPUI notifying it.
-pub(crate) fn pure_view(props: &ViewProps, children: &[NodeSpec]) -> bool {
+pub(crate) fn pure_view(props: &Look<ViewProps>, children: &[NodeSpec]) -> bool {
     !(props.focusable
         || props.focus_group
         || props.focus_trap
@@ -370,7 +370,7 @@ fn node_at<'a>(root: &'a NodeSpec, path: &[u32]) -> Option<&'a NodeSpec> {
 
 /// A retained subtree for the view `props`, when it is one.
 pub(crate) fn boundary(
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     view: &mut RootView,
     cx: &mut Context<RootView>,
 ) -> Option<AnyElement> {

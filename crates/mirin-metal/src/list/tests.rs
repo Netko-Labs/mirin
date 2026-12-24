@@ -10,7 +10,7 @@ use crate::patch::{Document, PatchOp};
 fn text(value: &str) -> NodeSpec {
     NodeSpec::Text {
         props: Default::default(),
-        children: vec![value.to_string()],
+        words: value.into(),
     }
 }
 
@@ -18,20 +18,20 @@ fn rows(values: &[&str]) -> Vec<NodeSpec> {
     values.iter().map(|value| text(value)).collect()
 }
 
-fn view(props: ViewProps, children: Vec<NodeSpec>) -> NodeSpec {
+fn view(props: impl Into<Look<ViewProps>>, children: Vec<NodeSpec>) -> NodeSpec {
     NodeSpec::View {
-        props: Box::new(props),
+        props: props.into(),
         children,
     }
 }
 
-fn scroll_view() -> ViewProps {
-    ViewProps {
-        id: Some("list".into()),
+fn scroll_view() -> Look<ViewProps> {
+    let props = ViewProps {
         scroll: true,
         padding: 4.0,
         ..ViewProps::default()
-    }
+    };
+    Look::named("list", props)
 }
 
 /// Give every row the lists hold a height, to see which lose it.
@@ -57,17 +57,14 @@ fn holds_the_trees_rows(lists: &HashMap<String, VirtualList>, id: &str, doc: &Do
 #[test]
 fn direct_sets_change_the_rows_a_full_sync_would() {
     let row = |id: &str, height: f32| {
-        view(
-            ViewProps {
-                id: Some(id.to_owned()),
-                height: Some(height),
-                ..ViewProps::default()
-            },
-            Vec::new(),
-        )
+        let props = ViewProps {
+            height: Some(height),
+            ..ViewProps::default()
+        };
+        view(Look::named(id, props), Vec::new())
     };
     let set = |id: &str, height| PatchOp::Set {
-        id: id.to_owned(),
+        id: id.into(),
         node: Box::new(row(id, height)),
     };
     let rows: Vec<_> = (0..80).map(|i| row(&i.to_string(), 30.0)).collect();
@@ -102,9 +99,9 @@ fn direct_sets_change_the_rows_a_full_sync_would() {
     measure(&direct);
     let moved = doc
         .apply(vec![PatchOp::Move {
-            id: "79".to_string(),
-            parent: "list".to_string(),
-            before: Some("75".to_string()),
+            id: "79".into(),
+            parent: "list".into(),
+            before: Some("75".into()),
         }])
         .unwrap();
     assert!(moved.set_slots.is_empty());
@@ -196,13 +193,8 @@ fn a_list_holds_the_trees_rows_however_they_changed() {
 
 #[test]
 fn a_patch_that_fails_leaves_every_height() {
-    let row = |i: usize| {
-        let props = ViewProps {
-            id: Some(format!("row{i}")),
-            ..ViewProps::default()
-        };
-        view(props, Vec::new())
-    };
+    let named = |id: &str| Look::named(id, ViewProps::default());
+    let row = |i: usize| view(named(&format!("row{i}")), Vec::new());
     let mut doc = Document::new(view(scroll_view(), (0..80).map(row).collect()));
     let mut lists = HashMap::new();
     sync(&mut lists, &doc, None);
@@ -223,10 +215,7 @@ fn a_patch_that_fails_leaves_every_height() {
 /// A patch elsewhere shifts a list without bringing it in line again.
 #[test]
 fn a_list_finds_its_rows_after_a_sibling_came_before_it() {
-    let id = |id: &str| ViewProps {
-        id: Some(id.into()),
-        ..ViewProps::default()
-    };
+    let id = |id: &str| Look::named(id, ViewProps::default());
     let row = |i: usize| view(id(&format!("row{i}")), Vec::new());
     let list = view(
         scroll_view(),
@@ -252,12 +241,11 @@ fn what_a_changed_row_costs_a_long_list() {
     const ROWS: usize = 5000;
     let row = |index: usize, lit: bool| {
         let props = ViewProps {
-            id: Some(format!("row{index}")),
             height: Some(26.0),
             background: lit.then(|| "#1e3a8a".to_string()),
             ..ViewProps::default()
         };
-        view(props, Vec::new())
+        view(Look::named(format!("row{index}"), props), Vec::new())
     };
     let mut doc = Document::new(view(
         scroll_view(),

@@ -24,6 +24,8 @@ url = "2"
 futures = "0.3"
 # The engine's startup milestones in the trace (src/trace.rs; already in sumi's tree).
 log = "0.4"
+# The hasher of the index of nodes (src/patch/index.rs); already in sumi's tree.
+rustc-hash = "2"
 # The family names of the fonts an app bundles (src/app_fonts.rs); the
 # version the engine already builds.
 ttf-parser = "0.25"

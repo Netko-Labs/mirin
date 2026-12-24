@@ -7,6 +7,9 @@ use serde::Deserialize;
 
 mod access;
 mod kinds;
+mod look;
+pub(crate) mod read;
+mod short;
 pub(crate) mod tagged;
 
 pub use crate::dots::DotsProps;
@@ -14,6 +17,8 @@ pub use crate::embed::EmbedProps;
 pub use crate::grid::GridTrack;
 pub use crate::text_grid::TextGridProps;
 pub use access::{AccessProps, AccessValue, Orientation, Tristate};
+pub use look::Look;
+pub use short::{NodeId, Words};
 
 /// One node in the UI tree. The JSON shape is React-element-like:
 /// `{"type":"view","props":{...},"children":[...]}`.
@@ -26,18 +31,17 @@ pub use access::{AccessProps, AccessValue, Orientation, Tristate};
 )]
 pub enum NodeSpec {
     View {
-        /// Boxed: views carry far more props than the other node types.
         #[serde(default)]
-        props: Box<ViewProps>,
+        props: Look<ViewProps>,
         #[serde(default)]
         children: Vec<NodeSpec>,
     },
     Text {
         #[serde(default)]
-        props: TextProps,
-        /// A text node's children are its string content, concatenated.
-        #[serde(default)]
-        children: Vec<String>,
+        props: Look<TextProps>,
+        /// A text node's `children` are its string content, concatenated.
+        #[serde(default, rename = "children", deserialize_with = "read::concatenated")]
+        words: Words,
     },
     /// A single- or multi-line text field. Editing state (buffer, caret,
     /// selection, focus) lives in the renderer; the driver receives
@@ -63,7 +67,7 @@ impl NodeSpec {
     /// A view with nothing in it (what a hidden window is left holding).
     pub(crate) fn empty() -> Self {
         NodeSpec::View {
-            props: Box::default(),
+            props: Look::default(),
             children: Vec::new(),
         }
     }
@@ -124,9 +128,6 @@ pub struct ImageProps {
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct ViewProps {
-    /// Stable identity; required for interaction (`onPress`, `hoverBackground`)
-    /// and for scrolling, which keeps per-element state.
-    pub id: Option<String>,
     pub direction: Direction,
     pub gap: f32,
     pub padding: f32,
@@ -392,8 +393,6 @@ pub struct DragFiles {
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct TextProps {
-    /// Stable identity, only to address the node in a patch (`patch/`).
-    pub id: Option<String>,
     /// Text color, `#RGB`, `#RRGGBB`, or `#RRGGBBAA`.
     pub color: Option<String>,
     /// Font size in pixels.
@@ -754,6 +753,10 @@ pub enum Weight {
 
 /// Parse a UI tree from its JSON envelope.
 pub fn parse_tree(json: &str) -> Result<NodeSpec, serde_json::Error> {
+    let mut reader = read::Reader::new(json);
+    if let Some(tree) = reader.node().filter(|_| reader.is_done()) {
+        return Ok(tree);
+    }
     serde_json::from_str(json)
 }
 
@@ -803,7 +806,7 @@ pub(crate) fn collect_scroll_ids(node: &NodeSpec, out: &mut std::collections::Ha
     if let NodeSpec::View { props, children } = node {
         if props.scroll || props.scroll_x {
             if let Some(id) = &props.id {
-                out.insert(id.clone());
+                out.insert(id.to_string());
             }
         }
         for child in children {
@@ -817,7 +820,7 @@ pub(crate) fn collect_key_ids(node: &NodeSpec, out: &mut Vec<String>) {
     if let NodeSpec::View { props, children } = node {
         if props.on_key_down {
             if let Some(id) = &props.id {
-                out.push(id.clone());
+                out.push(id.to_string());
             }
         }
         for child in children {

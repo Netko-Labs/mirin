@@ -1,5 +1,5 @@
 use super::{props as parse, Fields};
-use crate::patch::ops::{general, grid_sets, parse_patch};
+use crate::patch::ops::{compact, general, parse_patch};
 use crate::text_grid::{GridSpan, TextGridProps};
 
 const PROPS: &str = r##"{"id":"9","columns":80,"cellWidth":8.5,"cellHeight":18,"lines":[[{"x":0,"width":4,"text":"abc "},{"x":4,"width":2,"text":"界","color":"#def","background":"#123456","bold":true,"italic":true}]],"size":13,"color":"#eee"}"##;
@@ -38,7 +38,7 @@ fn escaped_text_and_independent_styles_stay_on_the_compact_path() {
                 r#"{{"id":"9","columns":5,"cellWidth":8,"cellHeight":18,"lines":[{row}]}}"#
             );
             let wire = patch(&props);
-            assert_eq!(grid_sets(&wire).unwrap(), general(&wire).unwrap());
+            assert_eq!(compact(&wire).unwrap(), general(&wire).unwrap());
         }
     }
 }
@@ -50,7 +50,7 @@ fn opacity_at_the_end_of_a_grid_keeps_the_decoded_rows() {
     assert_eq!(tail, "");
     assert_eq!(value.opacity, Some(0.75));
     assert_eq!(
-        grid_sets(&patch(&alpha)).unwrap(),
+        compact(&patch(&alpha)).unwrap(),
         general(&patch(&alpha)).unwrap()
     );
 }
@@ -104,7 +104,7 @@ fn a_complete_grid_matches_serde_including_the_exact_end_of_the_object() {
         );
         assert_eq!(rest, "},");
         let line = patch(&props);
-        assert_eq!(grid_sets(&line).unwrap(), general(&line).unwrap());
+        assert_eq!(compact(&line).unwrap(), general(&line).unwrap());
     }
 }
 
@@ -135,7 +135,7 @@ fn blank_simple_and_styled_rows_can_share_one_set() {
         assert_eq!(tail, "");
         assert_eq!(parsed, serde_json::from_str(&props).unwrap());
         assert_eq!(
-            grid_sets(&patch(&props)).unwrap(),
+            compact(&patch(&props)).unwrap(),
             general(&patch(&props)).unwrap()
         );
     }

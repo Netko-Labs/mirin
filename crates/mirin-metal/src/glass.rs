@@ -38,7 +38,7 @@
 use serde::Deserialize;
 use sumi::{canvas, prelude::*, px, AnyElement, GlassMaterial, ScrollHandle, Window};
 
-use crate::tree::ViewProps;
+use crate::tree::{Look, ViewProps};
 
 /// Names the protocol's `glass` in the host binary, for drivers that look.
 pub const GLASS_MARKER: &str = "MIRIN_METAL_GLASS";
@@ -73,7 +73,7 @@ pub(crate) use macos::{update_backdrop, Backdrop};
 
 /// The fraction of a view's fallback fill to draw over its material.
 pub(crate) fn background_alpha(
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     window: &Window,
     _view: &crate::window::RootView,
 ) -> f32 {
@@ -86,7 +86,7 @@ pub(crate) fn background_alpha(
     #[cfg(target_os = "macos")]
     if _view.backdrop.drawing()
         && matches!(_view.tree.tree().as_ref(),
-        crate::tree::NodeSpec::View { props: root, .. } if std::ptr::eq(root.as_ref(), props))
+        crate::tree::NodeSpec::View { props: root, .. } if std::ptr::eq(root, props))
     {
         if props.material_tint == Some(false) {
             return 0.0;

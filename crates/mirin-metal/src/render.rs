@@ -16,8 +16,8 @@ use crate::input::render_input;
 use crate::media::{render_image, render_svg};
 use crate::press::DragAction;
 use crate::tree::{
-    parse_color, Align, Cursor, Direction, Justify, NodeSpec, TextAlign, TextProps, ViewProps,
-    Weight,
+    parse_color, Align, Cursor, Direction, Justify, Look, NodeSpec, TextAlign, TextProps,
+    ViewProps, Weight,
 };
 use crate::window::RootView;
 
@@ -53,12 +53,12 @@ pub(crate) fn render_node(
             render_view(props, children, view, window, cx)
         }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        NodeSpec::Text { props, children } if window.is_a11y_active() && props.id.is_some() => {
+        NodeSpec::Text { props, words } if window.is_a11y_active() && props.id.is_some() => {
             let id = props.id.as_ref().unwrap();
-            let mut label = render_text(props, children)
-                .id(ElementId::Name(id.clone().into()))
+            let mut label = render_text(props, words)
+                .id(ElementId::Name(id.to_string().into()))
                 .role(sumi::Role::Label)
-                .aria_value(children.concat());
+                .aria_value(words.to_string());
             if let (Some(color), Some(group)) = (
                 props.hover_color.as_deref().and_then(parse_color),
                 view.text_group.as_ref(),
@@ -73,11 +73,9 @@ pub(crate) fn render_node(
             Some(element) => element,
             None => render_view(props, children, view, window, cx),
         },
-        NodeSpec::Text { props, children } => looks::text_hover(
-            render_text(props, children),
-            props,
-            view.text_group.as_ref(),
-        ),
+        NodeSpec::Text { props, words } => {
+            looks::text_hover(render_text(props, words), props, view.text_group.as_ref())
+        }
         NodeSpec::Input { props } => render_input(props, view, window, cx),
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
@@ -255,7 +253,7 @@ fn place_view(mut element: Div, place: &crate::motion::Place) -> Div {
 }
 
 pub(crate) fn render_view(
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     children: &[NodeSpec],
     view: &mut RootView,
     window: &mut Window,
@@ -269,7 +267,7 @@ pub(crate) fn render_view(
 }
 
 fn render_view_content(
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     children: &[NodeSpec],
     view: &mut RootView,
     window: &mut Window,
@@ -738,7 +736,7 @@ pub(crate) fn watches_layout(node: &NodeSpec) -> bool {
 /// The id a node carries, if any (views may omit one; inputs always have one).
 pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
     match node {
-        NodeSpec::View { props, .. } => props.id.clone(),
+        NodeSpec::View { props, .. } => props.id.as_deref().map(str::to_owned),
         NodeSpec::Text { .. }
         | NodeSpec::Svg { .. }
         | NodeSpec::Image { .. }
@@ -749,8 +747,8 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
     }
 }
 
-fn render_text(props: &TextProps, children: &[String]) -> Div {
-    let text = SharedString::from(children.concat());
+fn render_text(props: &TextProps, words: &str) -> Div {
+    let text = SharedString::from(words.to_owned());
     let mut element = match props.tab_size {
         // Its own tab stops (a text that mirrors a field's: docs/metal.md, "Tab stops").
         Some(tab_size) => div().child(StyledText::new(text).with_tab_size(tab_size)),

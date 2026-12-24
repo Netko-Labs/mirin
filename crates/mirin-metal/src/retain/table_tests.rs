@@ -69,7 +69,7 @@ fn patch(before: &[usize], after: &[usize]) -> Vec<PatchOp> {
     let mut ops: Vec<PatchOp> = (0..after.len())
         .filter(|&pid| before[pid] != after[pid])
         .map(|pid| PatchOp::Set {
-            id: format!("m{pid}t"),
+            id: format!("m{pid}t").into(),
             node: Box::new(
                 parse_tree(&figure_text(
                     &format!("m{pid}t"),
@@ -87,7 +87,7 @@ fn patch(before: &[usize], after: &[usize]) -> Vec<PatchOp> {
             let mut props = row_props(pid, index % 2 == 1);
             props = props.replacen(",}", "}", 1);
             ops.push(PatchOp::Set {
-                id: format!("r{pid}"),
+                id: format!("r{pid}").into(),
                 node: Box::new(parse_tree(&props).expect("row props parse")),
             });
         }
@@ -105,9 +105,9 @@ fn patch(before: &[usize], after: &[usize]) -> Vec<PatchOp> {
     for (index, &pid) in new.iter().enumerate().filter(|&(index, _)| moved[index]) {
         let next = (index + 1..new.len()).find(|&after| !moved[after]);
         ops.push(PatchOp::Move {
-            id: format!("r{pid}"),
+            id: format!("r{pid}").into(),
             parent: "rows".into(),
-            before: next.map(|after| format!("r{}", new[after])),
+            before: next.map(|after| format!("r{}", new[after]).into()),
         });
     }
     ops

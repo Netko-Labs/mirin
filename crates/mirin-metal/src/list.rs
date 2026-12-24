@@ -29,7 +29,7 @@ use sumi::{div, list, prelude::*, px, AnyElement, App, Context, Div, ListState};
 
 use crate::patch::Document;
 use crate::render::{node_id, record_child_bounds, render_node, watches_layout};
-use crate::tree::{NodeSpec, ViewProps};
+use crate::tree::{Look, NodeSpec, ViewProps};
 use crate::window::RootView;
 
 /// How far beyond the viewport rows are laid out, so fast scrolls stay filled.
@@ -153,7 +153,7 @@ impl VirtualList {
 /// with the rows, as padding inside a CSS scroll container does.
 pub(crate) fn render_list(
     mut container: Div,
-    props: &ViewProps,
+    props: &Look<ViewProps>,
     view: &mut RootView,
     cx: &mut Context<RootView>,
 ) -> AnyElement {

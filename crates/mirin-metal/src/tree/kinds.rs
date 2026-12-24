@@ -4,7 +4,7 @@ use serde::de::Deserializer;
 use serde::Deserialize;
 
 use super::tagged::{self, Tagged};
-use super::NodeSpec;
+use super::{read, Look, NodeSpec, TextProps, ViewProps, Words};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -21,11 +21,20 @@ pub(crate) enum Kind {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Parent<P, C> {
+struct View {
     #[serde(default)]
-    props: P,
-    #[serde(default = "Vec::new")]
-    children: Vec<C>,
+    props: Look<ViewProps>,
+    #[serde(default)]
+    children: Vec<NodeSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Text {
+    #[serde(default)]
+    props: Look<TextProps>,
+    #[serde(default, rename = "children", deserialize_with = "read::concatenated")]
+    words: Words,
 }
 
 #[derive(Deserialize)]
@@ -47,12 +56,12 @@ impl<'de> Tagged<'de> for NodeSpec {
     fn fields<D: Deserializer<'de>>(kind: Kind, rest: D) -> Result<Self, D::Error> {
         Ok(match kind {
             Kind::View => {
-                let Parent { props, children } = Parent::deserialize(rest)?;
+                let View { props, children } = View::deserialize(rest)?;
                 NodeSpec::View { props, children }
             }
             Kind::Text => {
-                let Parent { props, children } = Parent::deserialize(rest)?;
-                NodeSpec::Text { props, children }
+                let Text { props, words } = Text::deserialize(rest)?;
+                NodeSpec::Text { props, words }
             }
             Kind::Input => {
                 let Leaf { props } = Leaf::deserialize(rest)?;

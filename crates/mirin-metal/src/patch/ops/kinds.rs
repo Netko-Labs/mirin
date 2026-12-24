@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::PatchOp;
 use crate::tree::tagged::{self, Tagged};
-use crate::tree::NodeSpec;
+use crate::tree::{NodeId, NodeSpec};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -19,31 +19,31 @@ pub(crate) enum Kind {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Insert {
-    parent: String,
+    parent: NodeId,
     #[serde(default)]
-    before: Option<String>,
+    before: Option<NodeId>,
     node: Box<NodeSpec>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Move {
-    id: String,
-    parent: String,
+    id: NodeId,
+    parent: NodeId,
     #[serde(default)]
-    before: Option<String>,
+    before: Option<NodeId>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Remove {
-    id: String,
+    id: NodeId,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Set {
-    id: String,
+    id: NodeId,
     node: Box<NodeSpec>,
 }
 
