@@ -3,6 +3,7 @@
 mod grid;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod grid_replay;
+mod kinds;
 #[cfg(test)]
 mod mixed;
 
@@ -14,7 +15,12 @@ use crate::tree::NodeSpec;
 /// (`NodeSpec::key`); `before` names the sibling a node goes in front of,
 /// none for the end.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(
+    tag = "op",
+    rename_all = "lowercase",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum PatchOp {
     /// A new subtree under the view `parent`. Every id in it must be new.
     Insert {

@@ -2619,6 +2619,14 @@ row, repeating screens and unique redraws. The [Bun 1.5 replay](metal/engine.md#
 compares the two release hosts on the same commands and reports parsing
 separately from scene construction. No new host capability is required.
 
+Write a node's `type` and an op's `op` first, as both drivers do. The
+host then reads the rest straight into that kind (`src/tree/tagged.rs`).
+A tag that comes later is taken too, but serde has to copy everything
+inside the node to find it, once for each view around it.
+`cargo test --locked --release --lib patch::intake -- --ignored
+--nocapture` measures a screen that comes and goes whole: reading,
+applying and freeing it.
+
 For prop-only commits the driver skips move planning. The host keeps a
 checked child offset in the ID index, falls back to an ID scan after a
 shift and drops the index on rollback. A successful batch of at most
