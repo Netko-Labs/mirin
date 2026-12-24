@@ -6,12 +6,12 @@
  *     <TextInput value={sql} onChangeText={setSql} multiline />
  *   </View>
  *
- * They are the renderer's host element types; only this renderer can mount
- * them. As in React Native, most are not functions: a function would cost
- * React a second fiber for every element on screen.
+ * They resolve to the renderer's host element types; only this renderer can
+ * mount them. In production, `jsx` passes props through without the extra
+ * copy that `createElement` would make for every host element.
  */
 
-import { createContext, type ExoticComponent, type ReactElement, useContext } from "react";
+import { createContext, type ReactElement, useContext } from "react";
 import { jsx } from "react/jsx-runtime";
 import type {
   DotsProps,
@@ -49,16 +49,13 @@ const host =
     : (type: string, props: object): ReactElement =>
         hostJsx(type, Object.hasOwn(props, "key") ? { ...props } : props);
 
-/**
- * A host type as the component of its elements. Type-only cast: at run time
- * it is the type's name, which JSX takes as it takes a component.
- */
-const hostComponent = <Props>(type: string): ExoticComponent<Props> =>
-  type as unknown as ExoticComponent<Props>;
+export function View(props: ViewProps): ReactElement {
+  return host(VIEW_TYPE, props);
+}
 
-export const View: ExoticComponent<ViewProps> = hostComponent(VIEW_TYPE);
-
-export const Text: ExoticComponent<TextProps> = hostComponent(TEXT_TYPE);
+export function Text(props: TextProps): ReactElement {
+  return host(TEXT_TYPE, props);
+}
 
 /**
  * Props every `<TextInput>` below it takes unless it passes its own, as a theme gives
@@ -88,16 +85,26 @@ export function ScrollView(props: ViewProps): ReactElement {
 }
 
 /** A vector icon from inline SVG markup, tinted with `color`. */
-export const Svg: ExoticComponent<SvgProps> = hostComponent(SVG_TYPE);
+export function Svg(props: SvgProps): ReactElement {
+  return host(SVG_TYPE, props);
+}
 
 /** A raster image from a local file. */
-export const Image: ExoticComponent<ImageProps> = hostComponent(IMAGE_TYPE);
+export function Image(props: ImageProps): ReactElement {
+  return host(IMAGE_TYPE, props);
+}
 
 /** A row or field of dots, drawn by the host in one paint (see `DotsProps`). */
-export const Dots: ExoticComponent<DotsProps> = hostComponent(DOTS_TYPE);
+export function Dots(props: DotsProps): ReactElement {
+  return host(DOTS_TYPE, props);
+}
 
 /** Text in fixed cells, drawn by the host in one paint (see `TextGridProps`). */
-export const TextGrid: ExoticComponent<TextGridProps> = hostComponent(TEXT_GRID_TYPE);
+export function TextGrid(props: TextGridProps): ReactElement {
+  return host(TEXT_GRID_TYPE, props);
+}
 
 /** What another process draws, such as a web page (see `EmbedProps`). */
-export const Embed: ExoticComponent<EmbedProps> = hostComponent(EMBED_TYPE);
+export function Embed(props: EmbedProps): ReactElement {
+  return host(EMBED_TYPE, props);
+}
