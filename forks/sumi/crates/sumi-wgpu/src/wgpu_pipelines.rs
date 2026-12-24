@@ -19,7 +19,6 @@ pub(crate) struct PipelineKey {
     pub surface_format: wgpu::TextureFormat,
     pub alpha_mode: wgpu::CompositeAlphaMode,
     pub dual_source_blending: bool,
-    pub uses_webgl_instance_data: bool,
     /// Whether the pass they draw in has a depth attachment
     /// (`wgpu_renderer.rs`'s `DEPTH_BUFFER_QUADS`): they test it then.
     pub depth: bool,
@@ -36,13 +35,9 @@ pub(crate) struct PipelineCache {
 
 impl PipelineCache {
     /// The bind group layouts every renderer and pipeline of the context uses.
-    pub fn layouts(
-        &self,
-        device: &wgpu::Device,
-        uses_webgl_instance_data: bool,
-    ) -> Arc<WgpuBindGroupLayouts> {
+    pub fn layouts(&self, device: &wgpu::Device) -> Arc<WgpuBindGroupLayouts> {
         self.layouts
-            .get_or_init(|| Arc::new(WgpuBindGroupLayouts::new(device, uses_webgl_instance_data)))
+            .get_or_init(|| Arc::new(WgpuBindGroupLayouts::new(device)))
             .clone()
     }
 
@@ -63,7 +58,7 @@ impl PipelineCache {
         }
         let set = Arc::new(WgpuPipelines {
             device: device.clone(),
-            layouts: self.layouts(device, key.uses_webgl_instance_data),
+            layouts: self.layouts(device),
             shaders: self.shaders.get_or_init(Default::default).clone(),
             key,
             quads: OnceLock::new(),
@@ -129,7 +124,6 @@ fn parse(device: &wgpu::Device, label: &str, source: &'static str) -> wgpu::Shad
 #[derive(Default)]
 struct Shaders {
     storage: OnceLock<wgpu::ShaderModule>,
-    webgl: OnceLock<wgpu::ShaderModule>,
     subpixel: OnceLock<wgpu::ShaderModule>,
     /// Modules being parsed on a background thread (`seed_shaders`).
     pending: Mutex<Option<sumi::Task<ParsedShaders>>>,
@@ -305,7 +299,7 @@ impl WgpuPipelines {
     }
 
     /// Upstream's guard (ZED-5G1): dual-source blending only when the device
-    /// really has the feature and the instance data is in storage buffers.
+    /// really has the feature.
     fn dual_source_blending(&self) -> bool {
         let device_has_feature = self
             .device
@@ -320,20 +314,14 @@ impl WgpuPipelines {
                 self.device.features(),
             );
         }
-        self.key.dual_source_blending && device_has_feature && !self.key.uses_webgl_instance_data
+        self.key.dual_source_blending && device_has_feature
     }
 
     fn module(&self) -> &wgpu::ShaderModule {
-        if self.key.uses_webgl_instance_data {
-            self.shaders
-                .webgl
-                .get_or_init(|| self.parse("gpui_shaders", crate::wgpu_renderer::WEBGL_SHADERS))
-        } else {
-            self.shaders.take_pending();
-            self.shaders.storage.get_or_init(|| {
-                self.parse("gpui_shaders", crate::wgpu_renderer::STORAGE_BUFFER_SHADERS)
-            })
-        }
+        self.shaders.take_pending();
+        self.shaders.storage.get_or_init(|| {
+            self.parse("gpui_shaders", crate::wgpu_renderer::STORAGE_BUFFER_SHADERS)
+        })
     }
 
     fn parse(&self, label: &str, source: &'static str) -> wgpu::ShaderModule {
