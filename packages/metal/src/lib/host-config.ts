@@ -147,7 +147,6 @@ export const hostConfig: HostConfig = {
       styleCount: -1,
       wire: undefined,
       held: 0,
-      fresh: 0,
     };
     if (type === SVG_TYPE) return { kind: "svg", props: props as SvgProps, ...base };
     if (type === IMAGE_TYPE) return { kind: "image", props: props as ImageProps, ...base };

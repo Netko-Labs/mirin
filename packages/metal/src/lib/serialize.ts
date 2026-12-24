@@ -28,7 +28,7 @@ import type {
   TextInstance,
   ViewInstance,
 } from "./instances.ts";
-import { ownText } from "./instances.ts";
+import { isDrawn, isOwnText, ownText } from "./instances.ts";
 import { serializeTextGrid, type TextGridNode } from "./text-grid-node.ts";
 import { viewHeadJson } from "./view-props.ts";
 import { wireCount, wireJson } from "./wire.ts";
@@ -374,9 +374,17 @@ const NO_ID = '{"id":""';
 export function wordsJson(node: TextInstance | RawTextInstance): string {
   if (node.kind === "raw") return quoted(node.text);
   const { children } = node.props;
-  if (typeof children === "string" && children !== "") return quoted(children);
-  if (typeof children === "number") return `"${children}"`;
-  return textStrings(node).map(quoted).join(",");
+  if (!Array.isArray(children) || !isOwnText(children)) {
+    if (typeof children === "string" && children !== "") return quoted(children);
+    return textStrings(node).map(quoted).join(",");
+  }
+  let words = "";
+  for (const child of children) {
+    if (!isDrawn(child)) continue;
+    const word = typeof child === "string" ? quoted(child) : `"${child}"`;
+    words = words === "" ? word : `${words},${word}`;
+  }
+  return words;
 }
 
 /** Text JSON writes as it is, between quotes. */

@@ -17,13 +17,15 @@ const KEPT = 32;
 /** Any handler: which one is never sent, only that there is one. */
 const HANDLER = Symbol("handler");
 
-interface Look {
+export interface Look {
   /** Its props but `style`, then its style's, as they were enumerated. */
   keys: string[];
   values: unknown[];
   styleKeys: string[];
   styleValues: unknown[];
   text: string;
+  /** Whether it has a handler, so that an event can name the node. */
+  isHeard: boolean;
   /** Where the look that came after it last time is kept: a list's items repeat theirs in order. */
   next: number;
 }
@@ -39,13 +41,13 @@ export class LookCache<Props extends object> {
   constructor(private readonly write: (props: Props) => string) {}
 
   /** What `props` look like, `style` being the style in them. */
-  text(props: Props, style: object | undefined): string {
+  find(props: Props, style: object | undefined): Look {
     const last = this.last;
     if (last !== null) {
       const next = this.looks[last.next];
       if (next !== undefined && isLook(next, props, style)) {
         this.last = next;
-        return next.text;
+        return next;
       }
     }
     for (let at = 0; at < this.looks.length; at += 1) {
@@ -53,16 +55,15 @@ export class LookCache<Props extends object> {
       if (!isLook(look, props, style)) continue;
       if (last !== null) last.next = at;
       this.last = look;
-      return look.text;
+      return look;
     }
-    const text = this.write(props);
-    const look = lookOf(props, style, text);
-    if (look === null) return text;
+    const look = lookOf(props, style, this.write(props));
+    if (!isKept(look)) return look;
     if (last !== null) last.next = this.oldest;
     this.looks[this.oldest] = look;
     this.oldest = (this.oldest + 1) % KEPT;
     this.last = look;
-    return text;
+    return look;
   }
 
   /** The host is told something else from now on: every look is written again. */
@@ -99,23 +100,41 @@ function isLook(look: Look, props: object, style: object | undefined): boolean {
   return count === keys.length;
 }
 
-/** The look to keep, or null when it has more in it than plain values, or is one node's own. */
-function lookOf(props: object, style: object | undefined, text: string): Look | null {
-  const look: Look = { keys: [], values: [], styleKeys: [], styleValues: [], text, next: 0 };
+function lookOf(props: object, style: object | undefined, text: string): Look {
+  const look: Look = {
+    keys: [],
+    values: [],
+    styleKeys: [],
+    styleValues: [],
+    text,
+    isHeard: false,
+    next: 0,
+  };
   for (const key in style) {
-    const value = (style as Values)[key];
-    if (typeof value === "object" && value !== null) return null;
     look.styleKeys.push(key);
-    look.styleValues.push(value);
+    look.styleValues.push((style as Values)[key]);
   }
   for (const key in props) {
     if (!isSaid(key)) continue;
     const value = (props as Values)[key];
-    if ((typeof value === "object" && value !== null) || OWN.has(key)) return null;
+    if (typeof value === "function") look.isHeard = true;
     look.keys.push(key);
     look.values.push(typeof value === "function" ? HANDLER : value);
   }
   return look;
+}
+
+/** Whether a look is kept: one of plain values only, that another node may have. */
+function isKept(look: Look): boolean {
+  return (
+    look.styleValues.every(isPlain) &&
+    look.values.every(isPlain) &&
+    !look.keys.some((key) => OWN.has(key))
+  );
+}
+
+function isPlain(value: unknown): boolean {
+  return typeof value !== "object" || value === null;
 }
 
 /** Props whose value is most often one node's own: keeping it would push out a look that repeats. */

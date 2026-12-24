@@ -34,8 +34,6 @@ interface InstanceBase extends PropCounts {
   wire: string | undefined;
   /** Which whole tree sent has it, by number (`lib/tree-sync.ts`); 0 when none does. */
   held: number;
-  /** The line it went to the host in, by number: its children went with it. */
-  fresh: number;
   /** Where it was in its parent's children before a reorder (`lib/tree-sync.ts`); -1 until one. */
   slot: number;
 }
@@ -43,6 +41,8 @@ interface InstanceBase extends PropCounts {
 export interface ViewInstance extends InstanceBase {
   kind: "view";
   props: ViewProps;
+  /** The line it went to the host in, by number (`lib/tree-sync.ts`): its children went with it. */
+  fresh: number;
 }
 
 export interface TextInstance extends InstanceBase {
@@ -124,11 +124,11 @@ export interface Container {
   /** Invoked after each commit; the renderer serializes and sends from here. */
   onCommit: () => void;
   /**
-   * Sends the host a line for node `id` (`ViewNode`, `InputNode`: a scroll,
+   * Sends the host a line for `node` (`ViewNode`, `InputNode`: a scroll,
    * the keyboard moved), after the tree that has it, to a host that takes
    * lines of `kind`.
    */
-  command?: (id: string, line: string, kind: CommandKind) => void;
+  command?: (node: HostInstance, line: string, kind: CommandKind) => void;
 }
 
 /** The line that moves the keyboard to node `id`, or back to the window from it. */
@@ -148,14 +148,10 @@ function editLine(id: string, command: FieldEditCommand): string {
 }
 
 /** Ask the host, through the root `node` is mounted in. */
-function ask(
-  node: { key: string; parent: HostParent | null },
-  line: string,
-  kind: CommandKind,
-): void {
+function ask(node: HostInstance, line: string, kind: CommandKind): void {
   let parent: HostParent | null = node.parent;
   while (parent && parent.kind !== "root") parent = parent.parent;
-  parent?.command?.(node.key, line, kind);
+  parent?.command?.(node, line, kind);
 }
 
 /**
@@ -221,7 +217,6 @@ export class TextNode implements TextInstance {
   wire: string | undefined = undefined;
   words: string | undefined = undefined;
   held = 0;
-  fresh = 0;
 
   constructor(
     public id: number,
@@ -242,7 +237,6 @@ export class InputNode implements InputInstance, TextInputHandle {
   styleCount = -1;
   wire: string | undefined = undefined;
   held = 0;
-  fresh = 0;
   base?: number;
   selectedIn?: number;
 
@@ -277,7 +271,6 @@ export class EmbedNode implements EmbedInstance, EmbedHandle {
   styleCount = -1;
   wire: string | undefined = undefined;
   held = 0;
-  fresh = 0;
 
   constructor(
     public id: number,
@@ -380,15 +373,24 @@ export function isOwnText(children: unknown): boolean {
 
 /** Whether two `<Text>`s' children are the same strings, or neither has its own. */
 export function isSameText(prev: unknown, next: unknown): boolean {
-  if (prev === next) return true;
+  if (prev === next || isSameList(prev, next)) return true;
   const before = ownText(prev);
   const after = ownText(next);
   if (before === null || after === null) return before === after;
   return before.length === after.length && before.every((text, at) => text === after[at]);
 }
 
+/** Whether two lists have the same strings and numbers, one by one. */
+function isSameList(prev: unknown, next: unknown): boolean {
+  if (!Array.isArray(prev) || !Array.isArray(next) || prev.length !== next.length) return false;
+  for (let at = 0; at < next.length; at += 1) {
+    if (prev[at] !== next[at] || typeof next[at] === "object") return false;
+  }
+  return true;
+}
+
 /** What React makes a string of: not `null`, a boolean or an empty string. */
-function isDrawn(child: unknown): child is string | number | bigint {
+export function isDrawn(child: unknown): child is string | number | bigint {
   const kind = typeof child;
   return (kind === "string" && child !== "") || kind === "number" || kind === "bigint";
 }
