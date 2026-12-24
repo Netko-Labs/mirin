@@ -17,6 +17,8 @@
 //! and a row a virtualized list has not laid out is first brought in by its
 //! index.
 
+// conventions: >300 lines — offsets told and taken; split when next touched
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -382,7 +384,7 @@ impl RootView {
                     // around the list shows the list meanwhile.
                     None => {
                         list.estimate();
-                        if let Some(row) = list.row_of(id) {
+                        if let Some(row) = list.row_of(view, id, &self.tree) {
                             reveal.came = Some(row <= list.state.logical_scroll_top().item_ix);
                             list.state.scroll_to_reveal_item(row);
                             moved = true;

@@ -31,11 +31,14 @@ pub fn list(
         style: StyleRefinement::default(),
         sizing_behavior: ListSizingBehavior::default(),
         content_origin_listener: None,
+        counts_unseen: None,
     }
 }
 
 // mirin: `List::on_content_origin`.
 type ContentOriginFn = dyn Fn(Point<Pixels>, &mut Window, &mut App) + 'static;
+// mirin: `List::count_unseen`.
+type CountsUnseenFn = dyn Fn(usize, &App) -> bool + 'static;
 
 /// A list element
 pub struct List {
@@ -44,6 +47,7 @@ pub struct List {
     style: StyleRefinement,
     sizing_behavior: ListSizingBehavior,
     content_origin_listener: Option<Box<ContentOriginFn>>, // mirin:
+    counts_unseen: Option<Box<CountsUnseenFn>>,            // mirin:
 }
 
 impl List {
@@ -62,6 +66,16 @@ impl List {
         listener: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.content_origin_listener = Some(Box::new(listener));
+        self
+    }
+
+    /// mirin: whether the item at an index may be counted rather than
+    /// measured while it is in the overdraw below the view. Measuring one
+    /// builds it for its height alone, and it is built again to show. Where
+    /// the items in view are all one height, one that may be counted has
+    /// that height until it shows; nothing on screen depends on it.
+    pub fn count_unseen(mut self, may_count: impl Fn(usize, &App) -> bool + 'static) -> Self {
+        self.counts_unseen = Some(Box::new(may_count));
         self
     }
 }
@@ -230,6 +244,29 @@ struct LayoutItemsResponse {
     max_item_width: Pixels,
     scroll_top: ListOffset,
     item_layouts: VecDeque<ItemLayout>,
+}
+
+/// mirin: the size of the items in view, while they are all one size.
+#[derive(Default)]
+struct InView {
+    size: Option<Size<Pixels>>,
+    count: usize,
+    varies: bool,
+}
+
+impl InView {
+    /// The first item is left out: a gap between items is above each but it.
+    fn add(&mut self, index: usize, size: Size<Pixels>) {
+        if index > 0 {
+            self.varies |= self.size.is_some_and(|seen| seen != size);
+            self.size = Some(size);
+            self.count += 1;
+        }
+    }
+
+    fn one_size(&self) -> Option<Size<Pixels>> {
+        self.size.filter(|_| self.count > 1 && !self.varies)
+    }
 }
 
 struct ItemLayout {
@@ -1074,6 +1111,7 @@ impl StateInner {
         available_height: Pixels,
         padding: &Edges<Pixels>,
         render_item: &mut RenderItemFn,
+        counts_unseen: Option<&CountsUnseenFn>, // mirin:
         window: &mut Window,
         cx: &mut App,
     ) -> LayoutItemsResponse {
@@ -1100,6 +1138,7 @@ impl StateInner {
         }
         let mut provisional = false;
         let mut rendered_focused_item = false;
+        let mut in_view = InView::default(); // mirin:
 
         let available_item_space = size(
             available_width.map_or(AvailableSpace::MaxContent, |width| {
@@ -1123,6 +1162,15 @@ impl StateInner {
                 && let Some(size) = item.size()
             {
                 (size, self.is_item_ready(item_index, cx))
+            } else if visible_height >= available_height
+                && let Some(size) = in_view.one_size()
+                && (item.size_hint() == Some(size)
+                    || counts_unseen.is_some_and(|may_count| may_count(item_index, cx)))
+            {
+                // mirin: `List::count_unseen`.
+                rendered_height += size.height;
+                measured_items.push_back(item.with_measurement(size, false));
+                continue;
             } else {
                 let mut element = render_item(item_index, window, cx);
                 let element_size = element.layout_as_root(available_item_space, window, cx);
@@ -1140,6 +1188,7 @@ impl StateInner {
                 }
 
                 if visible_height < available_height {
+                    in_view.add(item_index, element_size); // mirin:
                     item_layouts.push_back(ItemLayout {
                         index: item_index,
                         element,
@@ -1309,6 +1358,7 @@ impl StateInner {
         autoscroll: bool,
         render_item: &mut RenderItemFn,
         content_origin_listener: Option<&ContentOriginFn>, // mirin:
+        counts_unseen: Option<&CountsUnseenFn>,            // mirin:
         window: &mut Window,
         cx: &mut App,
     ) -> Result<LayoutItemsResponse, ListOffset> {
@@ -1326,6 +1376,7 @@ impl StateInner {
                 bounds.size.height,
                 &padding,
                 render_item,
+                counts_unseen,
                 window,
                 cx,
             );
@@ -1557,6 +1608,7 @@ impl Element for List {
                         available_height,
                         &padding,
                         &mut self.render_item,
+                        self.counts_unseen.as_deref(), // mirin:
                         window,
                         cx,
                     );
@@ -1651,6 +1703,7 @@ impl Element for List {
                 autoscroll,
                 &mut self.render_item,
                 listener,
+                self.counts_unseen.as_deref(), // mirin:
                 window,
                 cx,
             ) {
@@ -1822,6 +1875,64 @@ mod test {
         Pixels, Render, Styled, TestAppContext, VisualTestContext, Window, canvas, div, list,
         point, px, size,
     };
+
+    /// Which items a 60 px list with 100 px of overdraw builds in each of two
+    /// frames, the second scrolled by 20.
+    fn built(
+        cx: &mut TestAppContext,
+        heights: [f32; 2],
+        may_count: bool,
+    ) -> ([Vec<usize>; 2], ListState) {
+        struct TestView {
+            state: ListState,
+            heights: [f32; 2],
+            may_count: bool,
+            built: Rc<RefCell<Vec<usize>>>,
+        }
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let (heights, may_count) = (self.heights, self.may_count);
+                let built = self.built.clone();
+                list(self.state.clone(), move |ix, _, _| {
+                    built.borrow_mut().push(ix);
+                    div().h(px(heights[ix % 2])).w_full().into_any()
+                })
+                .count_unseen(move |_, _| may_count)
+                .size_full()
+            }
+        }
+        let cx = cx.add_empty_window();
+        let state = ListState::new(50, crate::ListAlignment::Top, px(100.));
+        let built = Rc::new(RefCell::new(Vec::new()));
+        let view = cx.new(|_| TestView {
+            state: state.clone(),
+            heights,
+            may_count,
+            built: built.clone(),
+        });
+        let mut frame = || {
+            cx.draw(point(px(0.), px(0.)), size(px(100.), px(60.)), |_, _| {
+                view.clone().into_any_element()
+            });
+            built.take()
+        };
+        let first = frame();
+        state.scroll_by(px(20.));
+        ([first, frame()], state)
+    }
+
+    // mirin: `List::count_unseen`.
+    #[sumi::test]
+    fn items_of_one_height_are_built_when_they_show(cx: &mut TestAppContext) {
+        let ([first, second], state) = built(cx, [20., 20.], true);
+        assert_eq!((first, second), (vec![0, 1, 2], vec![1, 2, 3]));
+        // 60 px of view and 100 of overdraw below, scrolled by 20.
+        assert_eq!(state.max_offset_for_scrollbar().y, px(180. - 60.));
+        let measured = [(0..8).collect(), vec![1, 2, 3, 8]];
+        assert_eq!(built(cx, [20., 20.], false).0, measured);
+        let (varied, _) = built(cx, [20., 25.], true);
+        assert_eq!(varied[0], (0..8).collect::<Vec<_>>());
+    }
 
     #[sumi::test]
     fn test_autoscroll_above_item_top_renders_items_above(cx: &mut TestAppContext) {

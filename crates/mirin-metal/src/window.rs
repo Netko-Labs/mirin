@@ -322,7 +322,7 @@ impl RootView {
         view.focus.sync(&view.tree, cx);
         view.sync_inputs(cx);
         view.sync_key_targets(cx);
-        crate::list::sync(&mut view.lists, &view.tree);
+        crate::list::sync(&mut view.lists, &view.tree, None);
         view.heights.sync(&view.tree);
         view.motions.sync(&view.tree);
         view
@@ -340,9 +340,8 @@ impl RootView {
         let old = Rc::clone(self.tree.tree());
         self.tree.replace(tree);
         self.boundaries.sync(Some(&old), &self.tree, false, cx);
-        drop(old);
         self.placeholder = false;
-        self.tree_changed(&Applied::everything(), cx);
+        self.tree_changed(&Applied::everything(), Some(&old), cx);
     }
 
     /// Change the tree in place (`patch/`) and reconcile input state with
@@ -358,8 +357,12 @@ impl RootView {
             .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
-            Ok(applied) => self.tree_changed(applied, cx),
-            Err(_) => self.tree_changed(&Applied::everything(), cx),
+            Ok(applied) => self.tree_changed(applied, None, cx),
+            Err(_) => {
+                // Rolled back: every generation is new, no node is.
+                let old = Rc::clone(self.tree.tree());
+                self.tree_changed(&Applied::everything(), Some(&old), cx)
+            }
         }
         applied.map(|_| ())
     }
@@ -368,7 +371,7 @@ impl RootView {
     /// heights, scroll views) in line with the tree as it now is: the parts
     /// a change may concern (`touched`), each a walk of the whole tree, and
     /// the fields whose props changed.
-    fn tree_changed(&mut self, applied: &Applied, cx: &mut App) {
+    fn tree_changed(&mut self, applied: &Applied, old: Option<&NodeSpec>, cx: &mut App) {
         let touched = applied.touched;
         if touched.contains(Touched::FOCUS) {
             self.focus.sync(&self.tree, cx);
@@ -386,7 +389,7 @@ impl RootView {
             self.sync_key_targets(cx);
         }
         self.image_errors.prune(|id| self.tree.contains(id));
-        // A list's rows are copies: a change inside them (its generation) needs them again.
+        // A list forgets the heights of rows that changed inside (its generation).
         let generation = self.tree.generation();
         if touched.contains(Touched::LISTS)
             || self
@@ -394,7 +397,7 @@ impl RootView {
                 .keys()
                 .any(|id| self.tree.subtree_generation(id) == generation)
         {
-            crate::list::sync_patch(&mut self.lists, &self.tree, applied);
+            crate::list::sync_patch(&mut self.lists, &self.tree, applied, old);
         }
         if touched.contains(Touched::HEIGHTS) {
             self.heights.sync(&self.tree);

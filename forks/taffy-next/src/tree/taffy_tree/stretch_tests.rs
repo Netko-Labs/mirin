@@ -8,6 +8,7 @@
 use super::*;
 use crate::style::{AlignItems, Direction, FlexDirection, FlexWrap, JustifyContent, Position};
 use crate::style_helpers::*;
+use crate::compute::flexbox::MEASURES_EVERY_MINIMUM;
 use crate::tree::cache::STRETCHED;
 use crate::{Dimension, LengthPercentage, LengthPercentageAuto, Rect};
 
@@ -403,4 +404,59 @@ fn a_row_with_an_item_sized_from_the_space_is_laid_out_again() {
             taffy.new_with_children(style, &[text]).unwrap()
         });
     }
+}
+
+/// Sizes down a column, for the items `page` leaves to their content.
+fn set_heights(taffy: &mut TaffyTree<usize>, random: &mut Random, node: NodeId) {
+    let mut style = taffy.style(node).unwrap().clone();
+    if random.one_in(2) {
+        style.size.height = length(random.range(4.0, 60.0));
+    }
+    if random.one_in(2) {
+        style.flex_shrink = 0.0;
+    }
+    if random.one_in(8) {
+        style.max_size.height = length(random.range(4.0, 60.0));
+    }
+    if random.one_in(12) {
+        style.min_size.height = length(random.range(4.0, 60.0));
+    }
+    if random.one_in(8) {
+        style.flex_basis = length(random.range(4.0, 60.0));
+    }
+    if random.one_in(12) {
+        style.aspect_ratio = Some(random.range(0.5, 2.0));
+    }
+    if random.one_in(12) {
+        style.flex_grow = 1.0;
+    }
+    taffy.set_style(node, style).unwrap();
+    for child in taffy.children(node).unwrap() {
+        set_heights(taffy, random, child);
+    }
+}
+
+#[test]
+fn a_minimum_that_clamps_nothing_is_not_measured() {
+    let laid_out = |seed: u64, width: f32, every: bool| {
+        let (mut taffy, root) = page(seed);
+        set_heights(&mut taffy, &mut Random(seed), root);
+        MEASURES_EVERY_MINIMUM.with(|measures| measures.set(every));
+        let measured = lay_out(&mut taffy, root, width);
+        MEASURES_EVERY_MINIMUM.with(|measures| measures.set(false));
+        let mut out = Vec::new();
+        layouts(&taffy, root, &mut out);
+        (out, measured)
+    };
+    let (mut some, mut all) = (0, 0);
+    for seed in 0..60 {
+        for width in [180.0, 420.5, 1100.0] {
+            let (skipping, measured) = laid_out(seed, width, false);
+            let (measuring, every) = laid_out(seed, width, true);
+            assert!(skipping == measuring, "seed {seed}, width {width}");
+            some += measured;
+            all += every;
+        }
+    }
+    assert!(some < all, "{some} of {all}");
 }

@@ -141,7 +141,7 @@ fn screens_that_come_and_go() {
         };
         let apply = started.elapsed();
         let started = Instant::now();
-        crate::list::sync_patch(&mut lists, &document, &applied);
+        crate::list::sync_patch(&mut lists, &document, &applied, None);
         let stages = &mut times[turn % lines.len()];
         for (stage, time) in stages.iter_mut().zip([parse, apply, started.elapsed()]) {
             stage.push(time);

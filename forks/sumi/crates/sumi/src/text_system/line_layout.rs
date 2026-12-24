@@ -552,6 +552,44 @@ struct LineLayoutCacheState {
     current_frame: FrameCache,
     // mirin: reset with both frames on a font change.
     grid: grid::GridLines,
+    resting: Resting<LineLayout>,                // mirin:
+    resting_wrapped: Resting<WrappedLineLayout>, // mirin:
+}
+
+/// mirin: how many lines rest before the ones that rested longest go.
+const RESTING_LINES: usize = 512;
+
+/// mirin: the lines last frame drew and this one did not, and those before
+/// them: a page that comes back (a tab, a menu) finds its texts here instead
+/// of shaping each again. Once `RESTING_LINES` came, the ones that rested
+/// through as many before go.
+struct Resting<T> {
+    late: FxHashMap<Arc<CacheKey>, Arc<T>>,
+    early: FxHashMap<Arc<CacheKey>, Arc<T>>,
+}
+
+impl<T> Default for Resting<T> {
+    fn default() -> Self {
+        Self {
+            late: FxHashMap::default(),
+            early: FxHashMap::default(),
+        }
+    }
+}
+
+impl<T> Resting<T> {
+    fn add(&mut self, lines: &mut FxHashMap<Arc<CacheKey>, Arc<T>>) {
+        if self.late.len() >= RESTING_LINES {
+            self.early = std::mem::take(&mut self.late);
+        }
+        self.late.extend(lines.drain());
+    }
+
+    fn take(&mut self, key: &dyn AsCacheKeyRef) -> Option<(Arc<CacheKey>, Arc<T>)> {
+        self.late
+            .remove_entry(key)
+            .or_else(|| self.early.remove_entry(key))
+    }
 }
 
 #[derive(Default)]
@@ -730,11 +768,14 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            resting,
+            resting_wrapped,
             .. // mirin: the grid cache belongs to the window.
         } = &mut *self.state.borrow_mut();
         std::mem::swap(previous_frame, current_frame);
-        current_frame.lines.clear();
-        current_frame.wrapped_lines.clear();
+        // mirin: what this frame used again has moved out of it.
+        resting.add(&mut current_frame.lines);
+        resting_wrapped.add(&mut current_frame.wrapped_lines);
         current_frame.used_lines.clear();
         current_frame.used_wrapped_lines.clear();
     }
@@ -760,6 +801,7 @@ impl LineLayoutCache {
             font_size,
             runs,
             wrap_width,
+            max_lines,
             force_width: None,
             tab_size,
         } as &dyn AsCacheKeyRef;
@@ -771,8 +813,9 @@ impl LineLayoutCache {
         drop(state);
 
         let mut state = self.state.borrow_mut();
-        let previous_frame_entry = state.previous_frame.wrapped_lines.remove_entry(key);
-        if let Some((key, layout)) = previous_frame_entry {
+        let kept = state.previous_frame.wrapped_lines.remove_entry(key);
+        let kept = kept.or_else(|| state.resting_wrapped.take(key)); // mirin:
+        if let Some((key, layout)) = kept {
             state
                 .current_frame
                 .wrapped_lines
@@ -800,7 +843,7 @@ impl LineLayoutCache {
                 wrap_width,
             });
             let key = Arc::new(CacheKey::new(
-                text, font_size, runs, wrap_width, None, tab_size,
+                text, font_size, runs, wrap_width, max_lines, None, tab_size,
             ));
 
             let mut state = self.state.borrow_mut();
@@ -834,6 +877,7 @@ impl LineLayoutCache {
             font_size,
             runs,
             wrap_width: None,
+            max_lines: None,
             force_width,
             tab_size,
         } as &dyn AsCacheKeyRef;
@@ -848,9 +892,11 @@ impl LineLayoutCache {
         let LineLayoutCacheState {
             previous_frame,
             current_frame,
+            resting,
             .. // mirin: the grid cache belongs to the window.
         } = &mut *state;
-        if let Some((key, layout)) = previous_frame.lines.remove_entry(key) {
+        let kept = previous_frame.lines.remove_entry(key);
+        if let Some((key, layout)) = kept.or_else(|| resting.take(key)) {
             current_frame.lines.insert(key.clone(), layout.clone());
             current_frame.used_lines.push(key);
             layout
@@ -875,6 +921,7 @@ impl LineLayoutCache {
                 text,
                 font_size,
                 runs,
+                None,
                 None,
                 force_width,
                 tab_size,
@@ -964,6 +1011,7 @@ struct CacheKey {
     font_size: Pixels,
     runs: SmallVec<[FontRun; 1]>,
     wrap_width: Option<Pixels>,
+    max_lines: Option<usize>, // mirin: where the wrapping stopped.
     force_width: Option<Pixels>,
     // mirin: tab stops. 0 for a text with no tab, so it is one entry whatever the size.
     tab_size: u32,
@@ -981,6 +1029,7 @@ impl CacheKey {
         font_size: Pixels,
         runs: &[FontRun],
         wrap_width: Option<Pixels>,
+        max_lines: Option<usize>,
         force_width: Option<Pixels>,
         tab_size: u32,
     ) -> Self {
@@ -989,6 +1038,7 @@ impl CacheKey {
             font_size,
             runs,
             wrap_width,
+            max_lines,
             force_width,
             tab_size,
         });
@@ -997,6 +1047,7 @@ impl CacheKey {
             font_size,
             runs: SmallVec::from(runs),
             wrap_width,
+            max_lines,
             force_width,
             tab_size,
             hash,
@@ -1010,6 +1061,7 @@ struct CacheKeyRef<'a> {
     font_size: Pixels,
     runs: &'a [FontRun],
     wrap_width: Option<Pixels>,
+    max_lines: Option<usize>,
     force_width: Option<Pixels>,
     tab_size: u32,
 }
@@ -1064,6 +1116,7 @@ impl AsCacheKeyRef for CacheKey {
             font_size: self.font_size,
             runs: self.runs.as_slice(),
             wrap_width: self.wrap_width,
+            max_lines: self.max_lines,
             force_width: self.force_width,
             tab_size: self.tab_size,
         }
@@ -1119,6 +1172,32 @@ mod tests {
         let state = text_system.line_layout_cache.state.borrow();
         let (key, _) = state.current_frame.lines.iter().next().unwrap();
         assert_eq!(key.text.as_ptr(), text.as_ptr());
+    }
+
+    // mirin: `Resting`.
+    #[test]
+    fn a_line_that_comes_back_is_not_laid_out_again() {
+        let cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
+        let runs = [FontRun {
+            len: 8,
+            font_id: FontId(0),
+        }];
+        let lay_out = |text: String, lines| {
+            cache.layout_wrapped_line(text, px(14.), &runs, Some(px(20.)), lines, 0)
+        };
+        let first = lay_out("line 000".into(), None);
+        cache.finish_frame();
+        for frame in 1..=2 * RESTING_LINES {
+            lay_out(format!("line {frame:03}"), None);
+            cache.finish_frame();
+            if frame == RESTING_LINES {
+                assert!(Arc::ptr_eq(&first, &lay_out("line 000".into(), None)));
+                // Fewer lines of it are other work.
+                assert!(!Arc::ptr_eq(&first, &lay_out("line 000".into(), Some(1))));
+            }
+        }
+        let resting = &cache.state.borrow().resting_wrapped;
+        assert!(resting.late.len() + resting.early.len() <= 2 * RESTING_LINES);
     }
 
     fn glyph_at(x: f32, index: usize) -> ShapedGlyph {
