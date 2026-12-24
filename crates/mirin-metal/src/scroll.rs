@@ -17,6 +17,8 @@
 //! and a row a virtualized list has not laid out is first brought in by its
 //! index.
 
+// conventions: >300 lines — offsets told and taken; split when next touched
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};

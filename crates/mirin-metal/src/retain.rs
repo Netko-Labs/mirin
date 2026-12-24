@@ -19,6 +19,8 @@
 //! `scroll_snap`), so a scrolled row lands a whole number of them away,
 //! which is what a drawing can be copied by, at any scale factor.
 
+// conventions: >300 lines — the table and its walk; split when next touched
+
 use std::collections::HashMap;
 
 use sumi::{
