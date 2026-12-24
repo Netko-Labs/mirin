@@ -3384,6 +3384,12 @@ impl Window {
         AsyncWindowContext::new_context(cx.to_async(), self.handle)
     }
 
+    /// What makes the window's next frame wait a moment, `None` where the
+    /// platform draws at its own pace (all but Wayland).
+    pub fn frame_wait(&self) -> Option<crate::FrameWait> {
+        self.platform_window.frame_wait()
+    }
+
     /// Schedule the given closure to be run directly after the current frame is rendered.
     pub fn on_next_frame(&self, callback: impl FnOnce(&mut Window, &mut App) + 'static) {
         RefCell::borrow_mut(&self.next_frame_callbacks).push(Box::new(callback));

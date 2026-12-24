@@ -1559,6 +1559,14 @@ Radeon 890M with Mesa RADV:
   This is for Vulkan on Linux; GL paints whole frames.
   `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
   pixel comes from here.
+- **One frame for an action and its answer.** A letter or a press changes
+  the window at once, and again when the driver's patch for it arrives,
+  about a millisecond later. On Wayland the first frame waits for that patch
+  (`answer.rs`, sumi's `FrameWait`), 3 ms at most, and only if the driver's
+  last answer came within 3 ms. Scrolls, drags and frames the compositor
+  paces never wait. In the race app, from a key press to the frame with the
+  driver's answer: 13.3 ms before, 2.6 ms after (medians of 40); to the first
+  frame: 2.0 and 2.6 ms.
 
 ### Text on Linux
 
