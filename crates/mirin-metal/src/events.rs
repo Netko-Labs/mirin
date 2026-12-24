@@ -3,6 +3,7 @@
 
 use std::sync::mpsc;
 
+use crate::answer::Answers;
 use crate::scroll::ScrollPosition;
 use crate::sim::{LayoutMap, LayoutNode};
 use crate::titlebar::Chrome;
@@ -400,11 +401,16 @@ pub(crate) fn text_hash(text: &str) -> u32 {
 pub(crate) struct EventSender {
     tx: mpsc::Sender<NativeUiEvent>,
     layout: LayoutMap,
+    pub(crate) answers: Answers,
 }
 
 impl EventSender {
     pub(crate) fn new(tx: mpsc::Sender<NativeUiEvent>, layout: LayoutMap) -> Self {
-        Self { tx, layout }
+        Self {
+            tx,
+            layout,
+            answers: Answers::default(),
+        }
     }
 
     /// The channel the events go out on.
@@ -622,6 +628,7 @@ impl EventSender {
     }
 
     fn send(&self, node_id: &str, kind: EventKind) {
+        self.answers.ask(&kind);
         let _ = self.tx.send(NativeUiEvent {
             node_id: node_id.to_string(),
             bounds: self.layout.node(node_id),
