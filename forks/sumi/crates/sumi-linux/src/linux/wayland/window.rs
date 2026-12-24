@@ -42,7 +42,7 @@ use crate::linux::wayland::dashi;
 use crate::linux::{Globals, Output, PendingActivation, WaylandClientStatePtr, get_window};
 use sumi::{
     AnyWindowHandle, Bounds, Capslock, Corners, Decorations, DevicePixels, ExternalDragPayload,
-    FrameRequestSource, GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay,
+    FrameRequestSource, FrameWait, GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, ResizeEdge, Scene, Size, Tiling, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
@@ -650,6 +650,7 @@ pub struct WaylandWindowStatePtr {
     frame_loop: Rc<Cell<FrameLoop>>,
     frame_ping: Ping,
     scheduled_frame_at: Rc<Cell<Option<Instant>>>,
+    frame_wait: FrameWait,
 }
 
 impl WaylandWindowState {
@@ -927,6 +928,8 @@ enum FrameLoop {
     PresentationFailed,
     AwaitingCallback,
     Scheduled,
+    /// Scheduled, and drawn once `frame_wait` ends.
+    Waiting,
     RetryScheduled,
     Parked,
 }
@@ -1059,6 +1062,7 @@ impl WaylandWindow {
             frame_loop: Rc::new(Cell::new(FrameLoop::Unconfigured)),
             frame_ping,
             scheduled_frame_at: Rc::new(Cell::new(None)),
+            frame_wait: FrameWait::default(),
         });
 
         // Kick things off. A lock surface is configured without one (mirin:
@@ -1219,11 +1223,29 @@ impl WaylandWindowStatePtr {
 
     pub fn scheduled_frame_fired(&self) {
         if self.frame_loop.get() == FrameLoop::Scheduled {
-            self.frame(
-                self.scheduled_frame_at.take(),
-                FrameRequestSource::LocalSchedule,
-            );
+            self.frame_or_wait();
         }
+    }
+
+    pub fn wait_timer_fired(&self) {
+        if self.frame_loop.get() == FrameLoop::Waiting {
+            self.frame_or_wait();
+        }
+    }
+
+    fn frame_or_wait(&self) {
+        if let Some(deadline) = self.frame_wait.deadline() {
+            self.frame_loop.set(FrameLoop::Waiting);
+            let state = self.state.borrow();
+            let (surface_id, client) = (state.surface.id(), state.client.clone());
+            drop(state);
+            client.schedule_wait_end(&surface_id, deadline);
+            return;
+        }
+        self.frame(
+            self.scheduled_frame_at.take(),
+            FrameRequestSource::LocalSchedule,
+        );
     }
 
     pub fn retry_timer_fired(&self, signal_at: Instant) {
@@ -1249,6 +1271,10 @@ impl WaylandWindowStatePtr {
             }
             FrameLoop::Ticking => {
                 self.frame_loop.set(FrameLoop::RescheduleRequested);
+            }
+            FrameLoop::Waiting if self.frame_wait.deadline().is_none() => {
+                self.frame_loop.set(FrameLoop::Scheduled);
+                self.frame_ping.ping();
             }
             // A wake is already armed: a ping or retry timer is in flight, or a
             // presented buffer guarantees a compositor frame callback.
@@ -2485,6 +2511,10 @@ impl PlatformWindow for WaylandWindow {
 
     fn schedule_frame(&self) {
         self.0.schedule_frame();
+    }
+
+    fn frame_wait(&self) -> Option<FrameWait> {
+        Some(self.0.frame_wait.clone())
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {

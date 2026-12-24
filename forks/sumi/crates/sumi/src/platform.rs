@@ -1,4 +1,5 @@
 mod app_menu;
+mod frame_wait;
 mod keyboard;
 mod keystroke;
 mod platform_info;
@@ -65,6 +66,7 @@ use strum::EnumIter;
 use uuid::Uuid;
 
 pub use app_menu::*;
+pub use frame_wait::FrameWait;
 pub use keyboard::*;
 pub use keystroke::*;
 
@@ -1456,6 +1458,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_glass_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
+    /// What makes this window's next frame wait, where the platform can.
+    fn frame_wait(&self) -> Option<FrameWait> {
+        None
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn is_subpixel_rendering_supported(&self) -> bool;
 
