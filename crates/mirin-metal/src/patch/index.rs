@@ -3,7 +3,9 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
+mod pages;
+
+pub(super) use pages::Index;
 
 use super::error::{error, PatchError};
 use crate::tree::{NodeId, NodeSpec};
@@ -20,8 +22,6 @@ pub(super) struct Entry {
     /// The update anything in its subtree (itself included) last changed in.
     pub(super) subtree: u64,
 }
-
-pub(super) type Index = FxHashMap<NodeId, Entry>;
 
 /// Every node with an id, where it is. Ids must be unique, and the root must
 /// have one, or nothing can be addressed.
@@ -46,7 +46,7 @@ pub(super) fn add_subtree(
     let key = node.key().map(NodeId::from);
     if let Some(key) = &key {
         let old = index.insert(
-            key.clone(),
+            key,
             Entry {
                 parent: parent.cloned(),
                 offset: Cell::new(offset),

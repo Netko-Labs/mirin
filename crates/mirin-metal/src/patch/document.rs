@@ -102,7 +102,7 @@ impl Document {
     pub(crate) fn contains(&self, id: &str) -> bool {
         self.index
             .as_ref()
-            .is_none_or(|index| index.contains_key(id))
+            .is_none_or(|index| index.get(id).is_some())
     }
 
     /// The update anything in the node `id`'s subtree (itself included) last
