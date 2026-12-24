@@ -587,6 +587,7 @@ fn paint_line(
             text,
             wraps.peek(),
         );
+        let mut glyph_offset_y = baseline_offset.y; // mirin: and down.
         let mut prev_glyph_position = Point::default();
         let mut max_glyph_size = size(px(0.), px(0.));
         let mut first_glyph_x = origin.x;
@@ -661,6 +662,7 @@ fn paint_line(
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
+                    glyph_offset_y += line_height; // mirin:
                 }
                 prev_glyph_position = glyph.position;
 
@@ -777,8 +779,11 @@ fn paint_line(
                         // (`Window::paint_line_glyph`).
                         let glyph_at = glyph_origin + baseline_offset + vertical_offset;
                         window.paint_line_glyph(
-                            origin.x,
-                            glyph_offset_x + baseline_offset.x + vertical_offset.x,
+                            origin,
+                            point(
+                                glyph_offset_x + baseline_offset.x + vertical_offset.x,
+                                glyph_offset_y + vertical_offset.y,
+                            ),
                             glyph_at.y,
                             run.font_id,
                             glyph.id,

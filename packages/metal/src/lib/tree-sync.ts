@@ -1,3 +1,4 @@
+// conventions: >300 lines — one state machine; split when next touched
 /**
  * Keep a host's tree in step with the committed instances. A host that
  * speaks the patch protocol (it says so with a `protocol` event) gets the
@@ -7,6 +8,7 @@
  * Events come back by node id and are looked up in `nodes`.
  */
 
+import type { TextProps, TextStyle, ViewProps } from "../types.ts";
 import { type CommitLog, takeLog } from "./commit-log.ts";
 import type { FieldTexts } from "./field-texts.ts";
 import type {
@@ -17,14 +19,19 @@ import type {
   InputInstance,
   ViewInstance,
 } from "./instances.ts";
+import { LookCache } from "./look-cache.ts";
 import { longestIncreasing } from "./order.ts";
-import { type HeadOptions, headJson } from "./serialize.ts";
+import { type HeadOptions, headJson, textLookJson, wordsJson } from "./serialize.ts";
+import { viewLookJson } from "./view-props.ts";
 
 /** The patch protocol this driver speaks (crates/mirin-metal `PATCH_PROTOCOL`). */
 export const PATCH_PROTOCOL = 1;
 
 /** React's moves in one view, at most, sent as it made them (each is one move). */
 const FEWEST_FROM = 2;
+
+/** Every whole tree sent, and every patch, has a number of its own, whichever root sent it (`HostNode.held`, `fresh`). */
+let linesSent = 0;
 
 /** What a host's `protocol` line says it does, besides patches. */
 export interface HostSays {
@@ -60,8 +67,18 @@ export interface HostSays {
 export type CommandKind = "scroll" | "focus" | "edit";
 
 export class TreeSync {
-  /** What the host holds, by id: each node sent and not removed since. */
-  private readonly nodes = new Map<string, HostNode>();
+  /** What the host holds that can hear an event, by `InstanceBase.id`. */
+  private readonly nodes = new Map<number, HostInstance>();
+  /** The number of the last whole tree sent: each node in it, or put in it since, has it. */
+  private tree = 0;
+  /** The number of the line being written, or last sent. */
+  private line = 0;
+  private readonly views = new LookCache<ViewProps>((props) =>
+    viewLookJson(props, this.says(false, true)),
+  );
+  /** The fields of the tree being sent, by id. */
+  private readonly fieldsSent = new Set<string>();
+  private readonly texts = new LookCache<TextProps>(textLookJson);
   private patching = false;
   /** The host takes a field's `baseHash` (its `protocol` line says `rebase`). */
   private stamps = false;
@@ -155,11 +172,10 @@ export class TreeSync {
       this.passRightPress = passRightPress;
       this.cursor = cursor;
       this.fieldMenus = fieldMenus;
-      // Heads written for a host that was not told of `onScroll` are not
+      // Looks written for a host that was not told of `onScroll` are not
       // this one's, and a tree already sent said nothing of either handler:
       // it goes again when nothing below sends it.
-      const root = rootOf(this.container);
-      if (root) forgetHeads(root);
+      this.views.clear();
       if (!waited && (version !== PATCH_PROTOCOL || this.patching)) this.resync();
     }
     if (version !== PATCH_PROTOCOL || this.patching) {
@@ -179,15 +195,15 @@ export class TreeSync {
 
   /**
    * A line asking the host to scroll (`{"scrollTo":…}`, `{"scrollIntoView":…}`)
-   * for node `id`: after the tree that has the node, and only to a host
+   * for `node`: after the tree that has the node, and only to a host
    * that takes it. A node the host does not hold is not asked for.
    */
-  command(id: string, line: string, kind: CommandKind = "scroll"): void {
+  command(node: HostInstance, line: string, kind: CommandKind = "scroll"): void {
     if (this.waiting) {
       this.held.push({ line, kind });
       return;
     }
-    if (this.takes(kind) && this.nodes.has(id)) this.send(line);
+    if (this.takes(kind) && this.holds(node)) this.send(line);
   }
 
   /** Whether the host takes a line of `kind`. */
@@ -239,15 +255,14 @@ export class TreeSync {
     else if (line) this.send(line);
   }
 
-  /** The mounted instance behind a node id, for its event. */
+  /** The mounted instance behind a node id, for its event; a view with no handler has none to answer. */
   instance(id: string): HostInstance | undefined {
-    const node = this.nodes.get(id);
-    return node && node.kind !== "raw" ? node : undefined;
+    return this.nodes.get(Number(id));
   }
 
   /** The whole tree as the host now has it. */
   lastTree(): string | null {
-    if (this.last === null && this.root) this.last = this.wholeJson(this.root, null, null);
+    if (this.last === null && this.root) this.last = this.wholeJson(this.root, null);
     return this.last;
   }
 
@@ -269,10 +284,21 @@ export class TreeSync {
     this.root = root;
     this.wholeNext = false;
     this.nodes.clear();
-    const fields = new Set<string>();
-    const json = this.wholeJson(root, null, fields);
-    this.fields.keep(fields);
-    this.last = json;
+    linesSent += 1;
+    this.tree = linesSent;
+    this.line = linesSent;
+    this.fieldsSent.clear();
+    let json: string;
+    if (this.patching) {
+      json = this.sentJson(root, null);
+      // Worked out again when asked: a check against it must not read what the looks kept.
+      this.last = null;
+    } else {
+      this.hold(root);
+      json = this.wholeJson(root, null);
+      this.last = json;
+    }
+    this.fields.keep(this.fieldsSent);
     this.send(json);
     // What was asked of the tree before it could go.
     const held = this.held;
@@ -280,38 +306,79 @@ export class TreeSync {
     for (const { line, kind } of held) if (this.takes(kind)) this.send(line);
   }
 
-  /** A node and its subtree as JSON; with `fields`, also what the host now holds. */
-  private wholeJson(
-    node: HostNode,
-    parent: HostInstance | null,
-    fields: Set<string> | null,
-  ): string {
-    const root = node === this.root;
-    // Before its head is written: the head says which text the value was set over.
-    if (fields && node.kind === "input") {
-      this.followField(node);
-      fields.add(node.key);
+  /** A host that takes no patches has `node` and its subtree from the line being written on. */
+  private hold(node: HostNode): void {
+    node.held = this.tree;
+    if (node.kind === "raw") return;
+    this.nodes.set(node.id, node);
+    // Before its head is written: that says which text its value was set over.
+    if (node.kind === "input") this.followField(node);
+    for (const child of node.children) this.hold(child);
+  }
+
+  /** A node and its subtree as JSON, every head written anew; what is sent to a host that takes no patches. */
+  private wholeJson(node: HostNode, parent: HostInstance | null): string {
+    const head = headJson(node, parent, this.says(node === this.root, this.patching));
+    if (node.kind !== "view") return head;
+    const children = node.children.map((child) => this.wholeJson(child, node));
+    return `${head.slice(0, -1)},"children":[${children.join(",")}]}`;
+  }
+
+  /** A node and its subtree as JSON for a host that takes patches, which has it from now on. */
+  private sentJson(node: HostNode, parent: HostInstance | null): string {
+    node.held = this.tree;
+    if (node.kind === "input") this.followField(node);
+    this.look(node, parent);
+    if (node.kind !== "view") return this.sentHead(node);
+    node.fresh = this.line;
+    let children = "";
+    for (const child of node.children) {
+      const json = this.sentJson(child, node);
+      children = children === "" ? json : `${children},${json}`;
     }
-    // A view's or an input's head is its props and nothing else (the root's
-    // also says it fills the window): one written from these very props is
-    // still right. Only a tree that is sent reads it; `lastTree()` works
-    // every head out again, so a check against it reads no kept copy.
-    const kept = !root && (node.kind === "view" || node.kind === "input") ? node : null;
-    const wire =
-      fields && kept && kept.head !== undefined && kept.headProps === kept.props
-        ? kept.head
-        : headJson(node, parent, this.says(root, this.patching));
-    if (fields) {
-      if (kept) {
-        kept.head = wire;
-        kept.headProps = kept.props;
+    const fill = node === this.root ? ROOT_FILL : "";
+    return `${VIEW}${node.key}"${node.wire}${fill}},"children":[${children}]}`;
+  }
+
+  /** Bring what `node` was last sent as up to date; whether that changed. */
+  private look(node: HostNode, parent: HostInstance | null): boolean {
+    let wire: string;
+    let hasNewWords = false;
+    switch (node.kind) {
+      case "view": {
+        const look = this.views.find(node.props, node.props.style);
+        if (look.isHeard) this.nodes.set(node.id, node);
+        wire = look.text;
+        break;
       }
-      if (this.patching) node.wire = wire;
-      this.nodes.set(node.key, node);
+      case "text":
+      case "raw": {
+        // A string placed directly in a view is drawn in the view's `textStyle`.
+        const props = node.kind === "text" ? node.props : { style: textStyleOf(parent) };
+        wire = this.texts.find(props, props.style).text;
+        const words = wordsJson(node);
+        hasNewWords = words !== node.words;
+        node.words = words;
+        break;
+      }
+      default:
+        this.nodes.set(node.id, node);
+        wire = headJson(node, parent, this.says(node === this.root, true));
     }
-    if (node.kind !== "view") return wire;
-    const children = node.children.map((child) => this.wholeJson(child, node, fields));
-    return `${wire.slice(0, -1)},"children":[${children.join(",")}]}`;
+    if (wire === node.wire) return hasNewWords;
+    node.wire = wire;
+    return true;
+  }
+
+  /** A node's head from what `look` kept of it. */
+  private sentHead(node: HostNode): string {
+    if (node.kind === "view") {
+      return `${VIEW}${node.key}"${node.wire}${node === this.root ? ROOT_FILL : ""}}}`;
+    }
+    if (node.kind === "text" || node.kind === "raw") {
+      return `${TEXT}${node.key}"${node.wire}},"children":[${node.words}]}`;
+    }
+    return node.wire ?? "{}";
   }
 
   /** The commit as a patch line; "" when it changed nothing sent; null when only a whole tree says it. */
@@ -320,7 +387,8 @@ export class TreeSync {
     // Prop and text updates never insert children. Avoid the move index and
     // both membership sets in this common case (selection, typing, grid rows).
     if (log.mutations.length === 0) return this.finishPatch(log, ops);
-    const fresh = new Set<HostNode>();
+    linesSent += 1;
+    this.line = linesSent;
     const reordered = this.reordered(log);
     for (const mutation of log.mutations) {
       const parent = mutation.parent;
@@ -329,7 +397,7 @@ export class TreeSync {
       // A `<Text>`'s strings are its text; inputs, icons and images have no children.
       if (parent.kind === "text") log.dirty.add(parent);
       // A parent the host doesn't hold is gone, or new with its children in its insert.
-      if (parent.kind !== "view" || !this.holds(parent) || fresh.has(parent)) continue;
+      if (parent.kind !== "view" || !this.holds(parent) || this.isFresh(parent)) continue;
       const { child } = mutation;
       if (mutation.kind === "remove") {
         if (!this.holds(child)) continue;
@@ -347,18 +415,18 @@ export class TreeSync {
       if (this.holds(child)) {
         ops.push(`{"op":"move","id":"${child.key}","parent":${parentId}${where}}`);
       } else {
-        const node = this.freshJson(child, parent, fresh);
+        const node = this.sentJson(child, parent);
         ops.push(`{"op":"insert","parent":${parentId}${where},"node":${node}}`);
       }
     }
     for (const parent of reordered) {
-      if (!this.reorder(parent, log.before.get(parent), fresh, ops)) return null;
+      if (!this.reorder(parent, log.before.get(parent), ops)) return null;
     }
-    return this.finishPatch(log, ops, fresh);
+    return this.finishPatch(log, ops);
   }
 
   /** Only changed heads go out, excluding nodes sent in full by an insert. */
-  private finishPatch(log: CommitLog, ops: string[], fresh?: Set<HostNode>): string | null {
+  private finishPatch(log: CommitLog, ops: string[]): string | null {
     for (const node of log.dirty) {
       // On a legacy host the fallback changes the node type. A set op
       // cannot replace an input with text or restore an editable field.
@@ -368,13 +436,13 @@ export class TreeSync {
         this.fields.readOnly(node.key) !== (node.props.readOnly === true)
       )
         return null;
-      this.setOp(node, fresh, ops);
+      this.setOp(node, ops);
       // A view's strings are drawn in its `textStyle`.
       if (node.kind === "view") {
-        for (const child of node.children) if (child.kind === "raw") this.setOp(child, fresh, ops);
+        for (const child of node.children) if (child.kind === "raw") this.setOp(child, ops);
       }
     }
-    return ops.length > 0 ? `{"patch":[${ops.join(",")}]}` : "";
+    return ops.length > 0 ? `{"patch":[${listed(ops)}]}` : "";
   }
 
   /**
@@ -413,13 +481,8 @@ export class TreeSync {
    * between two it swaps; this sends two. False when a held child came from
    * another parent (React never moves one there).
    */
-  private reorder(
-    parent: ViewInstance,
-    before: HostNode[] | undefined,
-    fresh: Set<HostNode>,
-    ops: string[],
-  ): boolean {
-    if (!this.holds(parent) || fresh.has(parent)) return true;
+  private reorder(parent: ViewInstance, before: HostNode[] | undefined, ops: string[]): boolean {
+    if (!this.holds(parent) || this.isFresh(parent)) return true;
     if (!before) return false;
     for (let slot = 0; slot < before.length; slot += 1) (before[slot] as HostNode).slot = slot;
     const children = parent.children;
@@ -447,7 +510,7 @@ export class TreeSync {
       if (held[index] === 1) {
         ops.push(`{"op":"move","id":"${node.key}","parent":${parentId}${where}}`);
       } else {
-        const json = this.freshJson(node, parent, fresh);
+        const json = this.sentJson(node, parent);
         ops.push(`{"op":"insert","parent":${parentId}${where},"node":${json}}`);
       }
     };
@@ -463,34 +526,20 @@ export class TreeSync {
   }
 
   /** A `set` op when the node's head is not what the host has. */
-  private setOp(node: HostNode, fresh: Set<HostNode> | undefined, ops: string[]): void {
-    if (!this.holds(node) || fresh?.has(node)) return;
+  private setOp(node: HostNode, ops: string[]): void {
+    if (!this.holds(node)) return;
     const parent = node.parent && node.parent.kind !== "root" ? node.parent : null;
     if (node.kind === "input") this.followField(node);
-    const wire = headJson(node, parent, this.says(node === this.root, true));
-    if (wire === node.wire) return;
-    node.wire = wire;
-    ops.push(`{"op":"set","id":"${node.key}","node":${wire}}`);
-  }
-
-  /** A new subtree as JSON, now held by the host. */
-  private freshJson(node: HostNode, parent: HostInstance, fresh: Set<HostNode>): string {
-    fresh.add(node);
-    if (node.kind === "input") this.followField(node);
-    const wire = headJson(node, parent, this.says(false, true));
-    node.wire = wire;
-    this.nodes.set(node.key, node);
-    if (node.kind !== "view") return wire;
-    const children = node.children.map((child) => this.freshJson(child, node, fresh));
-    return `${wire.slice(0, -1)},"children":[${children.join(",")}]}`;
+    if (!this.look(node, parent)) return;
+    ops.push(`{"op":"set","id":"${node.key}","node":${this.sentHead(node)}}`);
   }
 
   /** A subtree the host no longer holds. */
   private forget(node: HostNode): void {
-    const id = node.key;
-    if (this.nodes.get(id) === node) this.nodes.delete(id);
+    node.held = 0;
     if (node.kind === "raw") return;
-    if (node.kind === "input") this.fields.forget(id);
+    if (node.kind !== "text") this.nodes.delete(node.id);
+    if (node.kind === "input") this.fields.forget(node.key);
     for (const child of node.children) this.forget(child);
   }
 
@@ -500,21 +549,28 @@ export class TreeSync {
    */
   private followField(node: InputInstance): void {
     const { value, valueRevision, selection, readOnly } = node.props;
+    this.fieldsSent.add(node.key);
     node.base = this.fields.field(node.key, value, valueRevision, this.stamps, readOnly === true);
     node.selectedIn = this.stampsSelections ? this.fields.selected(node.key, selection) : undefined;
   }
 
+  /** Whether the line being written puts `node` in, children and all. */
+  private isFresh(node: ViewInstance): boolean {
+    return node.fresh === this.line;
+  }
+
   private holds(node: HostNode): boolean {
-    return this.nodes.get(node.key) === node;
+    return node.held === this.tree;
   }
 }
 
-/** Drop the heads kept for a whole tree (`InstanceBase.head`) in a subtree. */
-function forgetHeads(node: HostNode): void {
-  if (node.kind === "raw") return;
-  node.head = undefined;
-  node.headProps = undefined;
-  for (const child of node.children) forgetHeads(child);
+const VIEW = '{"type":"view","props":{"id":"';
+const TEXT = '{"type":"text","props":{"id":"';
+/** The root has no flex parent to grow into; it always fills the window. */
+const ROOT_FILL = ',"fill":true';
+
+function textStyleOf(parent: HostInstance | null): TextStyle | undefined {
+  return parent?.kind === "view" ? parent.props.textStyle : undefined;
 }
 
 /** The mounted root: the container's first host instance. */
@@ -546,4 +602,11 @@ export function rootOf(container: Container): HostInstance | null {
   }
   warnedRoots.set(container, roots);
   return first;
+}
+
+/** `ops` as a list's insides. Added up, not joined: a join copies a whole subtree's text once more. */
+function listed(ops: string[]): string {
+  let list = ops[0] ?? "";
+  for (let at = 1; at < ops.length; at += 1) list += `,${ops[at]}`;
+  return list;
 }

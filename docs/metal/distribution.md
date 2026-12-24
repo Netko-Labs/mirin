@@ -17,6 +17,24 @@ requires a MIME type. Set only the associations your app can handle.
 Building never installs an app, selects a default handler or enables
 login launch.
 
+## Compile ahead of time
+
+`--aot` has Bun compile the driver to machine code when you build, so the app
+starts and answers without a JIT warming up. It needs Bun 1.5, where it is
+experimental. The race app of 2,500 cards, packaged on Linux x64:
+
+| | default | `--aot` |
+| --- | --- | --- |
+| Whole tree at the host after launch (median of 15) | 58 ms | 32 ms |
+| Executable | 162 MB | 76 MB |
+
+Try the built app before you ship it, because three things differ:
+
+- `Object.prototype`, `Array.prototype`, `Promise` and the other built-ins are
+  read-only. A dependency that patches one throws a `TypeError`.
+- Code made at run time (`eval`, `new Function`) runs in the interpreter.
+- Breakpoints aren't available.
+
 ## Read bundled files
 
 ```ts

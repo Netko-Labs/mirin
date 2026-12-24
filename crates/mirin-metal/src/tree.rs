@@ -6,6 +6,8 @@
 use serde::Deserialize;
 
 mod access;
+mod kinds;
+pub(crate) mod tagged;
 
 pub use crate::dots::DotsProps;
 pub use crate::embed::EmbedProps;
@@ -16,7 +18,12 @@ pub use access::{AccessProps, AccessValue, Orientation, Tristate};
 /// One node in the UI tree. The JSON shape is React-element-like:
 /// `{"type":"view","props":{...},"children":[...]}`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(
+    tag = "type",
+    rename_all = "lowercase",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum NodeSpec {
     View {
         /// Boxed: views carry far more props than the other node types.

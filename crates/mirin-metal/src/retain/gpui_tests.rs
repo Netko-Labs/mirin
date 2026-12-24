@@ -60,6 +60,8 @@ struct Scene {
     /// The opacity of the view around the rows. Not part of any version:
     /// what is inside draws under it.
     opacity: f32,
+    /// The rows' text size and line height.
+    text: Option<(f32, f32)>,
 }
 
 struct Rows {
@@ -209,6 +211,9 @@ impl Render for Rows {
             .flex_col()
             .gap(px(2.5))
             .opacity(scene.opacity)
+            .when_some(scene.text, |list, (size, line_height)| {
+                list.text_size(px(size)).line_height(px(line_height))
+            })
             .children(rows);
         let list = if scene.viewport > 0.0 {
             list.h(px(scene.viewport))
@@ -252,6 +257,7 @@ fn plain(rows: Vec<Row>) -> Scene {
         builds: Rc::default(),
         reads: false,
         opacity: 1.0,
+        text: None,
     }
 }
 
@@ -277,6 +283,7 @@ fn scrolled(count: usize, cells: usize) -> Scene {
         builds: Rc::default(),
         reads: false,
         opacity: 1.0,
+        text: None,
     }
 }
 
@@ -494,6 +501,28 @@ fn scrolled_rows_are_moved_not_drawn_again(cx: &mut TestAppContext) {
     assert!(count(&draws, RetainedDraw::Moved) > 10, "{draws:?}");
     assert!(count(&draws, RetainedDraw::Skipped) > 100, "{draws:?}");
     assert!(count(&draws, RetainedDraw::Redrawn) > 5, "{draws:?}");
+}
+
+/// A baseline a thousandth of a pixel from a half is rounded from its line, so
+/// no sum of its place in the window turns it: the rows move down there too,
+/// past device pixel 512, where `f32` is coarser than the row's own drawing.
+#[sumi::test]
+fn rows_with_a_baseline_near_a_half_are_moved(cx: &mut TestAppContext) {
+    for line_height in [15.499, 15.501] {
+        let mut scene = scrolled(40, 0);
+        scene.viewport = 380.0;
+        scene.text = Some((10.0, line_height));
+        let draws = compare(
+            cx,
+            scene,
+            &[&|_| Some(15.0), &|_| Some(30.0), &|_| Some(45.0), &|_| {
+                Some(30.0)
+            }],
+        );
+        // Drawn again: only what the view's edges cut or uncover.
+        assert!(count(&draws, RetainedDraw::Moved) > 45, "{draws:?}");
+        assert!(count(&draws, RetainedDraw::Redrawn) <= 20, "{draws:?}");
+    }
 }
 
 #[sumi::test]

@@ -271,6 +271,54 @@ describe("tree patches", () => {
     await step(() => after.set("y"));
   });
 
+  test("a Text's strings beside an element are nodes, and its own again without it", async () => {
+    const Word = () => "word";
+    const words = control<ReactNode>(["#", 1]);
+    function App() {
+      return createElement(View, null, createElement(Text, null, words.use()));
+    }
+    const { host, step } = await mounted(createElement(App));
+    const strings = () => (host.tree?.children?.[0] as Node).children;
+    expect(strings()).toEqual(["#", "1"]);
+    // The same strings from another list: nothing to say.
+    expect(await step(() => words.set(["#", null, 1]))).toBe("");
+    await step(() => words.set(["#", createElement(Word, { key: "word" }), 2]));
+    expect(strings()).toEqual(["#", "word", "2"]);
+    await step(() => words.set(["#", createElement(Word, { key: "word" }), 3]));
+    expect(strings()).toEqual(["#", "word", "3"]);
+    await step(() => words.set(["#", false, "", '"3"']));
+    expect(strings()).toEqual(["#", '"3"']);
+    await step(() => words.set(null));
+    expect(strings()).toEqual([]);
+  });
+
+  test("a view that gets its first handler later hears events; one that left hears none", async () => {
+    const mode = control<"deaf" | "hears" | "gone">("deaf");
+    const heard: string[] = [];
+    function App() {
+      const now = mode.use();
+      return createElement(
+        View,
+        null,
+        now !== "gone" &&
+          createElement(View, {
+            testID: "late",
+            onPress: now === "hears" ? () => heard.push("press") : undefined,
+          }),
+      );
+    }
+    const { host, root, step } = await mounted(createElement(App));
+    const nodeId = root.nodeId("late") ?? "";
+    host.emit({ type: "press", nodeId });
+    expect(heard).toEqual([]);
+    await step(() => mode.set("hears"));
+    host.emit({ type: "press", nodeId });
+    expect(heard).toEqual(["press"]);
+    await step(() => mode.set("gone"));
+    host.emit({ type: "press", nodeId });
+    expect(heard).toEqual(["press"]);
+  });
+
   test("keyed reorders move nodes; new and removed rows insert and remove", async () => {
     const rows = control(["a", "b", "c", "d"]);
     function App() {

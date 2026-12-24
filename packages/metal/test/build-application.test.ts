@@ -17,6 +17,8 @@ test("build requires an explicit entry, host, application ID and fresh output", 
     [...args, "--host", "other"],
     [...args, "--id"],
     [...args, "--unknown", "true"],
+    [...args, "--aot", "--aot"],
+    [...args, "--name", "--aot"],
   ]) {
     expect(() => parseBuild(invalid)).toThrow();
   }
@@ -25,6 +27,11 @@ test("build requires an explicit entry, host, application ID and fresh output", 
   }
   expect(() => parseBuild([...args, "--scheme", "url;command"])).toThrow();
   expect(() => parseBuild([...args, "--mime", "text/plain;other"])).toThrow();
+  expect(options.aot).toBe(false);
+  expect(parseBuild([...args.slice(0, 1), "--aot", ...args.slice(1)])).toEqual({
+    ...options,
+    aot: true,
+  });
 });
 
 test("desktop entries quote the launcher and keep file arguments separate", () => {

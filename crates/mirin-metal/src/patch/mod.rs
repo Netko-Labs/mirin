@@ -15,6 +15,8 @@ mod apply;
 mod document;
 mod error;
 mod index;
+#[cfg(test)]
+mod intake;
 mod ops;
 #[cfg(test)]
 mod replay;
