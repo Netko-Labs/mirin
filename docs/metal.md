@@ -3387,7 +3387,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   - *A `<Text>`'s one string is its own.* `shouldSetTextContent` is true
     for a `<Text>` whose children are one string or number: React makes no
     fiber and no instance for it, and the text node reads it from its
-    props (`ownText`, `lib/instances.ts`); several strings (`#{index}`)
+    props (`ownText`, `lib/own-text.ts`); several strings (`#{index}`)
     are nodes as before. The string still takes the id its node took, so
     every id, and the wire, stay what they were.
   - *`sameProps` walks the new props alone.* A host instance keeps how
@@ -3450,6 +3450,47 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   ~110 M instructions and 7–9 ms on the stand-in); the host's apply of a
   single move is ~2 ms on the stress-sized list (a cost per patch in
   `patch/apply.rs`, not per op).
+
+- **The driver per mount (2026-12-23).** What a new subtree costs the
+  driver: switching between a wall of 2,500 cards (12,500 host nodes) and a
+  list of 500 rows, styles written inline, nothing memoized. On the
+  stand-in, production React, medians of three interleaved rounds,
+  instructions on the main thread:
+
+  | | before | after |
+  | --- | --- | --- |
+  | switch tab: M instructions / ms | 134 / 19 | 74 / 7 |
+  | type a character, every card rendered again | 63 / 8.8 | 54 / 6.9 |
+  | the first tree | 335 / 42 | 225 / 21 |
+  | heap with the wall up (MB, objects) | 21.4, 211,000 | 16.3, 157,000 |
+
+  JavaScriptCore's compiler and collector threads run about as many again
+  until an app has been used for a while; they are not in the table. React
+  alone, with a host config that does nothing, takes 23 M instructions and
+  2.1 ms for the same switch with `View` and `Text` as host types (below).
+
+  - *A look is written once* (`lib/look-cache.ts`). A node's props after its
+    id are its look. The driver keeps the last 32 looks of views and of
+    texts as copies of the keys and plain values they were written from, so
+    a node that looks like another takes the same string after one compare,
+    and the bytes are the same because the string is. A list repeats its
+    looks in order, so the one that followed last time is tried first. A
+    look with a list or an object in it, a `nativeID` or an
+    `accessibilityLabel` is written each time.
+  - *A `<Text>`'s several strings are its own too.* `#{index}` was two
+    fibers and two instances; strings and numbers side by side are now read
+    from the props, as one string was (`lib/own-text.ts`). Only strings
+    beside an element are nodes. Strings no longer use up a string's id
+    (`r1`), which only a string directly in a view has.
+  - *What the host holds is marked on the nodes* (`InstanceBase.held`, the
+    number of the tree it went out in), not looked up in a map of every id;
+    the map has only the nodes an event can name.
+  - *One walk* marks a new subtree and writes it, and its line is added up,
+    never joined, so its text is copied once, when it is sent.
+
+  The wire is the same to the byte: `bench/app-driver.tsx record` (179
+  lines over every scene, and with `--whole`), `bench/driver.tsx --record`
+  and the wall's session (91 lines, 22 MB) before and after.
 
 - Scrolling between pixels, other scale factors, rows that come back
   (2026-11-11; release host, `bench/stress.tsx`, medians of two runs each

@@ -1,3 +1,4 @@
+// conventions: >300 lines — one instance kind after the other, one shape; split when next touched
 /** Internal host-instance tree the reconciler mutates between commits. */
 
 import type {
@@ -22,32 +23,34 @@ import type { CommandKind } from "./tree-sync.ts";
 interface InstanceBase extends PropCounts {
   /** Stable per-mount identity; keys events across the boundary. */
   id: number;
-  /** The id as the tree and its events spell it (`String(id)`), made once. */
-  key: string;
+  /** The id as the tree and its events spell it. */
+  readonly key: string;
   children: HostNode[];
   /** The instance or container it is attached to; null while detached. */
   parent: HostParent | null;
-  /** Its head (`lib/serialize.ts`) as a patching host last got it. */
-  wire?: string;
+  /**
+   * What a patching host was last sent of it: a view's or a text's look
+   * (`lib/look-cache.ts`), any other's head (`lib/serialize.ts`).
+   */
+  wire: string | undefined;
+  /** Which whole tree sent has it, by number (`lib/tree-sync.ts`); 0 when none does. */
+  held: number;
   /** Where it was in its parent's children before a reorder (`lib/tree-sync.ts`); -1 until one. */
   slot: number;
-  /**
-   * A view's or an input's head as a whole tree last wrote it, and the props
-   * it was written from: their head says nothing but their props, so the
-   * next whole tree writes it again only for props React has replaced.
-   */
-  head?: string;
-  headProps?: object;
 }
 
 export interface ViewInstance extends InstanceBase {
   kind: "view";
   props: ViewProps;
+  /** The line it went to the host in, by number (`lib/tree-sync.ts`): its children went with it. */
+  fresh: number;
 }
 
 export interface TextInstance extends InstanceBase {
   kind: "text";
   props: TextProps;
+  /** Its strings as a patching host was last sent them. */
+  words: string | undefined;
 }
 
 export interface InputInstance extends InstanceBase {
@@ -72,7 +75,9 @@ export interface RawTextInstance {
   /** Its id as a text node of its own, when placed directly in a view ("r1", "r2", …). */
   key: string;
   parent: HostParent | null;
-  wire?: string;
+  wire: string | undefined;
+  words: string | undefined;
+  held: number;
   slot: number;
 }
 
@@ -120,11 +125,11 @@ export interface Container {
   /** Invoked after each commit; the renderer serializes and sends from here. */
   onCommit: () => void;
   /**
-   * Sends the host a line for node `id` (`ViewNode`, `InputNode`: a scroll,
+   * Sends the host a line for `node` (`ViewNode`, `InputNode`: a scroll,
    * the keyboard moved), after the tree that has it, to a host that takes
    * lines of `kind`.
    */
-  command?: (id: string, line: string, kind: CommandKind) => void;
+  command?: (node: HostInstance, line: string, kind: CommandKind) => void;
 }
 
 /** The line that moves the keyboard to node `id`, or back to the window from it. */
@@ -144,14 +149,19 @@ function editLine(id: string, command: FieldEditCommand): string {
 }
 
 /** Ask the host, through the root `node` is mounted in. */
-function ask(
-  node: { key: string; parent: HostParent | null },
-  line: string,
-  kind: CommandKind,
-): void {
+function ask(node: HostInstance, line: string, kind: CommandKind): void {
   let parent: HostParent | null = node.parent;
   while (parent && parent.kind !== "root") parent = parent.parent;
-  parent?.command?.(node.key, line, kind);
+  parent?.command?.(node, line, kind);
+}
+
+/** The children of a node that has none yet: most of a tree is leaves (`childrenToChange`). */
+export const NO_CHILDREN: HostNode[] = [];
+
+/** `parent`'s children, to put one in. */
+export function childrenToChange(parent: HostParent): HostNode[] {
+  if (parent.children === NO_CHILDREN) parent.children = [];
+  return parent.children;
 }
 
 /**
@@ -161,21 +171,22 @@ function ask(
  */
 export class ViewNode implements ViewInstance, ViewHandle {
   readonly kind = "view";
-  key: string;
-  children: HostNode[] = [];
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
   styleCount = -1;
-  wire?: string;
-  head?: string;
-  headProps?: object;
+  wire: string | undefined = undefined;
+  held = 0;
+  fresh = 0;
 
   constructor(
     public id: number,
     public props: ViewProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 
   scrollTo(offset: { x?: number; y?: number }): void {
@@ -205,26 +216,48 @@ export class ViewNode implements ViewInstance, ViewHandle {
   }
 }
 
-/** A mounted `<TextInput>`: what its `ref` holds (`TextInputHandle`). */
-export class InputNode implements InputInstance, TextInputHandle {
-  readonly kind = "input";
-  key: string;
-  children: HostNode[] = [];
+/** A mounted `<Text>`. */
+export class TextNode implements TextInstance {
+  readonly kind = "text";
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
   styleCount = -1;
-  wire?: string;
-  head?: string;
-  headProps?: object;
+  wire: string | undefined = undefined;
+  words: string | undefined = undefined;
+  held = 0;
+
+  constructor(
+    public id: number,
+    public props: TextProps,
+  ) {}
+
+  get key(): string {
+    return String(this.id);
+  }
+}
+
+/** A mounted `<TextInput>`: what its `ref` holds (`TextInputHandle`). */
+export class InputNode implements InputInstance, TextInputHandle {
+  readonly kind = "input";
+  children: HostNode[] = NO_CHILDREN;
+  parent: HostParent | null = null;
+  slot = -1;
+  propCount = -1;
+  styleCount = -1;
+  wire: string | undefined = undefined;
+  held = 0;
   base?: number;
   selectedIn?: number;
 
   constructor(
     public id: number,
     public props: TextInputProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 
   focus(options?: FocusOptions): void {
@@ -243,21 +276,21 @@ export class InputNode implements InputInstance, TextInputHandle {
 /** A mounted `<Embed>`: what its `ref` holds (`EmbedHandle`). */
 export class EmbedNode implements EmbedInstance, EmbedHandle {
   readonly kind = "embed";
-  key: string;
-  children: HostNode[] = [];
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
   styleCount = -1;
-  wire?: string;
-  head?: string;
-  headProps?: object;
+  wire: string | undefined = undefined;
+  held = 0;
 
   constructor(
     public id: number,
     public props: EmbedProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 
   focus(): void {
@@ -327,18 +360,4 @@ export function insertNodeBefore(
   } else {
     list.push(child);
   }
-}
-
-/**
- * A `<Text>`'s children when they are one string or number: React then makes
- * no node of its own for them (`shouldSetTextContent`), and the text node
- * reads them from its props (`lib/serialize.ts`). Several (`#{index}`) are
- * nodes, as in any other parent. Null when they are not one.
- */
-export function ownText(props: { children?: unknown }): string | null {
-  const children = props.children;
-  const kind = typeof children;
-  if (kind === "string") return children === "" ? null : (children as string);
-  if (kind === "number" || kind === "bigint") return String(children);
-  return null;
 }

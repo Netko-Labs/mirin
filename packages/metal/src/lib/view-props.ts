@@ -1,3 +1,4 @@
+// conventions: >300 lines — one table of a view's fields; split when next touched
 /**
  * A view's props as the host takes them (crates/mirin-metal `tree.rs`
  * `ViewProps`), worked out from what its style and props set: the style's
@@ -300,8 +301,8 @@ function json(value: unknown): string | undefined {
   }
 }
 
-/** What was put, in slot order, after the id, as the props' JSON; the buffers are left empty. */
-function written(id: string, root: boolean): string {
+/** What was put, in slot order, as the fields after the id; the buffers are left empty. */
+function written(): string {
   // Insertion sort: a view sets a few fields.
   for (let index = 1; index < slots.length; index += 1) {
     const slot = slots[index] as number;
@@ -312,8 +313,7 @@ function written(id: string, root: boolean): string {
     }
     slots[at + 1] = slot;
   }
-  // Ids are digits: nothing in them to escape.
-  let text = `{"id":"${id}"`;
+  let text = "";
   for (const slot of slots) {
     const value = json(values[slot]);
     if (value !== undefined) text += `,${PREFIX[slot]}${value}`;
@@ -321,8 +321,7 @@ function written(id: string, root: boolean): string {
     taken[slot] = 0;
   }
   slots.length = 0;
-  // The root has no flex parent to grow into; it always fills the window.
-  return root ? `${text},"fill":true}` : `${text}}`;
+  return text;
 }
 
 /** Split a `Dimension` into the protocol's pixel or fraction field. */
@@ -592,10 +591,8 @@ export interface HeadSays {
 }
 
 /**
- * A view's head, `{"type":"view","props":…}` without its children: its
- * style's fields, then what its other props say, in the order they have
- * always been written (`root`: it fills the window; `says`: which handlers
- * the host is told of).
+ * A view's head, `{"type":"view","props":…}` without its children (`root`:
+ * it fills the window; `says`: which handlers the host is told of).
  */
 export function viewHeadJson(
   id: string,
@@ -603,6 +600,16 @@ export function viewHeadJson(
   root: boolean,
   says: HeadSays = {},
 ): string {
+  // Ids are digits: nothing in them to escape. The root has no flex parent
+  // to grow into; it always fills the window.
+  return `{"type":"view","props":{"id":"${id}"${viewLookJson(props, says)}${root ? ',"fill":true' : ""}}}`;
+}
+
+/**
+ * A view's fields after its id: its style's, then what its other props
+ * say, in the order they have always been written.
+ */
+export function viewLookJson(props: ViewProps, says: HeadSays): string {
   const scrolls = says.scrolls === true;
   if (props.style) styleProps(props.style);
   const cursor = props.style?.cursor;
@@ -740,5 +747,5 @@ export function viewHeadJson(
     const access = accessOf(props);
     if (access) put(SLOT.access, access);
   }
-  return `{"type":"view","props":${written(id, root)}}`;
+  return written();
 }
