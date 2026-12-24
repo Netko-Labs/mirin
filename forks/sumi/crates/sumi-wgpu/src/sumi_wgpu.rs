@@ -3,6 +3,8 @@ mod cosmic_text_system;
 mod emoji; // mirin:
 mod wgpu_atlas;
 mod wgpu_context;
+mod wgpu_damage; // mirin:
+mod wgpu_instances; // mirin:
 mod wgpu_pipelines; // mirin:
 mod wgpu_prepare; // mirin:
 mod wgpu_renderer;

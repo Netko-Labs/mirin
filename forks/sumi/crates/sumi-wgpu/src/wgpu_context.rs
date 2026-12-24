@@ -624,10 +624,6 @@ impl WgpuContext {
         self.backend
     }
 
-    pub fn uses_webgl_instance_data(&self) -> bool {
-        matches!(self.backend, WgpuBackend::Gl) && cfg!(target_family = "wasm")
-    }
-
     pub fn supports_dual_source_blending(&self) -> bool {
         self.dual_source_blending
     }

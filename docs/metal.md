@@ -1551,6 +1551,14 @@ Radeon 890M with Mesa RADV:
   for a frame callback only when a frame draws and wakes idle windows when
   they become dirty (`forks/sumi/MIRIN.md`). Measured in dashi-comp: an
   idle desktop draws nothing.
+- **Only what changed is painted.** `sumi-wgpu` compares a frame's primitives
+  with the last frame's. It writes the ones that differ to the GPU, paints
+  the rectangle around them (each swapchain image also where it missed
+  frames) and tells the compositor that rectangle, not the whole window. A
+  buffer another process draws (`embed/`) counts as changed in every frame.
+  This is for Vulkan on Linux; GL paints whole frames.
+  `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
+  pixel comes from here.
 
 ### Text on Linux
 
