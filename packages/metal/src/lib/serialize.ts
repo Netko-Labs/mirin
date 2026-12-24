@@ -1,3 +1,4 @@
+// conventions: >300 lines — one node kind after the other, the protocol's fields; split when next touched
 /**
  * One committed host node → its node in the JSON element tree the native
  * renderer understands (crates/mirin-metal `tree.rs`), without its children:
@@ -28,7 +29,7 @@ import type {
   TextInstance,
   ViewInstance,
 } from "./instances.ts";
-import { isDrawn, isOwnText, ownText } from "./instances.ts";
+import { isDrawn, isOwnText, ownText } from "./own-text.ts";
 import { serializeTextGrid, type TextGridNode } from "./text-grid-node.ts";
 import { viewHeadJson } from "./view-props.ts";
 import { wireCount, wireJson } from "./wire.ts";

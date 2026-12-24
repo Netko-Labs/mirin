@@ -1,3 +1,4 @@
+// conventions: >300 lines — one instance kind after the other, one shape; split when next touched
 /** Internal host-instance tree the reconciler mutates between commits. */
 
 import type {
@@ -22,8 +23,8 @@ import type { CommandKind } from "./tree-sync.ts";
 interface InstanceBase extends PropCounts {
   /** Stable per-mount identity; keys events across the boundary. */
   id: number;
-  /** The id as the tree and its events spell it (`String(id)`), made once. */
-  key: string;
+  /** The id as the tree and its events spell it. */
+  readonly key: string;
   children: HostNode[];
   /** The instance or container it is attached to; null while detached. */
   parent: HostParent | null;
@@ -154,6 +155,15 @@ function ask(node: HostInstance, line: string, kind: CommandKind): void {
   parent?.command?.(node, line, kind);
 }
 
+/** The children of a node that has none yet: most of a tree is leaves (`childrenToChange`). */
+export const NO_CHILDREN: HostNode[] = [];
+
+/** `parent`'s children, to put one in. */
+export function childrenToChange(parent: HostParent): HostNode[] {
+  if (parent.children === NO_CHILDREN) parent.children = [];
+  return parent.children;
+}
+
 /**
  * A mounted `<View>`: what its `ref` holds. It is the instance itself (a
  * `createPortal` target, as ever) with a `ViewHandle`'s methods, which ask
@@ -161,8 +171,7 @@ function ask(node: HostInstance, line: string, kind: CommandKind): void {
  */
 export class ViewNode implements ViewInstance, ViewHandle {
   readonly kind = "view";
-  key: string;
-  children: HostNode[] = [];
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
@@ -174,8 +183,10 @@ export class ViewNode implements ViewInstance, ViewHandle {
   constructor(
     public id: number,
     public props: ViewProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 
   scrollTo(offset: { x?: number; y?: number }): void {
@@ -208,8 +219,7 @@ export class ViewNode implements ViewInstance, ViewHandle {
 /** A mounted `<Text>`. */
 export class TextNode implements TextInstance {
   readonly kind = "text";
-  key: string;
-  children: HostNode[] = [];
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
@@ -221,16 +231,17 @@ export class TextNode implements TextInstance {
   constructor(
     public id: number,
     public props: TextProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 }
 
 /** A mounted `<TextInput>`: what its `ref` holds (`TextInputHandle`). */
 export class InputNode implements InputInstance, TextInputHandle {
   readonly kind = "input";
-  key: string;
-  children: HostNode[] = [];
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
@@ -243,8 +254,10 @@ export class InputNode implements InputInstance, TextInputHandle {
   constructor(
     public id: number,
     public props: TextInputProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 
   focus(options?: FocusOptions): void {
@@ -263,8 +276,7 @@ export class InputNode implements InputInstance, TextInputHandle {
 /** A mounted `<Embed>`: what its `ref` holds (`EmbedHandle`). */
 export class EmbedNode implements EmbedInstance, EmbedHandle {
   readonly kind = "embed";
-  key: string;
-  children: HostNode[] = [];
+  children: HostNode[] = NO_CHILDREN;
   parent: HostParent | null = null;
   slot = -1;
   propCount = -1;
@@ -275,8 +287,10 @@ export class EmbedNode implements EmbedInstance, EmbedHandle {
   constructor(
     public id: number,
     public props: EmbedProps,
-  ) {
-    this.key = String(id);
+  ) {}
+
+  get key(): string {
+    return String(this.id);
   }
 
   focus(): void {
@@ -346,51 +360,4 @@ export function insertNodeBefore(
   } else {
     list.push(child);
   }
-}
-
-/**
- * A `<Text>`'s children when they are only strings and numbers, one
- * (`{count}`) or several (`#{index}`): React then makes no nodes for them
- * (`shouldSetTextContent`), and the text reads them from its props
- * (`lib/serialize.ts`). Null when there is anything else among them.
- */
-export function ownText(children: unknown): string[] | null {
-  if (!Array.isArray(children)) {
-    if (typeof children === "object" && children !== null) return null;
-    return isDrawn(children) ? [String(children)] : [];
-  }
-  if (!isOwnText(children)) return null;
-  return children.filter(isDrawn).map(String);
-}
-
-/** Whether `ownText` would answer strings. */
-export function isOwnText(children: unknown): boolean {
-  if (typeof children !== "object" || children === null) return true;
-  if (!Array.isArray(children)) return false;
-  for (const child of children) if (typeof child === "object" && child !== null) return false;
-  return true;
-}
-
-/** Whether two `<Text>`s' children are the same strings, or neither has its own. */
-export function isSameText(prev: unknown, next: unknown): boolean {
-  if (prev === next || isSameList(prev, next)) return true;
-  const before = ownText(prev);
-  const after = ownText(next);
-  if (before === null || after === null) return before === after;
-  return before.length === after.length && before.every((text, at) => text === after[at]);
-}
-
-/** Whether two lists have the same strings and numbers, one by one. */
-function isSameList(prev: unknown, next: unknown): boolean {
-  if (!Array.isArray(prev) || !Array.isArray(next) || prev.length !== next.length) return false;
-  for (let at = 0; at < next.length; at += 1) {
-    if (prev[at] !== next[at] || typeof next[at] === "object") return false;
-  }
-  return true;
-}
-
-/** What React makes a string of: not `null`, a boolean or an empty string. */
-export function isDrawn(child: unknown): child is string | number | bigint {
-  const kind = typeof child;
-  return (kind === "string" && child !== "") || kind === "number" || kind === "bigint";
 }

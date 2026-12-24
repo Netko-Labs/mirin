@@ -1,3 +1,4 @@
+// conventions: >300 lines — one object React asks for whole; split when next touched
 /**
  * react-reconciler host config (mutation mode): normal React — components,
  * hooks, state — drives this; commits mutate the host-instance tree, each
@@ -54,16 +55,17 @@ import type {
   RawTextInstance,
 } from "./instances.ts";
 import {
+  childrenToChange,
   EmbedNode,
   forgetHints,
   InputNode,
   insertNodeBefore,
-  isOwnText,
-  isSameText,
+  NO_CHILDREN,
   removeNode,
   TextNode,
   ViewNode,
 } from "./instances.ts";
+import { isOwnText, isSameText } from "./own-text.ts";
 import { committed } from "./rest.ts";
 
 type HostType =
@@ -140,7 +142,7 @@ export const hostConfig: HostConfig = {
     const base = {
       id,
       key: String(id),
-      children: [],
+      children: NO_CHILDREN,
       parent: null,
       slot: -1,
       propCount: -1,
@@ -171,7 +173,7 @@ export const hostConfig: HostConfig = {
     };
   },
   appendInitialChild(parent, child) {
-    parent.children.push(child);
+    childrenToChange(parent).push(child);
     child.parent = parent;
   },
   finalizeInitialChildren() {
@@ -223,23 +225,23 @@ export const hostConfig: HostConfig = {
   appendChild(parent, child) {
     noteChildren(parent);
     if (child.parent === parent) removeNode(parent.children, child);
-    parent.children.push(child);
+    childrenToChange(parent).push(child);
     place(parent, child, null);
   },
   appendChildToContainer(container, child) {
     noteChildren(container);
     if (child.parent === container) removeNode(container.children, child);
-    container.children.push(child);
+    childrenToChange(container).push(child);
     place(container, child, null);
   },
   insertBefore(parent, child, before) {
     noteChildren(parent);
-    insertNodeBefore(parent.children, child, before, child.parent === parent);
+    insertNodeBefore(childrenToChange(parent), child, before, child.parent === parent);
     place(parent, child, before);
   },
   insertInContainerBefore(container, child, before) {
     noteChildren(container);
-    insertNodeBefore(container.children, child, before, child.parent === container);
+    insertNodeBefore(childrenToChange(container), child, before, child.parent === container);
     place(container, child, before);
   },
   removeChild(parent, child) {

@@ -1,3 +1,4 @@
+// conventions: >300 lines — one table of a view's fields; split when next touched
 /**
  * A view's props as the host takes them (crates/mirin-metal `tree.rs`
  * `ViewProps`), worked out from what its style and props set: the style's

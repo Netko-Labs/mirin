@@ -1,3 +1,4 @@
+// conventions: >300 lines — one state machine; split when next touched
 /**
  * Keep a host's tree in step with the committed instances. A host that
  * speaks the patch protocol (it says so with a `protocol` event) gets the
