@@ -1480,6 +1480,11 @@ impl PhysicalDeviceProperties {
             extensions.push(ext::shader_atomic_float::NAME);
         }
 
+        // mirin: what of a frame changed, for the compositor (`Texture::keep`).
+        if self.supports_extension(khr::incremental_present::NAME) {
+            extensions.push(khr::incremental_present::NAME);
+        }
+
         // Require VK_GOOGLE_display_timing if the associated feature was requested
         if requested_features.contains(wgt::Features::VULKAN_GOOGLE_DISPLAY_TIMING) {
             extensions.push(google::display_timing::NAME);
