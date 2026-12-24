@@ -10,9 +10,12 @@ import { windowsInstancePath } from "../src/lib/instance-mailbox.ts";
 
 const host = process.env.MIRIN_METAL_TEST_HOST;
 
-test.skipIf(!host)(
-  "a compiled app finds its native host and delivers its arguments to the primary",
-  async () => {
+test.skipIf(!host).each([
+  { compiled: "at run time", aot: false },
+  { compiled: "ahead of time", aot: true },
+])(
+  "an app compiled $compiled finds its native host and delivers its arguments to the primary",
+  async ({ aot }) => {
     if (!host) throw new Error("Set MIRIN_METAL_TEST_HOST");
     const id = `dev.mirin.test${crypto.randomUUID()}`;
     const root = await realpath(await mkdtemp(join(tmpdir(), "mirin app ")));
@@ -27,6 +30,7 @@ test.skipIf(!host)(
         id,
         entry: join(import.meta.dir, "fixtures/packaged.ts"),
         output: join(root, "Test App.app"),
+        aot,
       });
       const app = process.platform === "darwin" ? join(result, "Contents/MacOS/app") : result;
       const args = ["A draft.txt", "résumé.txt"];

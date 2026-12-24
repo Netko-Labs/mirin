@@ -950,6 +950,8 @@ pub struct Texture {
     format: wgt::TextureFormat,
     copy_size: crate::CopyExtent,
     identity: ResourceIdentity<vk::Image>,
+    // mirin: set when only a part of the image is drawn again.
+    kept: Mutex<Option<KeptImage>>,
 
     // The `drop_guard` field must be the last field of this struct so it is dropped last.
     // Do not add new fields after it.
@@ -958,7 +960,32 @@ pub struct Texture {
 
 impl crate::DynTexture for Texture {}
 
+/// mirin: an image that still holds an earlier frame, of which only a part
+/// is drawn again.
+#[derive(Clone, Copy, Debug)]
+pub struct KeptImage {
+    /// What a render pass clears and draws. The rest of the image stays.
+    pub repaint: vk::Rect2D,
+    /// What differs from the frame presented last, told to the compositor.
+    pub changed: vk::Rect2D,
+}
+
 impl Texture {
+    /// mirin: draw only a part of this image in the next frame, or all of it
+    /// (`None`). The views made from now on limit their render passes to
+    /// `kept.repaint`.
+    ///
+    /// # Safety
+    ///
+    /// - An image of a swapchain must have been presented before by that
+    ///   swapchain (presenting keeps its contents, as the note of
+    ///   `vkQueuePresentKHR` says).
+    /// - The render passes must draw inside `kept.repaint` (a scissor), and
+    ///   it must lie inside the image.
+    pub unsafe fn keep(&self, kept: Option<KeptImage>) {
+        *self.kept.lock() = kept;
+    }
+
     /// # Safety
     ///
     /// - The image handle must not be manually destroyed
@@ -986,6 +1013,8 @@ pub struct TextureView {
     dimension: wgt::TextureViewDimension,
     texture_identity: ResourceIdentity<vk::Image>,
     view_identity: ResourceIdentity<vk::ImageView>,
+    // mirin: `KeptImage::repaint` of the texture when the view was made.
+    repaint: Option<vk::Rect2D>,
 }
 
 impl crate::DynTextureView for TextureView {}

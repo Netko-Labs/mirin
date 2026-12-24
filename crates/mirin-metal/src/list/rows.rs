@@ -1,5 +1,6 @@
 //! Recognize a vertical list, including padding-only wrappers.
 
+use crate::retain::pure_view;
 use crate::tree::{Align, Direction, Look, NodeSpec, ViewProps};
 
 /// Lists shorter than this render as plain scroll views.
@@ -153,4 +154,27 @@ pub(crate) fn might_wrap_rows(root: &NodeSpec, path: &[usize]) -> bool {
         node = &children[at];
     }
     below_scroll.is_some_and(|depth| path.len() - depth <= MAX_WRAPPERS)
+}
+
+/// Whether building a row does nothing but show it. An image starts to load
+/// as its row is built, ahead of the view, and a field or a view with state of
+/// its own gets it then.
+pub(super) fn only_shows(node: &NodeSpec) -> bool {
+    match node {
+        NodeSpec::View { props, children } => {
+            pure_view(props, children) && children.iter().all(only_shows)
+        }
+        NodeSpec::Text { .. }
+        | NodeSpec::TextGrid { .. }
+        | NodeSpec::Dots { .. }
+        | NodeSpec::Svg { .. } => true,
+        _ => false,
+    }
+}
+
+pub(super) fn children(node: &NodeSpec) -> &[NodeSpec] {
+    match node {
+        NodeSpec::View { children, .. } => children,
+        _ => &[],
+    }
 }

@@ -45,6 +45,29 @@ struct WgpuAtlasTextures {
     dmabufs: collections::FxHashMap<u64, dmabuf::Imported>,
 }
 
+/// mirin: what the textures show anew where a sprite may show it already:
+/// the tiles written for a frame, and the buffers other processes draw into
+/// whenever they like (`dmabuf.rs`).
+#[derive(Default)]
+pub(crate) struct Rewritten {
+    tiles: collections::FxHashSet<(AtlasTextureId, i32, i32)>,
+    external: Vec<AtlasTextureId>,
+}
+
+impl Rewritten {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tiles.is_empty() && self.external.is_empty()
+    }
+
+    pub(crate) fn shows_in(&self, tile: &AtlasTile) -> bool {
+        let origin = tile.bounds.origin;
+        self.external.contains(&tile.texture_id)
+            || self
+                .tiles
+                .contains(&(tile.texture_id, origin.x.0, origin.y.0))
+    }
+}
+
 pub struct WgpuTextureInfo {
     pub view: wgpu::TextureView,
     /// Distinguishes new textures that reuse an [`AtlasTextureId`].
@@ -79,9 +102,15 @@ impl WgpuAtlas {
         )
     }
 
-    pub fn before_frame(&self) {
+    pub(crate) fn before_frame(&self) -> Rewritten {
         let mut lock = self.0.lock();
-        lock.backend.flush_uploads();
+        let mut rewritten = lock.backend.flush_uploads();
+        let imported = lock.backend.storage.polychrome_textures.textures.iter();
+        let external = imported.flatten().filter(|texture| texture.external);
+        rewritten
+            .external
+            .extend(external.map(|texture| texture.id));
+        rewritten
     }
 
     /// Returns the view backing `id`, or `None` once every tile in it has been
@@ -312,11 +341,14 @@ impl WgpuAtlasTextures {
             .push(PendingUpload { id, bounds, data });
     }
 
-    fn flush_uploads(&mut self) {
+    fn flush_uploads(&mut self) -> Rewritten {
+        let mut rewritten = Rewritten::default();
         for upload in self.pending_uploads.drain(..) {
             let Some(texture) = self.storage.get(upload.id) else {
                 continue;
             };
+            let origin = upload.bounds.origin;
+            rewritten.tiles.insert((upload.id, origin.x.0, origin.y.0));
             let bytes_per_pixel = texture.bytes_per_pixel();
 
             self.queue.write_texture(
@@ -343,6 +375,7 @@ impl WgpuAtlasTextures {
                 },
             );
         }
+        rewritten
     }
 }
 

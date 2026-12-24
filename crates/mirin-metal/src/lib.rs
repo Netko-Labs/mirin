@@ -6,6 +6,7 @@
 //! The Rust examples use the same renderer directly through channels.
 
 mod access;
+mod answer;
 mod app_fonts;
 mod appearance;
 mod caret;

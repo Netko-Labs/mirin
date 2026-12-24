@@ -19,6 +19,7 @@ use std::rc::Rc;
 use sumi::{fill, point, px, size, Bounds, Hsla, Pixels, Point, TextLayout, Window};
 
 pub(crate) mod blink;
+pub(crate) mod wake;
 
 #[cfg(test)]
 mod tests;

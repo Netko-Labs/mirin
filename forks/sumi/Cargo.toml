@@ -263,6 +263,10 @@ khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42
 # what only the fork has, so the crates' own tests need it to build.
 taffy = { path = "../taffy-next" }
 
+# sumi-wgpu paints a part of an image through what only this fork has.
+[patch."https://github.com/gfx-rs/wgpu"]
+wgpu-hal = { path = "../wgpu/wgpu-hal" }
+
 [workspace.lints.rust]
 unexpected_cfgs = { level = "allow" }
 

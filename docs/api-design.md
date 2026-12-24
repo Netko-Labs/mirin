@@ -102,7 +102,8 @@ The returned `NativeRoot` provides `unmount()`, `lastTree()` and
 
 - `View`, `Text`, `TextInput`, `ScrollView`, `Image`, `Svg`, `Dots` and
   `TextGrid` represent native elements. Place strings in `Text`. Use `createPortal`
-  for an overlay that must escape a clipped parent.
+  for an overlay that must escape a clipped parent. They are element types
+  for JSX, not functions to call.
 - `useHostProtocol()` reports capabilities announced by the host. Use the
   window hooks to observe scale, activation, appearance, chrome and glass.
   [Driver exports](../packages/metal/src/index.ts) and
@@ -180,6 +181,7 @@ and versions wherever a release number was accepted. `createUpdater` and
 `useUpdater` are the flow on top, so an app only draws the button.
 `mirin-metal build --version`, `keygen` and `release --github` are the
 publisher's half, and `packagedVersion` is the version a build was given.
+`mirin-metal build --aot` (2026-12-23) is opt-in, while Bun calls it experimental.
 The [editor demo](../packages/metal/demo/editor.tsx) exercises the
 window and file APIs. Existing applications can keep using a single
 `spawnNativeHost` transport. Its return type extends `NativeHostTransport`

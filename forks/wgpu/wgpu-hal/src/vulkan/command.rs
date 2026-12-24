@@ -268,7 +268,15 @@ impl crate::CommandEncoder for super::CommandEncoder {
                 self.device.queue_flags,
                 self.device.private_caps.store_op_none,
             );
-            let src_layout = conv::derive_image_layout(bar.usage.from, bar.texture.format);
+            // mirin: wgpu-core calls an acquired image uninitialized. One that
+            // is kept holds what was presented (`Texture::keep`).
+            let src_layout = if bar.usage.from == wgt::TextureUses::UNINITIALIZED
+                && bar.texture.kept.lock().is_some()
+            {
+                vk::ImageLayout::PRESENT_SRC_KHR
+            } else {
+                conv::derive_image_layout(bar.usage.from, bar.texture.format)
+            };
             src_stages |= src_stage;
             let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(
                 bar.usage.to,
@@ -894,13 +902,19 @@ impl crate::CommandEncoder for super::CommandEncoder {
             fb_key.push_view(ds.target.view.identified_raw_view());
         }
 
-        let render_area = vk::Rect2D {
+        // mirin: a kept image is cleared and drawn only where it changes.
+        let repaint = desc
+            .color_attachments
+            .iter()
+            .flatten()
+            .find_map(|cat| cat.target.view.repaint);
+        let render_area = repaint.unwrap_or(vk::Rect2D {
             offset: vk::Offset2D { x: 0, y: 0 },
             extent: vk::Extent2D {
                 width: desc.extent.width,
                 height: desc.extent.height,
             },
-        };
+        });
         let vk_viewports = [vk::Viewport {
             x: 0.0,
             y: desc.extent.height as f32,

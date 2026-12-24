@@ -873,9 +873,13 @@ patches change it in place, in order (section "Patches").
   column layout (stretch alignment, no wrap, no own interaction) renders as a
   GPUI `list`. The rows may sit inside up to four layout-only wrappers (only
   padding, gap, and flex; e.g. `<ScrollArea><div className="p-4">…`), whose
-  padding is added to the list's. Only rows near the viewport are laid out and painted; row
-  heights are cached across frames, and a new tree invalidates only the rows
-  that changed. Horizontal padding moves onto each row, vertical padding
+  padding is added to the list's. Only rows near the viewport are laid out and painted, each read
+  from the tree as it is built; row heights are cached across frames, and a new
+  tree invalidates only the rows that changed. The 400 px of rows below the view
+  are built ahead only where that can matter: a row that holds nothing but views,
+  texts, vectors and dots is counted at the height of the rows in view, while
+  those are all one height, and built when it shows (`List::count_unseen`).
+  Horizontal padding moves onto each row, vertical padding
   scrolls with the rows.
 - Scroll views (`scroll`, `scrollX`, and virtualized lists):
   - **Range.** A view scrolls exactly to the end of its content: taffy's
@@ -1552,6 +1556,22 @@ Radeon 890M with Mesa RADV:
   for a frame callback only when a frame draws and wakes idle windows when
   they become dirty (`forks/sumi/MIRIN.md`). Measured in dashi-comp: an
   idle desktop draws nothing.
+- **Only what changed is painted.** `sumi-wgpu` compares a frame's primitives
+  with the last frame's. It writes the ones that differ to the GPU, paints
+  the rectangle around them (each swapchain image also where it missed
+  frames) and tells the compositor that rectangle, not the whole window. A
+  buffer another process draws (`embed/`) counts as changed in every frame.
+  This is for Vulkan on Linux; GL paints whole frames.
+  `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
+  pixel comes from here.
+- **One frame for an action and its answer.** A letter or a press changes
+  the window at once, and again when the driver's patch for it arrives,
+  about a millisecond later. On Wayland the first frame waits for that patch
+  (`answer.rs`, sumi's `FrameWait`), 3 ms at most, and only if the driver's
+  last answer came within 3 ms. Scrolls, drags and frames the compositor
+  paces never wait. In the race app, from a key press to the frame with the
+  driver's answer: 13.3 ms before, 2.6 ms after (medians of 40); to the first
+  frame: 2.0 and 2.6 ms.
 
 ### Text on Linux
 
@@ -2988,6 +3008,32 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   the bus at once (no frame is painted for it), it leaves the bus and
   builds nothing while off, and is whole again, as the app then is, when
   turned back on.
+- The first frame of a page that comes back (2026-12-23; release hosts, a
+  wall of 2,500 cards against a list of 500 rows, switched every 150 ms by a
+  real pointer in a nested session; three runs of each host in turns):
+
+  | per switch | before | after |
+  | --- | --- | --- |
+  | host CPU, every thread | 40.0–41.6 ms | 28.1–31.6 ms |
+  | instructions, every thread | 259 M | 165 M |
+  | the host's memory, before and after the run | 92, 110 MB | 74–76, 90–94 MB |
+
+  The wall's first frame alone went from 266 M instructions to 120 M, the
+  list's from 23 M to 12 M (window thread, a host with `profiling`). By what
+  each saved in the wall's:
+
+  - Rows under the view were built to be measured, thrown away, and built
+    again when they showed (`List::count_unseen`, section 2): 74 M.
+  - Taffy measured the narrowest and shortest every item could be, also of
+    one that never shrinks and is at its set size, where that clamps nothing
+    (`determine_flex_base_size`): 34 M.
+  - A text was shaped again when it had been out of sight for two frames.
+    The last 512 to 1,024 such lines are kept (`Resting`): 37 M.
+
+  Besides, a list kept a copy of every row and compared the copies with the
+  tree's; now it keeps a hash of each row's id and the generation it was
+  brought in line with, and reads the rows from the tree (`list/sync.rs`).
+  That is 19 M of a switch, and the memory.
 - A glyph placed from its line, down as across (2026-12-23; release hosts,
   a wall of 2,500 cards scrolled 15 px a step by a real pointer in a nested
   session, 500 steps, two runs of each host in turns). A card's subtitle
@@ -3450,13 +3496,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
 
   Evaluated, not landed:
 
-  - *`View` and `Text` as host types.* Exporting the host type names
-    themselves (`View` the string `"mirin-view"`, typed for JSX) takes
-    the wrapper fiber off every host element: the stress dashboard's
-    re-render 61.8 → 45.3 M instructions (−27%, against −16% landed).
-    `View` would no longer be a function (`View(props)` throws; metal-ui's
-    box reads the host type that way), so it changes the package's
-    public surface: the owner's call.
+  - *`View` and `Text` as host types.* Taken up in "The driver per mount"
+    below.
   - *A leaf element kept across renders.* `View`/`Text` returning their
     last element when their props say the same (handlers identical, style
     shallowly equal, text children equal), so React skips the host node:
@@ -3500,7 +3541,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   JavaScriptCore's compiler and collector threads run about as many again
   until an app has been used for a while; they are not in the table. React
   alone, with a host config that does nothing, takes 23 M instructions and
-  2.1 ms for the same switch with `View` and `Text` as host types (below).
+  2.1 ms for the same switch.
 
   - *A look is written once* (`lib/look-cache.ts`). A node's props after its
     id are its look. The driver keeps the last 32 looks of views and of
@@ -3520,6 +3561,17 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
     the map has only the nodes an event can name.
   - *One walk* marks a new subtree and writes it, and its line is added up,
     never joined, so its text is copied once, when it is sent.
+
+  - *`View`, `Text`, `Svg`, `Image`, `Dots`, `TextGrid` and `Embed` are the
+    host types themselves*, as `View` is in React Native: the names React
+    mounts, typed for JSX as `ExoticComponent`. The function each was cost
+    every element on screen a second fiber. On top of the table above:
+    type 54 → 38 M instructions, switch tab 74 → 60 M, first tree 225 →
+    200 M, heap 16.3 → 14.1 MB. What it changes for an app: they can't be
+    called (`View(props)` throws), and `typeof View` is `"string"`. JSX,
+    `createElement`, `memo`, `ref`, `key` and `ComponentProps<typeof View>`
+    are as they were. `TextInput` and `ScrollView` stay functions: they
+    read a context and add a style.
 
   The wire is the same to the byte: `bench/app-driver.tsx record` (179
   lines over every scene, and with `--whole`), `bench/driver.tsx --record`

@@ -19,6 +19,8 @@
 //! `scroll_snap`), so a scrolled row lands a whole number of them away,
 //! which is what a drawing can be copied by, at any scale factor.
 
+// conventions: >300 lines — the table and its walk; split when next touched
+
 use std::collections::HashMap;
 
 use sumi::{
@@ -334,7 +336,7 @@ fn enabled() -> bool {
 /// Whether a view renders from its own props alone (its children are
 /// checked separately): nothing it draws reads renderer-side state that
 /// changes without its content changing or GPUI notifying it.
-fn pure_view(props: &Look<ViewProps>, children: &[NodeSpec]) -> bool {
+pub(crate) fn pure_view(props: &Look<ViewProps>, children: &[NodeSpec]) -> bool {
     !(props.focusable
         || props.focus_group
         || props.focus_trap

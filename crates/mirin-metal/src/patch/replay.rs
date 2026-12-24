@@ -153,7 +153,7 @@ fn selection_by_row_distance() {
     let tree = parse_tree(lines.next().expect("initial tree")).expect("valid driver tree");
     let mut document = Document::new(tree.clone());
     let mut lists = std::collections::HashMap::new();
-    crate::list::sync(&mut lists, &document);
+    crate::list::sync(&mut lists, &document, None);
     assert_eq!(lists.len(), 1);
     for distance in ["next", "half", "last"] {
         let pair = [lines.next().unwrap(), lines.next().unwrap()];
@@ -163,7 +163,7 @@ fn selection_by_row_distance() {
             assert_eq!(ops.len(), 2);
             let applied = document.apply(ops).expect("apply selection");
             let start = Instant::now();
-            crate::list::sync_patch(&mut lists, &document, &applied);
+            crate::list::sync_patch(&mut lists, &document, &applied, None);
             let elapsed = start.elapsed();
             if i >= 24 {
                 sync.push(elapsed.as_nanos());
