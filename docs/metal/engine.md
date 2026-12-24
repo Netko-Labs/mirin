@@ -179,8 +179,8 @@ the changing rows. In `674e3b9f` one cursor update made the host decode
 every grid again through the general parser.
 
 The [patch reader](../../crates/mirin-metal/src/patch/ops.rs) now reads
-each compact grid directly and uses Serde for its neighbours. It keeps
-the original operation order. A view containing another view still uses
+each compact grid directly, and its neighbours by their
+[bytes](../metal.md#5b-performance) or with Serde. It keeps the original operation order. Views nested more than 48 deep still use
 the complete parser so that the enclosing patch counts towards the JSON
 nesting limit. [Tests](../../crates/mirin-metal/src/patch/ops/mixed.rs)
 compare mixed patches with the general parser and cover truncated input,
