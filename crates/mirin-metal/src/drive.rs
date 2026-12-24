@@ -370,6 +370,9 @@ fn open_window(
         window.set_platform_input_ignored(crate::check::enabled());
         #[cfg(target_os = "windows")]
         crate::desktop::watch_taskbar(window);
+        if let Some(frame) = window.frame_wait() {
+            event_sender.answers.hold_back(frame);
+        }
         cx.new(|cx| RootView::new(tree, placeholder, event_sender, layout, cx))
     });
     let window = match opened {
@@ -1153,6 +1156,7 @@ impl Drive {
         let resolved = window.update(cx, |view, window, cx| {
             let mut passed = None;
             if !trees.is_empty() {
+                view.events.answers.come();
                 let failed = trees.apply(desynced, view, cx);
                 for error in failed {
                     ask_resync(&view.events.sender(), error.to_string());

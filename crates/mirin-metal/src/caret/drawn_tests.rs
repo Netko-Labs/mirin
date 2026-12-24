@@ -38,7 +38,7 @@ fn draw(view: &Entity<RootView>, cx: &mut VisualTestContext) -> (Option<f32>, As
         window.last_scene_drawn()
     });
     let frame = cx.update(|window, _| window.frame_pending());
-    let timer = view.read_with(cx, |view, _| view.caret_timer.is_some());
+    let timer = view.read_with(cx, |view, _| view.caret_wake.is_set());
     (caret_alpha(&scene), Asks { frame, timer })
 }
 
