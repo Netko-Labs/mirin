@@ -3487,13 +3487,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
 
   Evaluated, not landed:
 
-  - *`View` and `Text` as host types.* Exporting the host type names
-    themselves (`View` the string `"mirin-view"`, typed for JSX) takes
-    the wrapper fiber off every host element: the stress dashboard's
-    re-render 61.8 → 45.3 M instructions (−27%, against −16% landed).
-    `View` would no longer be a function (`View(props)` throws; metal-ui's
-    box reads the host type that way), so it changes the package's
-    public surface: the owner's call.
+  - *`View` and `Text` as host types.* Taken up in "The driver per mount"
+    below.
   - *A leaf element kept across renders.* `View`/`Text` returning their
     last element when their props say the same (handlers identical, style
     shallowly equal, text children equal), so React skips the host node:
@@ -3537,7 +3532,7 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   JavaScriptCore's compiler and collector threads run about as many again
   until an app has been used for a while; they are not in the table. React
   alone, with a host config that does nothing, takes 23 M instructions and
-  2.1 ms for the same switch with `View` and `Text` as host types (below).
+  2.1 ms for the same switch.
 
   - *A look is written once* (`lib/look-cache.ts`). A node's props after its
     id are its look. The driver keeps the last 32 looks of views and of
@@ -3557,6 +3552,17 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
     the map has only the nodes an event can name.
   - *One walk* marks a new subtree and writes it, and its line is added up,
     never joined, so its text is copied once, when it is sent.
+
+  - *`View`, `Text`, `Svg`, `Image`, `Dots`, `TextGrid` and `Embed` are the
+    host types themselves*, as `View` is in React Native: the names React
+    mounts, typed for JSX as `ExoticComponent`. The function each was cost
+    every element on screen a second fiber. On top of the table above:
+    type 54 → 38 M instructions, switch tab 74 → 60 M, first tree 225 →
+    200 M, heap 16.3 → 14.1 MB. What it changes for an app: they can't be
+    called (`View(props)` throws), and `typeof View` is `"string"`. JSX,
+    `createElement`, `memo`, `ref`, `key` and `ComponentProps<typeof View>`
+    are as they were. `TextInput` and `ScrollView` stay functions: they
+    read a context and add a style.
 
   The wire is the same to the byte: `bench/app-driver.tsx record` (179
   lines over every scene, and with `--whole`), `bench/driver.tsx --record`

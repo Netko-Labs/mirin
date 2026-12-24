@@ -102,7 +102,8 @@ The returned `NativeRoot` provides `unmount()`, `lastTree()` and
 
 - `View`, `Text`, `TextInput`, `ScrollView`, `Image`, `Svg`, `Dots` and
   `TextGrid` represent native elements. Place strings in `Text`. Use `createPortal`
-  for an overlay that must escape a clipped parent.
+  for an overlay that must escape a clipped parent. They are element types
+  for JSX, not functions to call.
 - `useHostProtocol()` reports capabilities announced by the host. Use the
   window hooks to observe scale, activation, appearance, chrome and glass.
   [Driver exports](../packages/metal/src/index.ts) and
