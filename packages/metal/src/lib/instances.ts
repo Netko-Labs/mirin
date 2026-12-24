@@ -27,17 +27,17 @@ interface InstanceBase extends PropCounts {
   children: HostNode[];
   /** The instance or container it is attached to; null while detached. */
   parent: HostParent | null;
-  /** Its head (`lib/serialize.ts`) as a patching host last got it. */
-  wire?: string;
+  /**
+   * What a patching host was last sent of it: a view's or a text's look
+   * (`lib/look-cache.ts`), any other's head (`lib/serialize.ts`).
+   */
+  wire: string | undefined;
+  /** Which whole tree sent has it, by number (`lib/tree-sync.ts`); 0 when none does. */
+  held: number;
+  /** The line it went to the host in, by number: its children went with it. */
+  fresh: number;
   /** Where it was in its parent's children before a reorder (`lib/tree-sync.ts`); -1 until one. */
   slot: number;
-  /**
-   * A view's or an input's head as a whole tree last wrote it, and the props
-   * it was written from: their head says nothing but their props, so the
-   * next whole tree writes it again only for props React has replaced.
-   */
-  head?: string;
-  headProps?: object;
 }
 
 export interface ViewInstance extends InstanceBase {
@@ -48,6 +48,8 @@ export interface ViewInstance extends InstanceBase {
 export interface TextInstance extends InstanceBase {
   kind: "text";
   props: TextProps;
+  /** Its strings as a patching host was last sent them. */
+  words: string | undefined;
 }
 
 export interface InputInstance extends InstanceBase {
@@ -72,7 +74,9 @@ export interface RawTextInstance {
   /** Its id as a text node of its own, when placed directly in a view ("r1", "r2", …). */
   key: string;
   parent: HostParent | null;
-  wire?: string;
+  wire: string | undefined;
+  words: string | undefined;
+  held: number;
   slot: number;
 }
 
@@ -167,9 +171,9 @@ export class ViewNode implements ViewInstance, ViewHandle {
   slot = -1;
   propCount = -1;
   styleCount = -1;
-  wire?: string;
-  head?: string;
-  headProps?: object;
+  wire: string | undefined = undefined;
+  held = 0;
+  fresh = 0;
 
   constructor(
     public id: number,
@@ -205,6 +209,28 @@ export class ViewNode implements ViewInstance, ViewHandle {
   }
 }
 
+/** A mounted `<Text>`. */
+export class TextNode implements TextInstance {
+  readonly kind = "text";
+  key: string;
+  children: HostNode[] = [];
+  parent: HostParent | null = null;
+  slot = -1;
+  propCount = -1;
+  styleCount = -1;
+  wire: string | undefined = undefined;
+  words: string | undefined = undefined;
+  held = 0;
+  fresh = 0;
+
+  constructor(
+    public id: number,
+    public props: TextProps,
+  ) {
+    this.key = String(id);
+  }
+}
+
 /** A mounted `<TextInput>`: what its `ref` holds (`TextInputHandle`). */
 export class InputNode implements InputInstance, TextInputHandle {
   readonly kind = "input";
@@ -214,9 +240,9 @@ export class InputNode implements InputInstance, TextInputHandle {
   slot = -1;
   propCount = -1;
   styleCount = -1;
-  wire?: string;
-  head?: string;
-  headProps?: object;
+  wire: string | undefined = undefined;
+  held = 0;
+  fresh = 0;
   base?: number;
   selectedIn?: number;
 
@@ -249,9 +275,9 @@ export class EmbedNode implements EmbedInstance, EmbedHandle {
   slot = -1;
   propCount = -1;
   styleCount = -1;
-  wire?: string;
-  head?: string;
-  headProps?: object;
+  wire: string | undefined = undefined;
+  held = 0;
+  fresh = 0;
 
   constructor(
     public id: number,
@@ -330,15 +356,39 @@ export function insertNodeBefore(
 }
 
 /**
- * A `<Text>`'s children when they are one string or number: React then makes
- * no node of its own for them (`shouldSetTextContent`), and the text node
- * reads them from its props (`lib/serialize.ts`). Several (`#{index}`) are
- * nodes, as in any other parent. Null when they are not one.
+ * A `<Text>`'s children when they are only strings and numbers, one
+ * (`{count}`) or several (`#{index}`): React then makes no nodes for them
+ * (`shouldSetTextContent`), and the text reads them from its props
+ * (`lib/serialize.ts`). Null when there is anything else among them.
  */
-export function ownText(props: { children?: unknown }): string | null {
-  const children = props.children;
-  const kind = typeof children;
-  if (kind === "string") return children === "" ? null : (children as string);
-  if (kind === "number" || kind === "bigint") return String(children);
-  return null;
+export function ownText(children: unknown): string[] | null {
+  if (!Array.isArray(children)) {
+    if (typeof children === "object" && children !== null) return null;
+    return isDrawn(children) ? [String(children)] : [];
+  }
+  if (!isOwnText(children)) return null;
+  return children.filter(isDrawn).map(String);
+}
+
+/** Whether `ownText` would answer strings. */
+export function isOwnText(children: unknown): boolean {
+  if (typeof children !== "object" || children === null) return true;
+  if (!Array.isArray(children)) return false;
+  for (const child of children) if (typeof child === "object" && child !== null) return false;
+  return true;
+}
+
+/** Whether two `<Text>`s' children are the same strings, or neither has its own. */
+export function isSameText(prev: unknown, next: unknown): boolean {
+  if (prev === next) return true;
+  const before = ownText(prev);
+  const after = ownText(next);
+  if (before === null || after === null) return before === after;
+  return before.length === after.length && before.every((text, at) => text === after[at]);
+}
+
+/** What React makes a string of: not `null`, a boolean or an empty string. */
+function isDrawn(child: unknown): child is string | number | bigint {
+  const kind = typeof child;
+  return (kind === "string" && child !== "") || kind === "number" || kind === "bigint";
 }

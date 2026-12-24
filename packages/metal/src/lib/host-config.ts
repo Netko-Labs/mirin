@@ -58,8 +58,10 @@ import {
   forgetHints,
   InputNode,
   insertNodeBefore,
-  ownText,
+  isOwnText,
+  isSameText,
   removeNode,
+  TextNode,
   ViewNode,
 } from "./instances.ts";
 import { committed } from "./rest.ts";
@@ -129,6 +131,12 @@ export const hostConfig: HostConfig = {
 
   createInstance(type, props) {
     const id = nextInstanceId++;
+    // Type-only narrowing: the reconciler types props as the union across host
+    // types, but the element type discriminates which props these are.
+    if (type === VIEW_TYPE) return new ViewNode(id, props as ViewProps);
+    if (type === TEXT_TYPE_NAME) return new TextNode(id, props as TextProps);
+    if (type === INPUT_TYPE) return new InputNode(id, props as TextInputProps);
+    if (type === EMBED_TYPE) return new EmbedNode(id, props as EmbedProps);
     const base = {
       id,
       key: String(id),
@@ -137,29 +145,31 @@ export const hostConfig: HostConfig = {
       slot: -1,
       propCount: -1,
       styleCount: -1,
+      wire: undefined,
+      held: 0,
+      fresh: 0,
     };
-    // Type-only narrowing: the reconciler types props as the union across host
-    // types, but the element type discriminates which props these are.
-    if (type === VIEW_TYPE) return new ViewNode(id, props as ViewProps);
-    if (type === INPUT_TYPE) return new InputNode(id, props as TextInputProps);
     if (type === SVG_TYPE) return { kind: "svg", props: props as SvgProps, ...base };
     if (type === IMAGE_TYPE) return { kind: "image", props: props as ImageProps, ...base };
     if (type === DOTS_TYPE) return { kind: "dots", props: props as DotsProps, ...base };
     if (type === TEXT_GRID_TYPE)
       return { kind: "textgrid", props: props as TextGridProps, ...base };
-    if (type === EMBED_TYPE) return new EmbedNode(id, props as EmbedProps);
-    if (type === TEXT_TYPE_NAME) {
-      // Its own text takes a string's id, as the node React no longer makes for it did.
-      if (ownText(props as TextProps) !== null) nextTextId += 1;
-      return { kind: "text", props: props as TextProps, ...base };
-    }
     // An unknown host type (e.g. a library rendering "form" with React's own
     // JSX runtime): keep its children visible as a plain view.
     warnUnknownHost(type);
     return new ViewNode(id, {} as ViewProps);
   },
   createTextInstance(text) {
-    return { kind: "raw", text, key: `r${nextTextId++}`, parent: null, slot: -1 };
+    return {
+      kind: "raw",
+      text,
+      key: `r${nextTextId++}`,
+      parent: null,
+      slot: -1,
+      wire: undefined,
+      words: undefined,
+      held: 0,
+    };
   },
   appendInitialChild(parent, child) {
     parent.children.push(child);
@@ -169,9 +179,9 @@ export const hostConfig: HostConfig = {
     return false;
   },
   shouldSetTextContent(type, props) {
-    return type === TEXT_TYPE_NAME && typeof (props as TextProps).children !== "object";
+    return type === TEXT_TYPE_NAME && isOwnText((props as TextProps).children);
   },
-  // A `<Text>` whose one string became several: they come as nodes next.
+  // A `<Text>` whose strings got something else among them: they come as nodes next.
   resetTextContent() {},
   getRootHostContext() {
     return HOST_CONTEXT;
@@ -247,10 +257,10 @@ export const hostConfig: HostConfig = {
     instance.props = nextProps;
     // A new props object every render; only a change that may be sent is logged.
     if (!sameProps(prevProps, nextProps, instance)) logDirty(instance);
-    // A `<Text>`'s own string is its children, which props compare leaves out.
+    // A `<Text>`'s own strings are its children, which props compare leaves out.
     else if (
       instance.kind === "text" &&
-      ownText(prevProps as TextProps) !== ownText(nextProps as TextProps)
+      !isSameText((prevProps as TextProps).children, (nextProps as TextProps).children)
     ) {
       logDirty(instance);
     }

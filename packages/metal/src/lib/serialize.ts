@@ -11,6 +11,7 @@ import type {
   LineNumbers,
   TextHighlight,
   TextInputStyle,
+  TextProps,
   TextRun,
   TextStyle,
 } from "../types.ts";
@@ -344,18 +345,46 @@ function serializeEmbed(instance: EmbedInstance): EmbedNode {
 }
 
 function serializeText(instance: TextInstance, id: string | undefined): TextNode {
-  // One string is the text's own (`shouldSetTextContent`), several its nodes.
-  const own = ownText(instance.props);
-  const children =
-    own !== null
-      ? [own]
-      : instance.children
-          .filter((child): child is RawTextInstance => child.kind === "raw")
-          .map((child) => child.text);
-  const node = textNode(instance.props.style ?? {}, instance.props.numberOfLines, children, id);
-  const { nativeID } = instance.props;
+  const { style, numberOfLines, nativeID } = instance.props;
+  const node = textNode(style ?? {}, numberOfLines, textStrings(instance), id);
   if (typeof nativeID === "string" && nativeID !== "") node.props.nativeId = nativeID;
   return node;
+}
+
+/** A `<Text>`'s strings: its own (`ownText`), or its nodes'. */
+function textStrings(instance: TextInstance): string[] {
+  return (
+    ownText(instance.props.children) ??
+    instance.children
+      .filter((child): child is RawTextInstance => child.kind === "raw")
+      .map((child) => child.text)
+  );
+}
+
+/** A text's fields after its id, for a host that is given one. */
+export function textLookJson(props: TextProps): string {
+  const { style, numberOfLines, nativeID } = props;
+  const node = textNode(style ?? {}, numberOfLines, [], "");
+  if (typeof nativeID === "string" && nativeID !== "") node.props.nativeId = nativeID;
+  return (wireJson(node.props) ?? "").slice(NO_ID.length, -1);
+}
+const NO_ID = '{"id":""';
+
+/** A text's or a string's words, as the list its node holds. */
+export function wordsJson(node: TextInstance | RawTextInstance): string {
+  if (node.kind === "raw") return quoted(node.text);
+  const { children } = node.props;
+  if (typeof children === "string" && children !== "") return quoted(children);
+  if (typeof children === "number") return `"${children}"`;
+  return textStrings(node).map(quoted).join(",");
+}
+
+/** Text JSON writes as it is, between quotes. */
+const PLAIN = /^[ !#-[\]-~]*$/;
+
+function quoted(text: string): string {
+  // Never undefined: a string has JSON.
+  return PLAIN.test(text) ? `"${text}"` : (wireJson(text) ?? '""');
 }
 
 /** A tab size as the renderer takes it: whole, from 1 to 64; none unless it is a number. */
