@@ -6,6 +6,7 @@ use std::{
     cell::{Cell, RefCell},
     time::{Duration, Instant},
 };
+use sumi::{MouseMoveEvent, PlatformInput};
 
 mod native;
 mod presentation;
@@ -18,9 +19,9 @@ use Instant as Clock;
 #[cfg(test)]
 use simulation::Clock;
 
-// mirin: let the app drive on-time redraws between keystrokes. A
-// quarter second without a key ends this preference on the next draw.
-const TYPING_IDLE: Duration = Duration::from_millis(250);
+// mirin: let the app drive on-time redraws between inputs. A quarter
+// second without one ends this preference on the next draw.
+const INPUT_IDLE: Duration = Duration::from_millis(250);
 
 // mirin: the scheduler needs only the pause switch, so tests can hold one
 // without AppKit.
@@ -82,19 +83,33 @@ pub(crate) struct WindowFrames {
     asked: Cell<Option<Instant>>,
     in_callback: Cell<bool>,
     drew: Cell<bool>,
-    last_key: Cell<Option<Instant>>,
+    last_input: Cell<Option<Instant>>,
 }
 
 impl WindowFrames {
     pub(crate) fn replace(&self, source: Option<WindowLink>) {
         self.begin_frame();
         self.in_callback.set(false);
-        self.last_key.set(None);
+        self.last_input.set(None);
         drop(self.source.replace(source));
     }
 
-    pub(crate) fn record_key(&self) {
-        self.last_key.set(Some(Clock::now()));
+    /// Note a key, wheel, click or drag. A pointer that only passes over a
+    /// busy window leaves its display link alone.
+    pub(crate) fn record_input(&self, event: &PlatformInput) {
+        if matches!(
+            event,
+            PlatformInput::KeyDown(_)
+                | PlatformInput::Scroll(_)
+                | PlatformInput::MouseDown(_)
+                | PlatformInput::MouseUp(_)
+                | PlatformInput::MouseMove(MouseMoveEvent {
+                    pressed_button: Some(_),
+                    ..
+                })
+        ) {
+            self.last_input.set(Some(Clock::now()));
+        }
     }
 
     pub(crate) fn is_attached(&self) -> bool {
@@ -212,8 +227,8 @@ impl WindowFrames {
     }
 
     fn needs_tick(&self, clock: Option<&Presentation>, now: Instant) -> bool {
-        // mirin: a busy display link can delay keyboard events on macOS.
-        // Keep it running for a fast stream between typing bursts. A real
+        // mirin: a busy display link can delay input events on macOS.
+        // Keep it running for a fast stream between bursts of input. A real
         // tick request always wins, including throttled work and animation.
         if self.demand.get() != Demand::Idle {
             return true;
@@ -222,9 +237,9 @@ impl WindowFrames {
             && clock.is_none_or(|clock| {
                 clock.active(now)
                     && self
-                        .last_key
+                        .last_input
                         .get()
-                        .is_none_or(|at| now.duration_since(at) >= TYPING_IDLE)
+                        .is_none_or(|at| now.duration_since(at) >= INPUT_IDLE)
             })
     }
 

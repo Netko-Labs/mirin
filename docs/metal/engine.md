@@ -420,11 +420,14 @@ faster than the screen never loses a tick. Clearing the delay can cost one
 update that a newer one replaces.
 
 A continuous fast stream keeps the link running for smoother timing.
-For 250 ms after a key press, the window can pause it between on-time
-redraws to [deliver input sooner](latty-latency.md#typing-during-continuous-output).
-The window keeps only the time of the last press. The next frame checks
-that time, so an idle window needs no timer. Changing the frame source
-clears the timestamp.
+For 250 ms after a key press, wheel event, click or drag, the window can
+pause it between on-time redraws to
+deliver [keys](latty-latency.md#typing-during-continuous-output) and
+[pointer input](latty-latency.md#wheel-and-drag-during-output) sooner.
+A pointer that moves with no button held does not count, so passing over a
+busy window changes nothing. The window keeps only the time of the last
+input. The next frame checks that time, so an idle window needs no timer.
+Changing the frame source clears the timestamp.
 
 The scheduler reaches AppKit through a pause switch, so its
 [link tests](../../forks/sumi/crates/sumi-macos/src/display_link/window/link_tests.rs)
@@ -432,7 +435,7 @@ run without a window. A [simulated 120 Hz display](../../forks/sumi/crates/sumi-
 checks the delay and the missed updates over a stream. It models one
 drawable per refresh, late updates and held frames. It cannot replace a
 measurement on a screen.
-Neither covers the key handler in `window.rs` that records the last press.
+Neither covers the event handlers in `window.rs` that report an input.
 
 The display sometimes keeps a frame for a second refresh. A stream at the
 display's own rate then stays one refresh behind, because each new frame

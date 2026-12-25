@@ -320,6 +320,46 @@ Redraws are timed from the write and typing from the key event, both to the
 first compositor observation. Missed updates at 120 Hz went from 2.48% to
 1.76%. We did not measure CPU.
 
+## Wheel and drag during output
+
+macOS seems to hold input while a display link runs. The window paused the
+link after a key press only, so a wheel event or drag during fast output
+reached the program about 6 ms after it was posted. Wheel events, clicks and
+drags now [pause it too](engine.md#presenting-a-changed-window-on-macos).
+
+On 2026-12-23 we compared release hosts before (`f3ec65cd0872`) and after
+(`9844c443e03f`) that change, with the same driver and engine
+(`721b6e5c3663`, `70b667841ef1`), 24 pairs on the 93 × 23 grid during 120 Hz
+output. Each launch posted 24 wheel events, 24 drag moves and 24 keys, 48 to
+86 ms apart, and scored all but the first of each. We chose the pass rule
+before the run. Values are mean milliseconds from the posted event. The
+interval is the 95% interval of the paired difference.
+
+| Input | Until | Before | After | Interval | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Wheel | Program reads it | 5.80 | 2.17 | −3.95 to −3.32 | 24 of 24 |
+| Drag | Program reads it | 5.74 | 2.28 | −3.78 to −3.14 | 24 of 24 |
+| Key | Program reads it | 3.08 | 2.50 | −1.45 to +0.29 | 16 of 24 |
+| Wheel | Reply on screen | 23.64 | 19.90 | −5.73 to −1.75 | 18 of 24 |
+| Drag | Reply on screen | 22.51 | 19.76 | −4.86 to −0.64 | 16 of 24 |
+| Key | Reply on screen | 21.34 | 19.54 | −4.01 to +0.41 | 16 of 24 |
+
+The gain comes from delivery. The time from the program reading an event to
+its reply on screen showed no clear change. Key presses already paused the
+link, and their differences are within the noise.
+
+The events went to a terminal program that reads the mouse. The run did not
+cover Latty's own scrollback, a `ScrollView`, continuous trackpad scrolling,
+missed updates or CPU. A key more than 250 ms after the last input still
+finds the link running. In eight earlier launches such keys reached the
+program 1.4 ms later than quick ones, beyond their difference at rest, with
+no measurable delay on screen. Pausing the link for them would mean pausing
+it for every stream.
+
+The system's capture service crashed during launch 14 of 48. We discarded
+that launch and repeated it. The benchmark is `scripts/bench/input.ts` in
+Latty at `8e4cb01`.
+
 ## Reproduce the comparisons
 
 We used macOS 27.0.1 on an M3 Pro with a 2× 120 Hz display,

@@ -1,4 +1,5 @@
 use super::*;
+use sumi::{KeyDownEvent, KeyUpEvent, Keystroke, MouseButton};
 
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 120);
 
@@ -53,30 +54,64 @@ fn an_isolated_draw_needs_no_settling_tick_on_a_fast_screen() {
 }
 
 #[test]
-fn typing_only_pauses_optional_ticks_for_a_fast_stream() {
+fn input_only_pauses_optional_ticks_for_a_fast_stream() {
     let frames = WindowFrames::default();
     let mut clock = Presentation::new(PERIOD);
     frames.begin_frame();
     frames.presented();
-    frames.record_key();
-    let key = frames.last_key.get().unwrap();
-    let before = key + TYPING_IDLE - Duration::from_nanos(1);
+    frames.record_input(&PlatformInput::Scroll(Default::default()));
+    let input = frames.last_input.get().unwrap();
+    let before = input + INPUT_IDLE - Duration::from_nanos(1);
     let _ = clock.submit(before - PERIOD);
     let _ = clock.submit(before);
 
     assert!(clock.active(before));
     assert!(!frames.needs_tick(Some(&clock), before));
     assert!(frames.needs_tick(None, before));
-    assert!(frames.needs_tick(Some(&clock), key + TYPING_IDLE));
+    assert!(frames.needs_tick(Some(&clock), input + INPUT_IDLE));
     assert!(!frames.needs_tick(Some(&clock), before + PERIOD * 2));
 
     frames.wake(false);
     assert!(frames.needs_tick(Some(&clock), before));
     frames.replace(None);
-    assert!(frames.last_key.get().is_none());
+    assert!(frames.last_input.get().is_none());
     frames.begin_frame();
     frames.presented();
     assert!(frames.needs_tick(Some(&clock), before));
+}
+
+#[test]
+fn keys_wheels_clicks_and_drags_count_as_input_but_hovering_does_not() {
+    let moved = |pressed_button| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            pressed_button,
+            ..Default::default()
+        })
+    };
+    let keystroke = Keystroke::default();
+    let key_up = PlatformInput::KeyUp(KeyUpEvent {
+        keystroke: keystroke.clone(),
+        key_code: None,
+    });
+    let key_down = PlatformInput::KeyDown(KeyDownEvent {
+        keystroke,
+        is_held: false,
+        prefer_character_input: false,
+        key_code: None,
+    });
+    for (event, counts) in [
+        (key_down, true),
+        (PlatformInput::Scroll(Default::default()), true),
+        (PlatformInput::MouseDown(Default::default()), true),
+        (PlatformInput::MouseUp(Default::default()), true),
+        (moved(Some(MouseButton::Left)), true),
+        (moved(None), false),
+        (key_up, false),
+    ] {
+        let frames = WindowFrames::default();
+        frames.record_input(&event);
+        assert_eq!(frames.last_input.get().is_some(), counts, "{event:?}");
+    }
 }
 
 #[test]
