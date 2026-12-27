@@ -679,6 +679,7 @@ impl Swapchain for NativeSwapchain {
 
         let suboptimal = {
             profiling::scope!("vkQueuePresentKHR");
+            let _exclusive = queue.exclusive.lock(); // mirin:
             unsafe { self.functor.queue_present(queue.raw, &vk_info) }.map_err(|error| {
                 match error {
                     vk::Result::ERROR_OUT_OF_DATE_KHR => crate::SurfaceError::Outdated,

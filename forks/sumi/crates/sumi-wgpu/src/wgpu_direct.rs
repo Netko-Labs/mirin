@@ -24,7 +24,9 @@ use recorder::Recorder;
 use smallvec::SmallVec;
 use std::time::Duration;
 use sumi::{AtlasTextureId, PrimitiveBatch, Scene};
-use wgpu::hal::vulkan::{DirectFrames, DirectPass, KeptImage, SurfaceTexture, Texture};
+use wgpu::hal::vulkan::{
+    DirectDepth, DirectFrames, DirectPass, KeptImage, SurfaceTexture, Texture,
+};
 use wgpu::hal::{Queue as _, Surface as _, SurfaceError, api::Vulkan};
 
 #[path = "wgpu_direct/recorder.rs"]
@@ -238,9 +240,11 @@ impl WgpuRendererCore {
         let queue = self.resources.queue.clone();
         // SAFETY: neither is destroyed through these.
         let queue = unsafe { queue.as_hal::<Vulkan>() }.context("no Vulkan queue")?;
-        let image = unsafe { texture.as_hal::<Vulkan>() }.context("no Vulkan image")?;
+        let image =
+            unsafe { texture.as_hal::<Vulkan>() }.map(|image| unsafe { image.raw_handle() });
+        let image = image.context("no Vulkan image")?;
         let target = Target {
-            image: unsafe { image.raw_handle() },
+            image,
             format: texture.format(),
             size,
             layout: wgpu::hal::vulkan::conv::derive_image_layout(used, texture.format()),
@@ -323,6 +327,7 @@ impl WgpuRendererCore {
         let depth_view = self.depth_texture.as_ref().filter(|_| depth);
         // SAFETY: the view is not destroyed through it.
         let depth_view = depth_view.and_then(|depth| unsafe { depth.view.as_hal::<Vulkan>() });
+        let depth_view = depth_view.map(|view| DirectDepth::of(&view));
         anyhow::ensure!(depth_view.is_some() == depth, "no depth view");
         let everything = Area {
             left: 0,
@@ -334,7 +339,7 @@ impl WgpuRendererCore {
             image: target.image,
             format: target.format,
             extent: vk::Extent2D { width, height },
-            depth: depth_view.as_deref(),
+            depth: depth_view,
             before: match kept {
                 Some(_) => target.layout,
                 None => vk::ImageLayout::UNDEFINED,

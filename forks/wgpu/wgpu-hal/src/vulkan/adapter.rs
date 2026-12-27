@@ -3067,6 +3067,7 @@ impl super::Adapter {
             signal_semaphores: Mutex::new(SemaphoreList::new(SemaphoreListMode::Signal)),
             wait_semaphores: Mutex::new(SemaphoreList::new(SemaphoreListMode::Wait)),
             next_submit_chain: Mutex::new(None),
+            exclusive: Mutex::new(()), // mirin:
         };
 
         let allocation_sizes = AllocationSizes::from_memory_hints(memory_hints).into();

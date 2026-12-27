@@ -38,7 +38,7 @@ mod semaphore_list;
 mod swapchain;
 
 pub use adapter::PhysicalDeviceFeatures;
-pub use direct::{take_made, DirectFrames, DirectPass, Made}; // mirin:
+pub use direct::{take_made, DirectDepth, DirectFrames, DirectPass, Made}; // mirin:
 pub(crate) use pnext_chain::PnextChain;
 
 use alloc::{boxed::Box, ffi::CString, sync::Arc, vec::Vec};
@@ -775,6 +775,9 @@ pub struct Queue {
     ///
     /// Set only through [`Queue::set_next_submit_chain()`].
     next_submit_chain: Mutex<Option<PnextChain>>,
+    /// mirin: held for each submit and present. wgpu-core has a lock of its
+    /// own for that, which `DirectFrames` does not take.
+    exclusive: Mutex<()>,
 }
 
 impl fmt::Debug for Queue {
@@ -786,6 +789,7 @@ impl fmt::Debug for Queue {
             relay_semaphores: _,
             signal_semaphores: _,
             wait_semaphores: _,
+            exclusive: _, // mirin:
             next_submit_chain: _,
         } = self;
         f.debug_struct("Queue")
@@ -1676,6 +1680,7 @@ impl crate::Queue for Queue {
         }
 
         profiling::scope!("vkQueueSubmit");
+        let _exclusive = self.exclusive.lock(); // mirin:
         unsafe {
             self.device
                 .raw

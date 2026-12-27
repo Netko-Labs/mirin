@@ -62,14 +62,37 @@ pub fn take_made() -> Made {
     MADE.take()
 }
 
+/// The depth buffer of a frame, copied from its view: who asks for the view
+/// holds a lock of wgpu-core's meanwhile, which can't be taken twice.
+#[derive(Clone, Copy, Debug)]
+pub struct DirectDepth {
+    image: vk::Image,
+    view: vk::ImageView,
+    format: vk::Format,
+    layout: vk::ImageLayout,
+}
+
+impl DirectDepth {
+    pub fn of(view: &super::TextureView) -> Self {
+        // As wgpu-core has a view without stencil in the pass that writes it, and after.
+        let usage = wgt::TextureUses::DEPTH_WRITE | wgt::TextureUses::STENCIL_READ;
+        Self {
+            image: view.raw_texture,
+            view: view.raw,
+            format: view.raw_format,
+            layout: conv::derive_image_layout(usage, view.format),
+        }
+    }
+}
+
 /// The pass of a frame: one color image, cleared and drawn within `area`.
 #[derive(Debug)]
-pub struct DirectPass<'a> {
+pub struct DirectPass {
     pub image: vk::Image,
     pub format: wgt::TextureFormat,
     pub extent: vk::Extent2D,
     /// Cleared, and not kept after the pass.
-    pub depth: Option<&'a super::TextureView>,
+    pub depth: Option<DirectDepth>,
     /// `UNDEFINED` when `area` is all of the image and what it holds is not needed.
     pub before: vk::ImageLayout,
     pub after: vk::ImageLayout,
@@ -290,7 +313,7 @@ impl DirectFrames {
     ///   anything that was not waited for, in the layout `pass.before`.
     /// - `forget_targets` is called before `pass.image` or `pass.depth` goes.
     /// - The draws stay within `pass.area`, which lies in the image.
-    pub unsafe fn begin_pass(&mut self, pass: &DirectPass<'_>) -> Result<(), crate::DeviceError> {
+    pub unsafe fn begin_pass(&mut self, pass: &DirectPass) -> Result<(), crate::DeviceError> {
         let color = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
         let mut stages = (color, color);
         let mut memory = Vec::new();
@@ -327,18 +350,17 @@ impl DirectFrames {
             stages.0 |= TESTS_DEPTH;
             stages.1 |= TESTS_DEPTH;
             let depth_write = vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE;
-            let layout = depth_layout(depth);
-            let is_settled = self.settled_depth == depth.raw;
-            self.settled_depth = depth.raw;
+            let is_settled = self.settled_depth == depth.view;
+            self.settled_depth = depth.view;
             images.push(
-                image_barrier(depth.raw_texture, vk::ImageAspectFlags::DEPTH)
+                image_barrier(depth.image, vk::ImageAspectFlags::DEPTH)
                     .src_access_mask(depth_write)
                     .dst_access_mask(depth_write | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ)
                     .old_layout(match is_settled {
-                        true => layout,
+                        true => depth.layout,
                         false => vk::ImageLayout::UNDEFINED,
                     })
-                    .new_layout(layout),
+                    .new_layout(depth.layout),
             );
         }
         self.barrier(stages, &memory, &images);
@@ -369,7 +391,7 @@ impl DirectFrames {
     /// # Safety
     ///
     /// - `pass` is the one that was begun.
-    pub unsafe fn end_pass(&mut self, pass: &DirectPass<'_>) -> Result<(), crate::DeviceError> {
+    pub unsafe fn end_pass(&mut self, pass: &DirectPass) -> Result<(), crate::DeviceError> {
         unsafe { self.device.raw.cmd_end_render_pass(self.commands()) };
         let (stage, access) = if pass.after == vk::ImageLayout::PRESENT_SRC_KHR {
             // Presenting waits for a semaphore, which makes the image visible.
@@ -396,7 +418,7 @@ impl DirectFrames {
     ///
     /// # Safety
     ///
-    /// - `end_pass` was called, and nothing else uses the queue meanwhile.
+    /// - `end_pass` was called.
     /// - `acquired` was acquired with `fence`, for this frame.
     pub unsafe fn submit(
         &mut self,
@@ -420,8 +442,10 @@ impl DirectFrames {
         let mut timeline = core::mem::MaybeUninit::uninit();
         let info = SemaphoreList::add_to_submit(&mut waits, &mut signals, info, &mut timeline);
         let fence = vk::Fence::null();
+        let exclusive = queue.exclusive.lock();
         unsafe { self.device.raw.queue_submit(queue.raw, &[info], fence) }
             .map_err(map_host_device_oom_and_lost_err)?;
+        drop(exclusive);
         let slot = self.slot();
         self.slots[slot].sent = frame;
         self.sent = frame;
@@ -431,9 +455,9 @@ impl DirectFrames {
     /// The pass wgpu-core would draw with, and the framebuffer on `pass`'s images.
     fn target(
         &mut self,
-        pass: &DirectPass<'_>,
+        pass: &DirectPass,
     ) -> Result<(vk::RenderPass, vk::Framebuffer), crate::DeviceError> {
-        let depth = pass.depth.map_or(vk::ImageView::null(), |view| view.raw);
+        let depth = pass.depth.map_or(vk::ImageView::null(), |depth| depth.view);
         let known = |target: &&Target| target.image == pass.image && target.depth == depth;
         if let Some(target) = self.targets.iter().find(known) {
             return Ok((target.pass, target.framebuffer));
@@ -448,10 +472,10 @@ impl DirectFrames {
             },
             resolve: None,
         };
-        let depth_stencil = pass.depth.map(|view| super::DepthStencilAttachmentKey {
+        let depth_stencil = pass.depth.map(|depth| super::DepthStencilAttachmentKey {
             base: super::AttachmentKey {
-                format: view.raw_format,
-                layout: depth_layout(view),
+                format: depth.format,
+                layout: depth.layout,
                 ops: clears | crate::AttachmentOps::STORE_DISCARD,
             },
             stencil_ops: crate::AttachmentOps::LOAD_DONT_CARE | crate::AttachmentOps::STORE_DISCARD,
@@ -524,10 +548,4 @@ fn image_barrier(
         .subresource_range(whole(aspect))
         .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
         .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-}
-
-/// As wgpu-core has a view without stencil in the pass that writes it, and after.
-fn depth_layout(view: &super::TextureView) -> vk::ImageLayout {
-    let usage = wgt::TextureUses::DEPTH_WRITE | wgt::TextureUses::STENCIL_READ;
-    conv::derive_image_layout(usage, view.format)
 }
