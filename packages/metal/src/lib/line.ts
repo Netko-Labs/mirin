@@ -29,7 +29,7 @@ function take(next: Uint8Array<ArrayBuffer>): void {
   bytes = next;
   texts = Buffer.from(next.buffer);
   words = new DataView(next.buffer);
-  room = next.length;
+  room = next.length | 0;
 }
 
 function makeRoom(more: number): void {
@@ -49,16 +49,6 @@ function encode(text: string): void {
 /** Begin a line; what was written of one not sent is dropped. */
 export function startLine(): void {
   at = 0;
-}
-
-/** Where the line has got to, for `rewindLine`. */
-export function lineLength(): number {
-  return at;
-}
-
-/** Drop what was written since `length`. */
-export function rewindLine(length: number): void {
-  at = length;
 }
 
 /** The line and its newline. The bytes are the next line's as soon as one starts. */
@@ -93,15 +83,15 @@ export function putText(text: string): void {
     }
     bytes[at + index] = unit;
   }
-  at += count;
+  at = (at + count) | 0;
 }
 
 /** Bytes written before (`textBlock`). */
 export function putBlock(block: Uint8Array): void {
-  const count = block.length;
+  const count = block.length | 0;
   if (at + count > room) makeRoom(count);
   bytes.set(block, at);
-  at += count;
+  at = (at + count) | 0;
 }
 
 /** `text` as bytes to put again and again. */
@@ -145,27 +135,36 @@ export class Opening {
     words.setUint32(at + 20, this.at20);
     words.setUint32(at + 24, this.at24);
     words.setUint16(at + 28, this.at28);
-    at += 30;
+    at = (at + 30) | 0;
   }
 }
 
 /** A whole number from 0, such as an id. */
 export function putCount(count: number): void {
   if (at + 20 > room) makeRoom(20);
-  if (count > 0x7fffffff) {
+  if (count >= 1e8) {
     putText(String(count));
     return;
   }
-  let left = count | 0;
-  let end = at + 1;
-  for (let more = left; more > 9; more = (more / 10) | 0) end += 1;
-  at = end;
-  do {
-    const tenth = (left / 10) | 0;
-    end -= 1;
-    bytes[end] = ZERO + left - tenth * 10;
+  const high = (count / 10000) | 0;
+  const low = (count - high * 10000) | 0;
+  if (high === 0) {
+    putDigits(low, low < 10 ? 1 : low < 100 ? 2 : low < 1000 ? 3 : 4);
+    return;
+  }
+  putDigits(high, high < 10 ? 1 : high < 100 ? 2 : high < 1000 ? 3 : 4);
+  putDigits(low, 4);
+}
+
+/** `places` digits of a number under 10000: small enough to divide by ten with a multiplication. */
+function putDigits(number: number, places: number): void {
+  let left = number;
+  for (let index = at + places - 1; index >= at; index -= 1) {
+    const tenth = (left * 6554) >>> 16;
+    bytes[index] = ZERO + left - tenth * 10;
     left = tenth;
-  } while (left > 0);
+  }
+  at = (at + places) | 0;
 }
 
 /** A text as a JSON string. */
@@ -188,7 +187,7 @@ export function putString(text: string): void {
   }
   bytes[at] = QUOTE;
   bytes[start + count] = QUOTE;
-  at = start + count + 1;
+  at = (start + count + 1) | 0;
 }
 
 /** Text JSON writes as it is, between quotes. */
@@ -204,12 +203,12 @@ export function putEnd(): void {
   if (at + 2 > room) makeRoom(2);
   bytes[at] = 93;
   bytes[at + 1] = 125;
-  at += 2;
+  at = (at + 2) | 0;
 }
 
 /** One ASCII character, by its code. */
 export function putByte(code: number): void {
   if (at === room) makeRoom(1);
   bytes[at] = code;
-  at += 1;
+  at = (at + 1) | 0;
 }
