@@ -319,6 +319,32 @@ describe("tree patches", () => {
     expect(heard).toEqual(["press"]);
   });
 
+  test("a page that left is let go of, down to its innermost view and field", async () => {
+    const page = control("one");
+    const nodes: Array<{ heardBy: object | null }> = [];
+    const keep = (node: unknown): void => {
+      if (node) nodes.push(node as { heardBy: object | null });
+    };
+    function App() {
+      const shown = page.use();
+      return createElement(
+        View,
+        null,
+        createElement(
+          View,
+          { key: shown },
+          createElement(View, null, createElement(View, { ref: keep, onPress: () => {} })),
+          createElement(View, null, createElement(TextInput, { ref: keep, value: shown })),
+        ),
+      );
+    }
+    const { step } = await mounted(createElement(App));
+    const heard = (): boolean[] => nodes.map((node) => node.heardBy !== null);
+    expect(heard()).toEqual([true, true]);
+    await step(() => page.set("two"));
+    expect(heard()).toEqual([false, false, true, true]);
+  });
+
   test("keyed reorders move nodes; new and removed rows insert and remove", async () => {
     const rows = control(["a", "b", "c", "d"]);
     function App() {
