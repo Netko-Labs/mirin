@@ -419,7 +419,8 @@ impl Page<'_> {
         let caret = self.caret();
         let (drawn, stacked, laid_out) = self.drawn();
         let tidy = |lines: Vec<String>| {
-            let lines = lines.into_iter().filter(|line| is_drawn(line));
+            let lines = lines.into_iter().map(|line| without_thumb_under(&line));
+            let lines = lines.filter(|line| is_drawn(line));
             let lines = lines.map(|line| line.replace(" -0px", " 0px").replace("(-0px", "(0px"));
             lines
                 .map(|line| match &caret.0 {
@@ -456,6 +457,21 @@ fn without_length(event: &str) -> String {
     format!("{before}{rest}")
 }
 
+const THUMB: &str = "background: Solid(Hsla { h: 0.0, s: 0.0, l: 0.5019608";
+
+/// What is drawn over what, but for the scrollbars that are under it.
+fn without_thumb_under(line: &str) -> String {
+    let Some((above, below)) = line.split_once(" over [") else {
+        return line.to_owned();
+    };
+    let below = below.trim_end_matches(']').split("\", \"");
+    let below: Vec<_> = below
+        .map(|it| it.trim_matches('"'))
+        .filter(|it| !it.contains(THUMB))
+        .collect();
+    format!("{above} over {below:?}")
+}
+
 /// Whether anything of it shows, and it is no scrollbar, which fades by the
 /// clock.
 fn is_drawn(line: &str) -> bool {
@@ -482,7 +498,7 @@ fn is_drawn(line: &str) -> bool {
         (left, top) = (left.max(x), top.max(y));
         (right, bottom) = (right.min(x + width), bottom.min(y + height));
     }
-    let is_thumb = line.contains("background: Solid(Hsla { h: 0.0, s: 0.0, l: 0.5019608");
+    let is_thumb = line.contains(THUMB);
     // As wide as a bar's, or narrower.
     let is_bar = is_hitbox
         && rects[0].is_some_and(|at| {
