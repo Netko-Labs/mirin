@@ -20,8 +20,8 @@
 //!   (`plan`): what the mask around it hid and the drawing left out stays
 //!   hidden (what it hides within 256 px is kept unshown), what it rounds
 //!   rounds the same there (`steady`, on the device grid: `grid`), nothing
-//!   in it knows where it is, and the pointer was over it neither when it
-//!   was drawn nor is now; each primitive, border strip and hitbox is
+//!   in it knows where it is, and the pointer is over the hitboxes in it
+//!   that it was over when it was drawn (`pointed`); each primitive, border strip and hitbox is
 //!   clipped by its mask (copied, moved, under the one around it there) as
 //!   that clips there (`masks`);
 //! - where nothing of it shows, when the caller says it may be
@@ -82,6 +82,7 @@ mod grid;
 mod masks;
 mod parked;
 mod plan;
+mod pointed; // mirin: one that moves under the pointer.
 mod recording;
 mod steady;
 
@@ -560,6 +561,7 @@ impl Element for Retained {
                     movable,
                     skippable: skippable && !notified,
                     below_same,
+                    dragging: cx.has_active_drag(),
                 };
                 // mirin: only its root was resized, and its root draws
                 // nothing from its size: the drawing is of this layout.
@@ -749,6 +751,17 @@ impl Element for Retained {
                     && let Some(prepaint) = &drawn.prepaint
                 {
                     drawn.inert = window.drawing_is_inert(prepaint, &(start.clone()..end.clone()));
+                }
+                match prepaint {
+                    RetainedPrepaint::Drawn(..) => {
+                        let extent = drawn.recorded.and_then(|recorded| recorded.extent);
+                        drawn.pointed = match &drawn.prepaint {
+                            Some(prepaint) => window.hovered_in(prepaint, extent),
+                            None => Default::default(),
+                        };
+                    }
+                    RetainedPrepaint::Moved { .. } => window.check_pointed(&drawn, view),
+                    RetainedPrepaint::Reused | RetainedPrepaint::Skipped => {}
                 }
                 if !matches!(prepaint, RetainedPrepaint::Skipped) {
                     drawn.paint = Some(start..end);

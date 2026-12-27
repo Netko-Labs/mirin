@@ -48,6 +48,9 @@ pub struct Recorded {
     /// its last bits (its size is summed and taken apart in logical pixels
     /// by whoever pushes it), so it is not moved there.
     pub(crate) masks: bool,
+    /// Something in it is drawn from where the pointer is, not only from
+    /// which hitboxes are hovered.
+    pub(crate) pointed: bool,
     /// The edges its layout rounds (taffy's space: moved as its root is
     /// laid out elsewhere).
     pub(crate) layout: Steadiness,
@@ -82,6 +85,7 @@ impl Recorded {
         }
         self.pinned |= inner.pinned;
         self.masks |= inner.masks;
+        self.pointed |= inner.pointed;
         self.layout.merge(&inner.layout);
         self.paint.merge(&inner.paint);
     }
@@ -191,6 +195,14 @@ impl Window {
     pub(crate) fn pin_recordings(&mut self) {
         if let Some(recording) = self.retained_recordings.last_mut() {
             recording.recorded.pinned = true;
+        }
+    }
+
+    /// Something in the retained subtree being drawn anew is drawn from
+    /// where the pointer is.
+    pub(crate) fn point_recordings(&mut self) {
+        if let Some(recording) = self.retained_recordings.last_mut() {
+            recording.recorded.pointed = true;
         }
     }
 

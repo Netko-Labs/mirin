@@ -34,6 +34,8 @@ pub(crate) struct Drawn {
     /// Where the pointer was for its hover styles and listeners: when it
     /// was drawn, or copied where they were what they had been.
     pub(super) pointer: Point<Pixels>,
+    /// The hitboxes in it that were hovered when it was painted.
+    pub(super) pointed: super::pointed::Pointed,
     /// The records of the retained subtrees right inside it when it was
     /// last drawn anew, in the order they were drawn; each keeps its own.
     pub(super) nested: Vec<std::rc::Rc<std::cell::RefCell<Drawn>>>,
@@ -302,6 +304,8 @@ pub(super) struct Allowed {
     /// Nothing below its root was laid out anew since its drawing was made
     /// (its root may have been resized).
     pub(super) below_same: bool,
+    /// Something is dragged: what is under the pointer may show it.
+    pub(super) dragging: bool,
 }
 
 /// How to draw a clean subtree at `bounds`, under `mask`, laid out at
@@ -379,7 +383,7 @@ pub(super) fn plan(
             Plan::Redraw
         };
     }
-    match moved_by(drawn, bounds, mask, place, movable, window) {
+    match moved_by(drawn, bounds, mask, place, allowed, window) {
         Some((by, by_layout)) => Plan::Move { by, by_layout },
         None => Plan::Redraw,
     }
@@ -392,7 +396,7 @@ fn moved_by(
     bounds: Bounds<Pixels>,
     mask: &ContentMask<Pixels>,
     place: Option<Place>,
-    movable: bool,
+    allowed: Allowed,
     window: &Window,
 ) -> Option<(Point<f32>, Point<f32>)> {
     let scale = window.scale_factor();
@@ -402,7 +406,7 @@ fn moved_by(
     else {
         return None;
     };
-    if !movable || recorded.pinned || drawn.bounds.size != bounds.size || before.node != now.node {
+    if !allowed.movable || recorded.pinned || drawn.bounds.size != bounds.size || before.node != now.node {
         return None;
     }
     let by_layout = now.layout - before.layout;
@@ -432,10 +436,12 @@ fn moved_by(
         return None;
     }
     if let Some(extent) = recorded.extent {
-        // A hover style is painted from what is under the pointer: it was
-        // over neither where it was, nor is where it is now.
+        // A hover style is painted from what is under the pointer: over
+        // neither where it was nor where it is now, or over the same in it.
         let (before, now) = (drawn.pointer, window.mouse_position());
-        if extent.contains(&before) || (extent + offset).contains(&now) {
+        if (extent.contains(&before) || (extent + offset).contains(&now))
+            && (allowed.dragging || !window.hovers_same(drawn, by, mask.bounds))
+        {
             return None;
         }
     }

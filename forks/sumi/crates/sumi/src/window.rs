@@ -7483,6 +7483,14 @@ impl Window {
     }
 
     /// What is under the pointer in `frame`: nothing while the pointer is outside the window.
+    /// mirin: whether a hitbox is hovered when the pointer is over it: not
+    /// for keys, a touch, a pointer outside or one a hitbox captured.
+    pub(crate) fn hovers_by_pointer(&self) -> bool {
+        self.last_input_modality == InputModality::Mouse
+            && !self.pointer_outside
+            && self.captured_hitbox.is_none()
+    }
+
     fn hit_test_at_pointer(&self, frame: &Frame) -> HitTest {
         if self.pointer_outside {
             HitTest::default()
