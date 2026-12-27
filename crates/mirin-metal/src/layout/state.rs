@@ -1,6 +1,8 @@
 //! What the layout map keeps: nodes as recorded, groups as visited, and
 //! which of them a frame no longer draws.
 
+// conventions: >300 lines — the map and what it keeps; split when next touched
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -12,7 +14,7 @@ use super::{Changes, Placed};
 /// reported meanwhile). A row scrolled out of a list is likely back within
 /// seconds, and its drawing with it (sumi's `retained/aside.rs`): one whose
 /// nodes were dropped is drawn anew (`retain.rs`).
-const PRUNE_EVERY: u64 = 1024;
+pub(super) const PRUNE_EVERY: u64 = 1024;
 
 /// The most changes noted before the account is given up.
 const NOTED_MOST: usize = 1 << 18;

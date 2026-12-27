@@ -6,6 +6,8 @@
 //! `Window::scene_drawn` (every primitive and hittable hitbox, sorted) and
 //! what each frame paints over what (`Window::last_scene_stacking`).
 
+// conventions: >300 lines — one window and its scenes; new tests go in files of their own; split when next touched
+
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
