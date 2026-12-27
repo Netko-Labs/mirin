@@ -796,6 +796,8 @@ impl RetainedState {
         }
         let mut drawn = self.drawn.borrow_mut();
         drawn.nested = nested;
+        // One parked before this is of what it was then.
+        drawn.parked = None;
         drawn.prepaint = Some(start..end);
         drawn.bounds = bounds;
         drawn.mask = Some(mask);
