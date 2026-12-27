@@ -18,17 +18,32 @@ const KEPT_ROOM = 1 << 22;
 /** Up to this many characters a loop beats a call into the runtime. */
 const SHORT = 24;
 
-let bytes = Buffer.allocUnsafeSlow(FIRST_ROOM);
+let bytes = new Uint8Array(FIRST_ROOM);
+/** The same bytes, to write a text to and four at a time. */
+let texts = Buffer.from(bytes.buffer);
+let words = new DataView(bytes.buffer);
 let room = FIRST_ROOM;
 let at = 0;
+
+function take(next: Uint8Array<ArrayBuffer>): void {
+  bytes = next;
+  texts = Buffer.from(next.buffer);
+  words = new DataView(next.buffer);
+  room = next.length;
+}
 
 function makeRoom(more: number): void {
   let next = room;
   while (at + more > next) next *= 2;
-  const larger = Buffer.allocUnsafeSlow(next);
+  const larger = new Uint8Array(next);
   larger.set(bytes.subarray(0, at));
-  bytes = larger;
-  room = next;
+  take(larger);
+}
+
+/** Text the loops leave to the runtime; there is room for it. */
+function encode(text: string): void {
+  // A whole number to the ahead-of-time compiler too, which keeps `at` one.
+  at = (at + texts.write(text, at)) | 0;
 }
 
 /** Begin a line; what was written of one not sent is dropped. */
@@ -58,9 +73,7 @@ export function finishLine(): Uint8Array {
 /** Let the buffer go (a large one is a page's worth of memory held for nothing). */
 export function dropLine(): void {
   at = 0;
-  if (room === FIRST_ROOM) return;
-  bytes = Buffer.allocUnsafeSlow(FIRST_ROOM);
-  room = FIRST_ROOM;
+  if (room > FIRST_ROOM) take(new Uint8Array(FIRST_ROOM));
 }
 
 /** Any text, as it is. */
@@ -69,13 +82,13 @@ export function putText(text: string): void {
   // UTF-8 takes at most three bytes for each UTF-16 unit.
   if (at + count * 3 > room) makeRoom(count * 3);
   if (count > SHORT) {
-    at += bytes.write(text, at);
+    encode(text);
     return;
   }
   for (let index = 0; index < count; index += 1) {
     const unit = text.charCodeAt(index);
     if (unit > 126) {
-      at += bytes.write(text, at);
+      encode(text);
       return;
     }
     bytes[at + index] = unit;
@@ -93,7 +106,47 @@ export function putBlock(block: Uint8Array): void {
 
 /** `text` as bytes to put again and again. */
 export function textBlock(text: string): Uint8Array {
-  return Buffer.from(text);
+  return new Uint8Array(Buffer.from(text));
+}
+
+/**
+ * The start of a node, up to its id: thirty bytes that every node has.
+ * Written four at a time they cost a quarter of a call to copy them.
+ */
+export class Opening {
+  private readonly at0: number;
+  private readonly at4: number;
+  private readonly at8: number;
+  private readonly at12: number;
+  private readonly at16: number;
+  private readonly at20: number;
+  private readonly at24: number;
+  private readonly at28: number;
+
+  constructor(type: "view" | "text") {
+    const from = new DataView(textBlock(`{"type":"${type}","props":{"id":"`).buffer);
+    this.at0 = from.getUint32(0);
+    this.at4 = from.getUint32(4);
+    this.at8 = from.getUint32(8);
+    this.at12 = from.getUint32(12);
+    this.at16 = from.getUint32(16);
+    this.at20 = from.getUint32(20);
+    this.at24 = from.getUint32(24);
+    this.at28 = from.getUint16(28);
+  }
+
+  put(): void {
+    if (at + 30 > room) makeRoom(30);
+    words.setUint32(at, this.at0);
+    words.setUint32(at + 4, this.at4);
+    words.setUint32(at + 8, this.at8);
+    words.setUint32(at + 12, this.at12);
+    words.setUint32(at + 16, this.at16);
+    words.setUint32(at + 20, this.at20);
+    words.setUint32(at + 24, this.at24);
+    words.setUint16(at + 28, this.at28);
+    at += 30;
+  }
 }
 
 /** A whole number from 0, such as an id. */
@@ -145,6 +198,14 @@ const NEWLINE = 10;
 const QUOTE = 34;
 const ZERO = 48;
 const BACKSLASH = 92;
+
+/** The end of a list and of what it is in: `]}`. */
+export function putEnd(): void {
+  if (at + 2 > room) makeRoom(2);
+  bytes[at] = 93;
+  bytes[at + 1] = 125;
+  at += 2;
+}
 
 /** One ASCII character, by its code. */
 export function putByte(code: number): void {

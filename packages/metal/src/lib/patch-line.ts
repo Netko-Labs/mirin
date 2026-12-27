@@ -6,7 +6,7 @@
 
 import type { CommitLog } from "./commit-log.ts";
 import type { HostNode, HostParent, ViewInstance } from "./instances.ts";
-import { putBlock, putByte, putText, startLine, textBlock } from "./line.ts";
+import { putBlock, putByte, putEnd, putText, startLine, textBlock } from "./line.ts";
 import { longestIncreasing } from "./order.ts";
 import type { SentTree } from "./sent-tree.ts";
 
@@ -39,7 +39,7 @@ export function putPatch(
       for (const child of node.children) if (child.kind === "raw") putSet(tree, child);
     }
   }
-  if (ops > 0) putBlock(PATCH_END);
+  if (ops > 0) putEnd();
   return ops > 0;
 }
 
@@ -183,6 +183,5 @@ function putOrder(tree: SentTree, parent: ViewInstance, before: HostNode[] | und
 }
 
 const PATCH = textBlock('{"patch":[');
-const PATCH_END = textBlock("]}");
 const COMMA = 44;
 const BRACE_END = 125;

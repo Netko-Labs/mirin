@@ -6,8 +6,24 @@
 
 import type { TextProps, TextStyle, ViewProps } from "../types.ts";
 import type { FieldTexts } from "./field-texts.ts";
-import type { HostInstance, HostNode, InputInstance, ViewInstance } from "./instances.ts";
-import { putBlock, putByte, putCount, putString, putText, textBlock } from "./line.ts";
+import {
+  type HostInstance,
+  type HostNode,
+  type InputInstance,
+  TextNode,
+  type ViewInstance,
+  ViewNode,
+} from "./instances.ts";
+import {
+  Opening,
+  putBlock,
+  putByte,
+  putCount,
+  putEnd,
+  putString,
+  putText,
+  textBlock,
+} from "./line.ts";
 import { type Look, LookCache } from "./look-cache.ts";
 import { isSameText } from "./own-text.ts";
 import { type HeadOptions, headJson, textLookJson } from "./serialize.ts";
@@ -104,40 +120,45 @@ export class SentTree {
 
   /** A node and its subtree goes into the line; the host has it from now on. */
   put(node: HostNode, parent: HostInstance | null): void {
-    node.held = this.tree;
-    switch (node.kind) {
-      case "view": {
-        const look = this.viewLook(node);
-        node.wire = look.text;
-        node.fresh = this.line;
-        putBlock(VIEW);
-        putCount(node.id);
-        if (node === this.root) putText(`"${look.text}${ROOT_FILL}${CHILDREN}`);
-        else putLook(look);
-        const { children } = node;
-        for (let index = 0; index < children.length; index += 1) {
-          if (index > 0) putByte(COMMA);
-          this.put(children[index] as HostNode, node);
-        }
-        putBlock(CHILDREN_END);
-        break;
-      }
-      case "text": {
-        const look = this.texts.find(node.props, node.props.style);
-        node.wire = look.text;
-        node.said = saidBy(node);
-        putBlock(TEXT);
-        putCount(node.id);
-        putLook(look);
-        putWords(node.said);
-        putBlock(CHILDREN_END);
-        break;
-      }
-      default:
-        if (node.kind === "input") this.followField(node);
-        this.look(node, parent);
-        this.putHead(node);
+    // By class, not by kind: ahead of time, that tells the compiler where each field is.
+    if (node instanceof ViewNode) this.putView(node);
+    else if (node instanceof TextNode) this.putTextNode(node);
+    else {
+      node.held = this.tree;
+      if (node.kind === "input") this.followField(node);
+      this.look(node, parent);
+      this.putHead(node);
     }
+  }
+
+  private putView(node: ViewNode): void {
+    const look = this.viewLook(node);
+    node.held = this.tree;
+    node.wire = look.text;
+    node.fresh = this.line;
+    VIEW.put();
+    putCount(node.id);
+    if (node === this.root) putText(`"${look.text}${ROOT_FILL}${CHILDREN}`);
+    else putLook(look);
+    const children = node.children;
+    for (let index = 0; index < children.length; index += 1) {
+      if (index > 0) putByte(COMMA);
+      this.put(children[index] as HostNode, node);
+    }
+    putEnd();
+  }
+
+  private putTextNode(node: TextNode): void {
+    const look = this.texts.find(node.props, node.props.style);
+    const said = saidBy(node);
+    node.held = this.tree;
+    node.wire = look.text;
+    node.said = said;
+    TEXT.put();
+    putCount(node.id);
+    putLook(look);
+    putWords(said);
+    putEnd();
   }
 
   /** Bring what `node` was last sent as up to date; whether that changed. */
@@ -176,22 +197,22 @@ export class SentTree {
   putHead(node: HostNode): void {
     switch (node.kind) {
       case "view":
-        putBlock(VIEW);
+        VIEW.put();
         putCount(node.id);
         putText(`"${node.wire}${node === this.root ? ROOT_FILL : ""}}}`);
         break;
       case "text":
-        putBlock(TEXT);
+        TEXT.put();
         putCount(node.id);
         putText(`"${node.wire}${CHILDREN}`);
         putWords(node.said);
-        putBlock(CHILDREN_END);
+        putEnd();
         break;
       case "raw":
-        putBlock(TEXT);
+        TEXT.put();
         putText(`${node.key}"${node.wire}${CHILDREN}`);
         putString(node.text);
-        putBlock(CHILDREN_END);
+        putEnd();
         break;
       default:
         putText(node.wire ?? "{}");
@@ -238,10 +259,9 @@ function textStyleOf(parent: HostInstance | null): TextStyle | undefined {
   return parent?.kind === "view" ? parent.props.textStyle : undefined;
 }
 
-const VIEW = textBlock('{"type":"view","props":{"id":"');
-const TEXT = textBlock('{"type":"text","props":{"id":"');
+const VIEW = new Opening("view");
+const TEXT = new Opening("text");
 /** The root has no flex parent to grow into; it always fills the window. */
 const ROOT_FILL = ',"fill":true';
 const CHILDREN = '},"children":[';
-const CHILDREN_END = textBlock("]}");
 const COMMA = 44;
