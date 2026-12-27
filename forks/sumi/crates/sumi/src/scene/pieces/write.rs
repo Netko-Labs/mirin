@@ -14,7 +14,8 @@ struct Writing<'a> {
     masks: Masks,
     covers: &'a [ContentMask<ScaledPixels>],
     strips: &'a [Bounds<ScaledPixels>],
-    /// Every one of its primitives shows.
+    /// Moved, and every one of its primitives shows. One that did not move
+    /// keeps the mask it has, which may be less than the piece's.
     shows_all: bool,
 }
 
@@ -59,7 +60,7 @@ impl Writing<'_> {
             if let Some(by) = self.by {
                 primitive.place(by, self.clip(&item.under, by));
             }
-            if self.shows_all || !primitive.shown().is_empty() {
+            if !primitive.shown().is_empty() {
                 output.push(primitive);
             }
         }
@@ -158,7 +159,7 @@ impl Scene {
             masks: piece.masks,
             covers: &self.covers,
             strips: &sheet.strips,
-            shows_all: extent.is_plain && holds(around, &reach),
+            shows_all: piece.by.is_some() && extent.is_plain && holds(around, &reach),
         };
         let range = |at: usize| piece.lists[at].start as usize..piece.lists[at].end as usize;
         writing.items(&sheet.shadows[range(0)], &mut self.shadows);
