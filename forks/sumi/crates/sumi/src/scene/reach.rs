@@ -46,7 +46,7 @@ impl SceneReach {
 
     /// What the masks pushed inside the subtree let through of `bounds`,
     /// before clipping to the mask it is being painted under.
-    fn unmasked(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    pub(super) fn unmasked(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         match self.own {
             Some(own) => bounds.intersect(&own),
             None => bounds,

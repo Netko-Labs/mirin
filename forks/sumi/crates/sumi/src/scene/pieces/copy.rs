@@ -123,7 +123,9 @@ impl Scene {
     /// among themselves, above whatever was drawn under those bounds; what is
     /// drawn over them later comes after them all. Those orders hold wherever
     /// it is copied: they were given by how far each primitive may show, not
-    /// by what showed (`Scene::insert_op`).
+    /// by what showed (`Scene::insert_op`). So is this one's place, inside a
+    /// retained subtree being drawn anew: hidden there now, it may show with
+    /// what is drawn over it once that subtree is copied.
     pub(crate) fn replay_placed(&mut self, range: Range<usize>, prev: &Scene, placing: Placing) {
         if range.is_empty() {
             return;
@@ -156,7 +158,11 @@ impl Scene {
                 part.extent = Extent::of(sheet, &part.lists, &part.masks);
             }
             if let Some(extent) = &part.extent {
-                let shown = part.shown(extent, &self.covers);
+                let mut shown = part.shown(extent, &self.covers);
+                if let Some(recording) = &self.reach {
+                    let full = extent.bounds + part.by.unwrap_or_default();
+                    shown = recording.unmasked(full).join(&shown);
+                }
                 if !shown.is_empty() {
                     let first = extent.first.wrapping_add(part.raise) as i32;
                     let last = extent.last.wrapping_add(part.raise) as i32;
