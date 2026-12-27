@@ -260,3 +260,41 @@ fn a_block_in_a_block_keeps_its_margins_collapsing() {
     assert_eq!(taffy.unrounded_layout(inner).location.y, 10.0);
     assert_eq!(taffy.unrounded_layout(below).location.y, 10.0 + 11.5 + 7.0);
 }
+
+/// `remove_all` leaves what `remove` for each node does, whatever the order,
+/// and a subtree another parent took before its own went stays whole.
+#[test]
+fn removing_many_nodes_is_removing_each() {
+    for seed in 0..500 {
+        let mut random = Random(seed);
+        let mut each: TaffyTree<usize> = TaffyTree::new();
+        each.disable_rounding();
+        let old: Vec<NodeId> = (0..4).map(|_| some_node(&mut each, &mut random, 1_000_000, 3)).collect();
+        let kept = some_node(&mut each, &mut random, 1_000_000, 2);
+        let stays = each.new_with_children(Style::default(), &old).unwrap();
+        let goes = each.new_with_children(Style::default(), &[kept]).unwrap();
+        let root = each.new_with_children(Style::default(), &[stays, kept]).unwrap();
+        lay_out(&mut each, root, Size::MAX_CONTENT);
+        let mut leaving = vec![goes];
+        for top in &old[..random.next() as usize % 4] {
+            let mut below = vec![*top];
+            while let Some(node) = below.pop() {
+                below.extend(each.children(node).unwrap());
+                let at = random.next() as usize % (leaving.len() + 1);
+                leaving.insert(at, node);
+            }
+        }
+        let mut all = each.clone();
+        for node in &leaving {
+            each.remove(*node).unwrap();
+        }
+        all.remove_all(leaving.iter().copied());
+        assert_eq!(all.total_node_count(), each.total_node_count(), "seed {seed}");
+        assert_eq!(all.children(stays), each.children(stays), "seed {seed}");
+        assert_eq!(all.parent(kept), Some(root));
+        assert_eq!(all.dirty(root), each.dirty(root));
+        lay_out(&mut each, root, Size::MAX_CONTENT);
+        lay_out(&mut all, root, Size::MAX_CONTENT);
+        assert_same(&all, &each, root, seed);
+    }
+}

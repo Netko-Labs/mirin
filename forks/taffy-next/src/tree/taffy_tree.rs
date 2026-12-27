@@ -892,6 +892,43 @@ impl<NodeContext> TaffyTree<NodeContext> {
         Ok(node)
     }
 
+    /// mirin: `remove` for many nodes, in any order. A page that goes is
+    /// thousands of them, most with their parents: only a parent that stays
+    /// has its list of children gone through and is laid out again.
+    pub fn remove_all(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
+        let mut bereft: Vec<NodeId> = Vec::new();
+        for node in nodes {
+            let key = node.into();
+            let Some(data) = self.nodes.remove(key) else {
+                continue;
+            };
+            if data.has_context {
+                let _ = self.node_context_data.remove(key);
+            }
+            // As in `remove`: a child another parent has taken keeps that one.
+            for child in self.children.remove(key).into_iter().flatten() {
+                if let Some(parent) = self.parents.get_mut(child.into()) {
+                    if *parent == Some(node) {
+                        *parent = None;
+                    }
+                }
+            }
+            if let Some(Some(parent)) = self.parents.remove(key) {
+                if bereft.last() != Some(&parent) {
+                    bereft.push(parent);
+                }
+            }
+        }
+        for parent in bereft {
+            let Some(mut children) = self.children.get_mut(parent.into()).map(core::mem::take) else {
+                continue;
+            };
+            children.retain(|child| self.nodes.contains_key((*child).into()));
+            self.children[parent.into()] = children;
+            let _ = self.mark_dirty(parent);
+        }
+    }
+
     // mirin: what a layout changed below a node. GPUI leaves a retained
     // subtree undrawn while nothing of it shows; one whose root was only
     // resized (a row stretched to a window's new width) reaches as far as its
