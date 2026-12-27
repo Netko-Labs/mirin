@@ -681,7 +681,8 @@ shared or put off:
   most 512 in a window. It goes when anything it read is notified, or when
   its version or what it is laid out under changed. The host's layout map
   keeps its nodes as long (`PRUNE_EVERY`); a row whose nodes were dropped is
-  drawn anew, which records them.
+  drawn anew, which records them. One a frame only measured loses its drawing
+  (`RetainedState::unplaced`): that was in the lists of the frame before.
 - **A drawing under a resting pointer moves**
   ([pointed.rs](../../forks/sumi/crates/sumi/src/elements/retained/pointed.rs))
   while the pointer is over the hitboxes in it that were hovered when it was

@@ -351,7 +351,7 @@ impl Doc {
 }
 
 #[derive(Clone, Debug)]
-enum Turn {
+pub(super) enum Turn {
     One(Act),
     /// Letters, and patches among them, with no frame between.
     Hurry(Vec<Result<&'static str, String>>),
@@ -616,14 +616,14 @@ fn differ(one: &[Vec<String>; 5], other: &[Vec<String>; 5]) -> Option<String> {
 }
 
 /// What is wrong after a turn.
-enum Flaw {
+pub(super) enum Flaw {
     /// In the window drawn over alone.
     New(String),
     /// In the one never drawn over as well.
     Old(String),
 }
 
-struct Windows<'a> {
+pub(super) struct Windows<'a> {
     kept: Page<'a>,
     plain: Page<'a>,
     whole: Page<'a>,
@@ -633,7 +633,7 @@ struct Windows<'a> {
 }
 
 impl<'a> Windows<'a> {
-    fn open(apps: &'a mut [TestAppContext; 3], page: &str, scale: f32) -> Self {
+    pub(super) fn open(apps: &'a mut [TestAppContext; 3], page: &str, scale: f32) -> Self {
         let [one, two, three] = apps;
         let kept = Page::open_with(one, page, scale, false);
         let mut plain = Page::open_with(two, page, scale, true);
@@ -650,7 +650,11 @@ impl<'a> Windows<'a> {
         }
     }
 
-    fn take(&mut self, turn: &Turn) -> Result<(), Flaw> {
+    pub(super) fn drawn_over(&self) -> usize {
+        self.drawn_over
+    }
+
+    pub(super) fn take(&mut self, turn: &Turn) -> Result<(), Flaw> {
         if let Turn::Scale(scale) = turn {
             self.scale = *scale;
         }

@@ -70,11 +70,16 @@ notify that view alone (`draw_field`, `draw_live`).
 A field shifts its text to its caret as it is placed (`follow.rs`), so a
 letter is one frame, with the driver's answer to it (the count beside it, the
 text as it saw it) in it when that comes in time (`answer.rs`), else after it.
+The shift is found from the one the text has on whole device pixels: from the
+one asked for, two a pixel apart asked for each other, and frames never ended.
 
 ## When it does not fit
 
 Anything that does not fit gives up: the scratch is dropped and the same
-`draw` goes on as a whole frame, with the spot still dirty.
+`draw` goes on as a whole frame, with the spot still dirty. What the host was
+told meanwhile goes too: the layout map takes back where the nodes were
+recorded, and an `onLayout` is sent only once the drawing is in the frame
+(`LayoutMap::hold`, `release`).
 
 ## What takes the old way
 
@@ -119,6 +124,11 @@ off, and checks the accessibility tree kept across them.
 `retain/over_field_tests.rs` types, selects, composes, waits for the caret and
 sets the texts of three fields in 250 random steps, against a window that
 draws all whole.
+`retain/over_mixed_tests.rs` does all that a driver does between: nodes put
+in, moved and taken out, fields in rows, a virtual list, resizes, scales,
+several changes to a frame. Three windows take the steps: one drawn over, one
+that never is, and one drawn from nothing each time. `MIRIN_MIXED_SEED`,
+`MIRIN_MIXED_RUNS` and `MIRIN_MIXED_STEPS` ask for more.
 `retain/gpui_tests/over_steps.rs` mixes them with scrolls, moves, resizes and
 rows set aside, so that frames are drawn over sheets that moved and are shared,
 and drawings made over the last frame are copied, moved and put back.

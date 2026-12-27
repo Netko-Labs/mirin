@@ -75,6 +75,7 @@ struct Scene {
 
 mod any_steps;
 mod kept;
+mod measured;
 mod over_steps;
 mod pointed;
 

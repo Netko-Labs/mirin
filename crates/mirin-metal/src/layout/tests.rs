@@ -1,6 +1,8 @@
 //! The layout map: what is painted where, what left, and which places it
 //! says changed.
 
+// conventions: >300 lines — one map against the one before it; split when next touched
+
 mod old;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -351,4 +353,32 @@ fn a_node_moved_with_its_group_is_where_laying_it_out_there_puts_it() {
             }
         }
     }
+}
+
+/// What a drawing given up recorded is as if it never was: a watcher hears
+/// of the place the whole frame after gives, if that is another.
+#[test]
+fn what_was_held_and_given_up_is_taken_back() {
+    let layout = LayoutMap::default();
+    layout.begin_frame();
+    layout.record("a", at(0.), None);
+    layout.end_frame();
+    let place = || layout.bounds("a").map(|bounds| f32::from(bounds.origin.x));
+
+    layout.hold();
+    assert!(layout.record("a", at(5.), None) && layout.tells_later("a"));
+    assert!(layout.record("new", at(5.), None) && layout.tells_later("new"));
+    assert!(layout.release(false).is_empty());
+    assert!(!layout.tells_later("a"));
+    assert_eq!((place(), layout.bounds("new")), (Some(0.), None));
+
+    layout.begin_frame();
+    assert!(!layout.record("a", at(0.), None));
+    assert!(layout.record("new", at(5.), None));
+    layout.end_frame();
+
+    layout.hold();
+    assert!(layout.record("a", at(5.), None) && layout.tells_later("a"));
+    assert_eq!(layout.release(true).len(), 1);
+    assert_eq!(place(), Some(5.));
 }

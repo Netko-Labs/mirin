@@ -206,7 +206,7 @@ impl Element for Followed {
 
 #[cfg(test)]
 mod tests {
-    use super::{follow, Line};
+    use super::{follow, on_grid, Line};
 
     #[test]
     fn a_line_with_no_finite_place_is_not_shifted() {
@@ -289,5 +289,30 @@ mod tests {
     fn a_right_aligned_overflow_keeps_its_start_reachable() {
         // Laid out from the right edge (its start 202 px left of the field): Home brings it in.
         assert_eq!(follow(0.0, line(-202.0, Some(0.0))), -202.0);
+    }
+    /// Placed on whole device pixels, the caret of a line too long for its
+    /// field is in view after one shift, from wherever it was.
+    #[test]
+    fn a_shift_is_found_once_at_any_scale() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for step in 0..400 {
+                let (before, end) = (step as f32 / 24.0, 110.0 + step as f32 / 7.0);
+                let next = |scroll: f32| {
+                    let drawn = on_grid(scroll, scale);
+                    follow(
+                        drawn,
+                        Line {
+                            left: -drawn,
+                            right: end - drawn,
+                            caret: Some(end - drawn),
+                            shown_left: 0.0,
+                            shown_right: 98.0,
+                        },
+                    )
+                };
+                let found = next(before);
+                assert!((next(found) - found).abs() < super::SAME, "{scale} {step}");
+            }
+        }
     }
 }
