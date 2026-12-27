@@ -20,6 +20,7 @@ mod measure;
 mod parking;
 #[cfg(test)]
 mod tests;
+mod write;
 
 pub(crate) use parking::ParkedPieces;
 

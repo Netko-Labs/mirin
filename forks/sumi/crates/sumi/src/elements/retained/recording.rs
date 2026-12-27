@@ -26,6 +26,8 @@
 //! takes it in when it is painted (`absorb_retained`), as it takes in a
 //! subtree inside that was copied.
 
+// conventions: >300 lines — what a drawing records, which other branches in flight change; split when next touched
+
 use crate::{
     Bounds, ContentMask, Pixels, ScaledPixels, Window, point, px, scene::SceneReach, size,
 };

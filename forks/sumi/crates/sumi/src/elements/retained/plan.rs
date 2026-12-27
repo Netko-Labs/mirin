@@ -2,6 +2,8 @@
 //! and how a frame that finds it clean draws it ([`plan`]): copied where it
 //! was, copied moved by whole device pixels, or drawn again.
 
+// conventions: >300 lines — what is kept and how it is drawn, which other branches in flight change; split when next touched
+
 use std::ops::Range;
 
 use crate::{
@@ -468,7 +470,11 @@ fn moved_by(
     else {
         return None;
     };
-    if !allowed.movable || recorded.pinned || drawn.bounds.size != bounds.size || before.node != now.node {
+    if !allowed.movable
+        || recorded.pinned
+        || drawn.bounds.size != bounds.size
+        || before.node != now.node
+    {
         return None;
     }
     let by_layout = now.layout - before.layout;

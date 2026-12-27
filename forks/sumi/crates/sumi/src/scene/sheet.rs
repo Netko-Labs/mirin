@@ -6,10 +6,13 @@
 
 use super::{
     AtlasTile, Bounds, ContentMask, DrawOrder, Hsla, MaskId, MonochromeSprite, PaintSurface,
-    PaintedPath, Point, PolychromeSprite, Primitive, Quad, ScaledPixels, Shadow, SpriteAnimation,
+    PaintedPath, PolychromeSprite, Primitive, Quad, ScaledPixels, Shadow, SpriteAnimation,
     SpriteAnimationId, SubpixelSprite, TransformationMatrix, Underline,
 };
 use std::ops::Range;
+
+mod placed;
+pub(super) use placed::Placed;
 
 pub(super) const NONE: u32 = u32::MAX;
 
@@ -31,94 +34,6 @@ pub(super) struct Item<T> {
     pub(super) primitive: T,
     pub(super) under: Under,
 }
-
-/// A primitive a sheet keeps, as a copy changes it.
-pub(super) trait Placed: Clone {
-    fn order_mut(&mut self) -> &mut DrawOrder;
-    fn bounds(&self) -> Bounds<ScaledPixels>;
-    fn shown(&self) -> Bounds<ScaledPixels>;
-    /// Never of a path (its tiles stay where they were binned), a surface or
-    /// an animated sprite: what holds one is not moved (`SceneReach`).
-    fn place(&mut self, by: Point<ScaledPixels>, mask: ContentMask<ScaledPixels>);
-}
-
-macro_rules! placed {
-    ($($kind:ty),*) => {$(
-        impl Placed for $kind {
-            fn order_mut(&mut self) -> &mut DrawOrder {
-                &mut self.order
-            }
-            fn bounds(&self) -> Bounds<ScaledPixels> {
-                self.bounds
-            }
-    fn shown(&self) -> Bounds<ScaledPixels> {
-                self.bounds.intersect(&self.content_mask.bounds)
-            }
-            fn place(&mut self, by: Point<ScaledPixels>, mask: ContentMask<ScaledPixels>) {
-                self.bounds.origin += by;
-                self.content_mask = mask;
-            }
-        }
-    )*};
-}
-placed!(Quad, Underline, PolychromeSprite, PaintSurface);
-
-impl Placed for Shadow {
-    fn order_mut(&mut self) -> &mut DrawOrder {
-        &mut self.order
-    }
-    fn bounds(&self) -> Bounds<ScaledPixels> {
-        self.bounds
-    }
-    fn shown(&self) -> Bounds<ScaledPixels> {
-        self.bounds.intersect(&self.content_mask.bounds)
-    }
-    fn place(&mut self, by: Point<ScaledPixels>, mask: ContentMask<ScaledPixels>) {
-        self.bounds.origin += by;
-        self.shape_bounds.origin += by;
-        self.caster_bounds.origin += by;
-        self.content_mask = mask;
-    }
-}
-
-impl Placed for PaintedPath {
-    fn order_mut(&mut self) -> &mut DrawOrder {
-        &mut self.order
-    }
-    fn bounds(&self) -> Bounds<ScaledPixels> {
-        self.bounds
-    }
-    fn shown(&self) -> Bounds<ScaledPixels> {
-        self.clipped_bounds()
-    }
-    fn place(&mut self, by: Point<ScaledPixels>, mask: ContentMask<ScaledPixels>) {
-        self.bounds.origin += by;
-        self.paint.content_mask = mask;
-    }
-}
-
-macro_rules! placed_sprite {
-    ($($kind:ty),*) => {$(
-        impl Placed for $kind {
-            fn order_mut(&mut self) -> &mut DrawOrder {
-                &mut self.order
-            }
-            fn bounds(&self) -> Bounds<ScaledPixels> {
-                self.bounds
-            }
-    fn shown(&self) -> Bounds<ScaledPixels> {
-                self.transformation
-                    .transform_bounds(self.bounds)
-                    .intersect(&self.content_mask.bounds)
-            }
-            fn place(&mut self, by: Point<ScaledPixels>, mask: ContentMask<ScaledPixels>) {
-                self.bounds.origin += by;
-                self.content_mask = mask;
-            }
-        }
-    )*};
-}
-placed_sprite!(MonochromeSprite, SubpixelSprite);
 
 /// The part of a glyph's sprite that is its own: the clip and draw order are
 /// its run's, the transformation none.

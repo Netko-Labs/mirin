@@ -15,6 +15,8 @@
 //! What is kept is bounded ([`BUDGET`]): past it, the drawings parked
 //! longest ago are dropped, and those subtrees are drawn anew, as before.
 
+// conventions: >300 lines — the parked drawings and their budget; split when next touched
+
 use std::{
     any::TypeId,
     cell::{Cell, RefCell},
