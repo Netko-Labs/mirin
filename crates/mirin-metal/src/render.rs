@@ -68,11 +68,14 @@ pub(crate) fn render_node(
             }
             label.into_any_element()
         }
-        NodeSpec::View { props, children } => match crate::retain::boundary(props, view, cx) {
-            // A subtree kept across frames, built only when it changed (retain.rs).
-            Some(element) => element,
-            None => render_view(props, children, view, window, cx),
-        },
+        NodeSpec::View { props, children } => {
+            view.boundaries.bring(props, children, &view.tree, cx);
+            match crate::retain::boundary(props, view, cx) {
+                // A subtree kept across frames, built only when it changed (retain.rs).
+                Some(element) => element,
+                None => render_view(props, children, view, window, cx),
+            }
+        }
         NodeSpec::Text { props, words } => {
             looks::text_hover(render_text(props, words), props, view.text_group.as_ref())
         }

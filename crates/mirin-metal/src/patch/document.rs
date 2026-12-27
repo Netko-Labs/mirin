@@ -1,13 +1,15 @@
 //! The retained tree a window shows, changed in place by patches, and when
 //! each node last changed.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::apply::{apply_op, Changes};
 use super::error::PatchError;
-use super::index::{build_index, child_offset, path, propagate, Entry, Index};
+use super::index::{build_index, child_offset, path, propagate, propagate_reshaped, Entry, Index};
 use super::undo::Undo;
 use super::{PatchOp, Touched};
+use crate::retain::Subtree;
 use crate::tree::NodeSpec;
 
 /// What a patch changed that the renderer keeps state for.
@@ -20,6 +22,8 @@ pub(crate) struct Applied {
     /// Paths already verified during a small, successful patch consisting only of sets.
     /// Empty means that list synchronization must rediscover rows from the tree.
     pub(crate) set_slots: Vec<Vec<usize>>,
+    /// Nodes left the tree (some may have come back).
+    pub(crate) left: bool,
 }
 
 impl Applied {
@@ -29,6 +33,7 @@ impl Applied {
             touched: Touched::ALL,
             fields: Vec::new(),
             set_slots: Vec::new(),
+            left: true,
         }
     }
 }
@@ -105,6 +110,18 @@ impl Document {
             .is_none_or(|index| index.get(id).is_some())
     }
 
+    /// Whether patches changed this tree since it came whole: only then do
+    /// the generations say which of its nodes changed.
+    pub(crate) fn is_patched(&self) -> bool {
+        self.index.is_some()
+    }
+
+    /// Where `retain.rs` keeps what it worked out about the node `id`'s
+    /// subtree. A patch that makes it something else empties it.
+    pub(crate) fn subtree_memo(&self, id: &str) -> Option<&Cell<Option<Subtree>>> {
+        Some(&self.index.as_ref()?.get(id)?.memo)
+    }
+
     /// The update anything in the node `id`'s subtree (itself included) last
     /// changed in; unknown ids answer the newest generation.
     pub(crate) fn subtree_generation(&self, id: &str) -> u64 {
@@ -144,6 +161,7 @@ impl Document {
         let mut changes = Changes {
             generation,
             changed: Vec::with_capacity(ops.len().min(256)),
+            reshaped: Vec::new(),
             applied: Applied::default(),
             undo: Vec::with_capacity(ops.len().min(256)),
         };
@@ -156,6 +174,9 @@ impl Document {
                 self.replaced_at = generation;
                 return Err(error);
             }
+        }
+        for id in changes.reshaped {
+            propagate_reshaped(&mut index, id, generation);
         }
         for id in changes.changed {
             propagate(&mut index, id, generation);

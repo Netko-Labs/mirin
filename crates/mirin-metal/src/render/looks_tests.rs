@@ -73,7 +73,10 @@ fn pressed_and_hovered_looks_follow_the_pointer_in_a_kept_subtree(cx: &mut TestA
     let (view, cx) = open(cx);
     let retaining = std::env::var("MIRIN_METAL_RETAIN").map_or(true, |value| value != "0");
     assert_eq!(
-        cx.update(|_, cx| view.read(cx).boundaries.group("card").is_some()),
+        cx.update(|_, cx| {
+            let view = view.read(cx);
+            view.boundaries.group("card", &view.tree).is_some()
+        }),
         retaining,
         "the card is a retained subtree (unless MIRIN_METAL_RETAIN=0)"
     );
