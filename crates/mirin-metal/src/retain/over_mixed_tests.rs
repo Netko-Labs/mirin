@@ -330,6 +330,11 @@ impl Doc {
                     json!(["Find", "", "Something longer"][random.below(3)]),
                 ),
             },
+            "embed" => match random.below(3) {
+                0 => ("opacity", [json!(0.5), json!(1)][random.below(2)].clone()),
+                1 => ("cornerRadius", json!(random.below(9))),
+                _ => ("width", json!(20 + random.below(70))),
+            },
             _ => match random.below(14) {
                 0..=4 => ("background", color),
                 5 => ("hoverBackground", color),
