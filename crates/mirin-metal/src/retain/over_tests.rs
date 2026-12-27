@@ -4,7 +4,10 @@
 
 use std::sync::mpsc::Receiver;
 
-use sumi::{px, size, Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext};
+use sumi::{
+    px, size, Entity, Modifiers, MouseButton, Point, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext,
+};
 
 use super::over::{self, DrawnWhole};
 use crate::events::{EventSender, NativeUiEvent};
@@ -17,10 +20,10 @@ const ROWS: usize = 5;
 const COLS: usize = 6;
 
 /// xorshift: the same steps every run.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn below(&mut self, limit: usize) -> usize {
+    pub(super) fn below(&mut self, limit: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -84,20 +87,29 @@ fn page() -> String {
     )
 }
 
-struct Page<'a> {
-    view: Entity<RootView>,
-    cx: &'a mut VisualTestContext,
+pub(super) struct Page<'a> {
+    pub(super) view: Entity<RootView>,
+    pub(super) cx: &'a mut VisualTestContext,
     events: Receiver<NativeUiEvent>,
     whole: bool,
 }
 
 impl<'a> Page<'a> {
     fn open(cx: &'a mut TestAppContext, scale: f32, whole: bool) -> Self {
+        Self::open_with(cx, &page(), scale, whole)
+    }
+
+    pub(super) fn open_with(
+        cx: &'a mut TestAppContext,
+        page: &str,
+        scale: f32,
+        whole: bool,
+    ) -> Self {
         let _whole = whole.then(DrawnWhole::begin);
         let (tx, events) = std::sync::mpsc::channel();
         let layout = LayoutMap::default();
         let sender = EventSender::new(tx, layout.clone());
-        let tree = parse_tree(&page()).expect("the page parses");
+        let tree = parse_tree(page).expect("the page parses");
         let (view, cx) = cx.add_window_view(move |_, cx| {
             RootView::new(Document::new(tree), false, sender, layout, cx)
         });
@@ -146,7 +158,7 @@ impl<'a> Page<'a> {
         self.settle();
     }
 
-    fn drawn(&mut self) -> (Vec<String>, Vec<String>, Vec<LayoutNode>) {
+    pub(super) fn drawn(&mut self) -> (Vec<String>, Vec<String>, Vec<LayoutNode>) {
         let view = self.view.clone();
         self.cx.update(|window, cx| {
             (
@@ -157,7 +169,12 @@ impl<'a> Page<'a> {
         })
     }
 
-    fn step(&mut self, step: &Step) {
+    pub(super) fn heard(&self) -> Vec<String> {
+        let events = self.events.try_iter();
+        events.map(|event| format!("{event:?}")).collect()
+    }
+
+    pub(super) fn step(&mut self, step: &Step) {
         match step {
             Step::Move(at) => self.cx.simulate_mouse_move(*at, None, Modifiers::default()),
             Step::Down(at) => {
@@ -167,6 +184,12 @@ impl<'a> Page<'a> {
             Step::Up(at) => self
                 .cx
                 .simulate_mouse_up(*at, MouseButton::Left, Modifiers::default()),
+            Step::Wheel(position, lines) => self.cx.simulate_event(ScrollEvent {
+                position: *position,
+                delta: ScrollDelta::Lines(sumi::point(0.0, *lines)),
+                ..Default::default()
+            }),
+            Step::Resize(width, height) => self.cx.simulate_resize(size(px(*width), px(*height))),
             Step::Patch(ops) => return self.patch(ops),
         }
         self.settle();
@@ -174,10 +197,12 @@ impl<'a> Page<'a> {
 }
 
 #[derive(Debug)]
-enum Step {
+pub(super) enum Step {
     Move(Point<sumi::Pixels>),
     Down(Point<sumi::Pixels>),
     Up(Point<sumi::Pixels>),
+    Wheel(Point<sumi::Pixels>, f32),
+    Resize(f32, f32),
     Patch(String),
 }
 
@@ -239,7 +264,7 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>) -> Step {
 }
 
 /// What only one of the two holds.
-fn assert_same<T: PartialEq + std::fmt::Debug>(over: &[T], whole: &[T], what: &str) {
+pub(super) fn assert_same<T: PartialEq + std::fmt::Debug>(over: &[T], whole: &[T], what: &str) {
     if over != whole {
         let only = |a: &[T], b: &[T]| {
             let only = a.iter().filter(|item| !b.contains(item)).take(3);
@@ -269,11 +294,7 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64) {
         assert_same(&one.0, &other.0, &format!("{what}: drawn"));
         assert_same(&one.1, &other.1, &format!("{what}: stacked"));
         assert_same(&one.2, &other.2, &format!("{what}: laid out"));
-        let heard = |page: &Page| {
-            let events = page.events.try_iter();
-            events.map(|event| format!("{event:?}")).collect::<Vec<_>>()
-        };
-        assert_same(&heard(&kept), &heard(&whole), &format!("{what}: heard"));
+        assert_same(&kept.heard(), &whole.heard(), &format!("{what}: heard"));
     }
     let drawn_over = over::take_drawn_over();
     assert!(drawn_over > 60, "scale {scale}: only {drawn_over} frames");
