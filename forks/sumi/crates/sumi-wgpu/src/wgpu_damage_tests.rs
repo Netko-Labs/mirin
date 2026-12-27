@@ -1,3 +1,5 @@
+// conventions: >300 lines — one set of dice, primitives and tiles for every random window; split when next touched
+
 use super::*;
 use std::borrow::Cow;
 use sumi::{
