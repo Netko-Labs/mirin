@@ -24,9 +24,7 @@ pub use image_cache::*;
 pub use img::*;
 pub use list::*;
 pub use retained::*;
-pub(crate) use retained::{
-    Drawn, Grid, MaskMap, Parking, Recording, Steadiness, is_exact, is_exact_scale,
-};
+pub(crate) use retained::{Drawn, Grid, Parking, Recording, Steadiness, is_exact, is_exact_scale};
 pub use surface::*;
 pub use svg::*;
 pub use text::*;

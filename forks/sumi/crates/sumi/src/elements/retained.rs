@@ -53,7 +53,7 @@
 //! Its elements' states live in its own state (`ElementStateScope`), not
 //! the frame's, so a copied or left-out subtree carries them as one; a
 //! copied drawing goes into the bounds tree as one
-//! (`Scene::replay_as_one`).
+//! (`Scene::replay_placed`).
 //!
 //! A copied drawing's masks are copied with it, moved, under the mask
 //! around it where it lands (`masks`, the fork's mask map), so a drawing
@@ -85,7 +85,6 @@ mod recording;
 mod steady;
 
 pub(crate) use grid::{Grid, is_exact_scale};
-pub(crate) use masks::MaskMap;
 pub(crate) use parked::Parking;
 pub(crate) use plan::Drawn;
 use plan::{Allowed, Place, Plan, plan};
@@ -955,7 +954,7 @@ impl RetainedState {
         // move rounds in order); elsewhere the two are a float step apart.
         let absorbed =
             self.drawn.borrow().recorded.is_some() && Grid::new(window.scale_factor()).is_exact();
-        window.reuse_paint_moved(old.clone(), moved, true, absorbed);
+        window.reuse_paint_moved(old.clone(), moved, absorbed);
         // mirin: the records inside hear of it when they are next looked at.
         self.drawn.borrow_mut().carry_paint(&old.start, &start);
     }

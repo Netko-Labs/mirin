@@ -553,7 +553,6 @@ fn paint_line(
     ),
 ) -> Result<()> {
     window.paint_layer(|window| {
-        window.next_frame.scene.join_glyphs(); // mirin:
         let padding_top = (line_height - layout.ascent - layout.descent) / 2.;
         let baseline_offset = point(px(0.), padding_top + layout.ascent);
         let underline_y_offset = underline_y_offset(line_height, layout.ascent, layout.descent);

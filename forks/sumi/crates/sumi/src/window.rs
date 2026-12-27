@@ -5101,10 +5101,8 @@ impl Window {
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
-        // mirin: through `reuse_paint_moved`, which can move it; a cached
-        // view or a deferred draw is replayed primitive by primitive, as
-        // upstream does.
-        self.reuse_paint_moved(range, None, false, false);
+        // mirin: through `reuse_paint_moved`, which can move it.
+        self.reuse_paint_moved(range, None, false);
     }
 
     /// mirin: `reuse_prepaint` for a retained subtree's drawing moved `by`
@@ -5121,15 +5119,12 @@ impl Window {
     /// ones) for a retained subtree's drawing copied to where it moved: the
     /// masks pushed inside are copied (`MaskMap`), and every primitive moves
     /// with it, clipped by its mask as that clips here
-    /// (`Scene::replay_placed`). `as_one`: placed in the bounds tree as one
-    /// where it can be (`Scene::replay_as_one`), for a retained subtree;
-    /// `absorbed`: the caller takes in how far the drawing reaches itself
-    /// (`Placing::absorbed`).
+    /// (`Scene::replay_placed`). `absorbed`: the caller takes in how far the
+    /// drawing reaches itself (`Placing::absorbed`).
     pub(crate) fn reuse_paint_moved(
         &mut self,
         range: Range<PaintIndex>,
         moved: Option<Point<f32>>,
-        as_one: bool,
         absorbed: bool,
     ) {
         // Cached elements still exist in the frame even when their paint methods don't run.
@@ -5180,14 +5175,11 @@ impl Window {
             range.start.content_masks_index..range.end.content_masks_index,
             moved,
         );
-        let placing = crate::scene::Placing {
-            map: &map,
-            by: moved.map(|by| point(ScaledPixels(by.x), ScaledPixels(by.y))),
-            absorbed,
-        };
+        let by = moved.map(|by| point(ScaledPixels(by.x), ScaledPixels(by.y)));
+        let placing = map.placing(by, absorbed);
         self.next_frame
             .scene
-            .replay_placed(scenes, &self.rendered_frame.scene, placing, as_one);
+            .replay_placed(scenes, &self.rendered_frame.scene, placing);
     }
 
     /// Push a text style onto the stack, and call a function with that style active.
