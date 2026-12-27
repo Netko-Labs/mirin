@@ -3586,6 +3586,46 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   lines over every scene, and with `--whole`), `bench/driver.tsx --record`
   and the wall's session (91 lines, 22 MB) before and after.
 
+- **A line as bytes (2026-12-26).** The same switch, its parts memoized,
+  compiled ahead of time as an app ships, on a stand-in host in a process
+  of its own; means over both ways, all threads, collections in:
+
+  | | before | after |
+  | --- | --- | --- |
+  | M instructions | 61 | 47 |
+  | M cycles | 32 | 21 |
+  | ms, a switch each 10 ms | 7.3 | 5.1 |
+  | ms, a switch each 130 ms (a slower clock, pages given back) | 11.6 | 8.7 |
+
+  - *A line is written, not added up* (`lib/line.ts`). It was a string of
+    some fifty thousand pieces, flattened, copied for its newline and again
+    as UTF-8. Now it is bytes in one buffer kept for the next line (let go
+    above 4 MB). A look that repeats is kept as bytes too. `spawnNativeHost`
+    takes the bytes (`lib/outlet.ts`); a transport of an app's own, or one
+    whose `send` was replaced, gets the string as before. The buffer may be
+    written again at once: Bun's pipe copies what the host has not read
+    (`test/outlet.test.ts`).
+  - *React's own walk forgets a node.* What events look up by id was
+    cleared by a second walk through a removed page; React calls
+    `detachDeletedInstance` for each node anyway, a moment after the
+    commit. Until then an event finds the node and sees it is in no root.
+  - *The tree sync is three files*: when to send what (`lib/tree-sync.ts`),
+    what the host holds and how a node is written (`lib/sent-tree.ts`), a
+    commit as ops (`lib/patch-line.ts`).
+
+  What is left of the 47 M: React 18, the collector 7 (fibers, elements,
+  inline styles), comparing looks 8, writing and the rest of ours 14.
+  Tried and dropped: finding a look when React creates the node (the same
+  cache misses, earlier), `Bun.deepEquals` for the compare (as much as
+  the loop at best, six times it for a text's three keys).
+
+  Not landed, for they change what every app is started with (section 6):
+  `BUN_JSC_useConcurrentGC=0` takes 5% off the CPU of switches in a row and
+  nothing off spaced ones, and holds 44 MB for 74 in use; a full collection
+  then stops the app for about 0.3 ms per MB of live heap.
+  `MIMALLOC_PURGE_DELAY=3000` saves about 1 ms of page faults on a switch
+  after a pause, for some 50 MB more held while in use.
+
 - Scrolling between pixels, other scale factors, rows that come back
   (2026-11-11; release host, `bench/stress.tsx`, medians of two runs each
   of the host before (`moved and unseen` above, built with only

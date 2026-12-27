@@ -26,8 +26,13 @@ export interface Look {
   text: string;
   /** Whether it has a handler, so that an event can name the node. */
   isHeard: boolean;
-  /** Where the look that came after it last time is kept: a list's items repeat theirs in order. */
+  /** Whether another node had it since: its text is worth keeping as bytes. */
+  isRepeated: boolean;
+  /** Its text as the bytes that follow a node's id (`sent-tree.ts`), once asked for. */
+  block: Uint8Array | null;
+  /** Where the look that came after it is kept, and another that did: a list's items repeat theirs in order. */
   next: number;
+  other: number;
 }
 
 type Values = Record<string, unknown>;
@@ -43,25 +48,32 @@ export class LookCache<Props extends object> {
   /** What `props` look like, `style` being the style in them. */
   find(props: Props, style: object | undefined): Look {
     const last = this.last;
+    const looks = this.looks;
     if (last !== null) {
-      const next = this.looks[last.next];
-      if (next !== undefined && isLook(next, props, style)) {
-        this.last = next;
-        return next;
+      const next = looks[last.next];
+      if (next !== undefined && isLook(next, props, style)) return this.again(next);
+      const other = looks[last.other];
+      if (other !== undefined && other !== next && isLook(other, props, style)) {
+        return this.again(other);
       }
     }
-    for (let at = 0; at < this.looks.length; at += 1) {
-      const look = this.looks[at] as Look;
+    for (let at = 0; at < looks.length; at += 1) {
+      const look = looks[at] as Look;
       if (!isLook(look, props, style)) continue;
-      if (last !== null) last.next = at;
-      this.last = look;
-      return look;
+      follow(last, at);
+      return this.again(look);
     }
     const look = lookOf(props, style, this.write(props));
     if (!isKept(look)) return look;
-    if (last !== null) last.next = this.oldest;
-    this.looks[this.oldest] = look;
+    follow(last, this.oldest);
+    looks[this.oldest] = look;
     this.oldest = (this.oldest + 1) % KEPT;
+    this.last = look;
+    return look;
+  }
+
+  private again(look: Look): Look {
+    look.isRepeated = true;
     this.last = look;
     return look;
   }
@@ -72,6 +84,13 @@ export class LookCache<Props extends object> {
     this.oldest = 0;
     this.last = null;
   }
+}
+
+/** The look kept at `next` came after `last`. */
+function follow(last: Look | null, next: number): void {
+  if (last === null) return;
+  last.other = last.next;
+  last.next = next;
 }
 
 /** Props that say nothing of the look: a node's children, and what only the driver reads. */
@@ -91,9 +110,12 @@ function isLook(look: Look, props: object, style: object | undefined): boolean {
   if (count !== styleKeys.length) return false;
   count = 0;
   for (const key in props) {
-    if (!isSaid(key)) continue;
+    // The expected key first: most props are the look's, in its order.
+    if (keys[count] !== key) {
+      if (isSaid(key)) return false;
+      continue;
+    }
     const value = (props as Values)[key];
-    if (keys[count] !== key) return false;
     if (values[count] !== (typeof value === "function" ? HANDLER : value)) return false;
     count += 1;
   }
@@ -108,7 +130,10 @@ function lookOf(props: object, style: object | undefined, text: string): Look {
     styleValues: [],
     text,
     isHeard: false,
+    isRepeated: false,
+    block: null,
     next: 0,
+    other: 0,
   };
   for (const key in style) {
     look.styleKeys.push(key);
