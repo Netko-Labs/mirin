@@ -286,9 +286,7 @@ fn compute_preliminary<Tree: LayoutPartialTree, const IS_ROW: bool>(
     for child in items.iter_mut() {
         let margin_cross = child.style.margin.cross_axis_sum(dir);
         child.target_cross = if child.align == AlignItemsKeyword::Stretch && child.is_cross_auto {
-            (line_cross_size - margin_cross)
-                .max(0.0)
-                .maybe_clamp(child.min_size.cross(dir), child.max_size.cross(dir))
+            (line_cross_size - margin_cross).max(0.0).maybe_clamp(child.min_size.cross(dir), child.max_size.cross(dir))
         } else {
             child.hypothetical_inner_cross
         };
@@ -329,7 +327,8 @@ fn compute_preliminary<Tree: LayoutPartialTree, const IS_ROW: bool>(
 fn stretch_bound<Tree: LayoutPartialTree>(tree: &Tree, items: &[Item], constants: &Constants) -> Option<f32> {
     for item in items {
         let style = tree.get_plain_style(item.node)?;
-        if item.style.flex_grow != 0.0 || style.has_percent_size || (style.is_static && tree.child_count(item.node) > 0) {
+        if item.style.flex_grow != 0.0 || style.has_percent_size || (style.is_static && tree.child_count(item.node) > 0)
+        {
             return None;
         }
     }
@@ -349,8 +348,7 @@ fn determine_flex_base_size<Tree: LayoutPartialTree, const IS_ROW: bool>(
     let dir = direction::<IS_ROW>();
     let cross_parent = constants.node_inner_size.cross(dir);
     let parent_size = Size::from_cross(dir, cross_parent);
-    let percent_main =
-        if constants.is_known_main_definite { constants.node_inner_size.main(dir) } else { None };
+    let percent_main = if constants.is_known_main_definite { constants.node_inner_size.main(dir) } else { None };
     for child in items.iter_mut() {
         let margin_cross = child.style.margin.cross_axis_sum(dir);
         let min_cross = child.min_size.cross(dir);
@@ -483,8 +481,7 @@ fn determine_container_main_size<Tree: LayoutPartialTree, const IS_ROW: bool>(
         }
         f32_max(0.0, sum + gaps) + inset
     };
-    let outer_main =
-        outer_main.maybe_clamp(constants.min_size.main(dir), constants.max_size.main(dir)).max(inset);
+    let outer_main = outer_main.maybe_clamp(constants.min_size.main(dir), constants.max_size.main(dir)).max(inset);
     constants.container_size.set_main(dir, outer_main);
     constants.inner_container_main = f32_max(outer_main - inset, 0.0);
 }
@@ -503,8 +500,7 @@ fn content_contribution<Tree: LayoutPartialTree, const IS_ROW: bool>(
     let style_min = item.min_size.main(dir);
     let style_preferred = item.size.main(dir);
     let style_max = item.max_size.main(dir);
-    let basis =
-        if IS_ROW { Some(item.flex_basis).maybe_max(style_preferred) } else { Some(item.flex_basis) };
+    let basis = if IS_ROW { Some(item.flex_basis).maybe_max(style_preferred) } else { Some(item.flex_basis) };
     let basis_min = basis.filter(|_| item.style.flex_shrink == 0.0);
     let basis_max = basis.filter(|_| item.style.flex_grow == 0.0);
     let min_main = style_min.maybe_max(basis_min).or(basis_min).unwrap_or(item.minimum_main).max(item.minimum_main);
@@ -514,9 +510,7 @@ fn content_contribution<Tree: LayoutPartialTree, const IS_ROW: bool>(
         (inner + margin_main).maybe_clamp(style_min, style_max)
     };
     let contribution = match (min_main, style_preferred, max_main) {
-        (min, Some(preferred), max) if max <= min || max <= preferred => {
-            preferred.min(max).max(min) + margin_main
-        }
+        (min, Some(preferred), max) if max <= min || max <= preferred => preferred.min(max).max(min) + margin_main,
         (min, _, max) if max <= min => min + margin_main,
         _ if item.style.is_scroll_container => item.flex_basis + margin_main,
         (_, Some(preferred), _) => {
@@ -635,8 +629,7 @@ fn resolve_flexible_lengths(items: &mut [Item], gap: f32, node_inner_main: Optio
         }
         let mut total_violation = 0.0;
         for child in items.iter_mut().filter(|child| !child.is_frozen) {
-            let clamped =
-                child.target_main.maybe_clamp(Some(child.minimum_main), child.max_size.main(dir)).max(0.0);
+            let clamped = child.target_main.maybe_clamp(Some(child.minimum_main), child.max_size.main(dir)).max(0.0);
             let violation = clamped - child.target_main;
             // Held where nothing reads until the item is placed.
             child.offset_main = violation;
@@ -659,9 +652,8 @@ fn resolve_flexible_lengths(items: &mut [Item], gap: f32, node_inner_main: Optio
 fn known_definiteness(constants: &Constants, item: &Item, dir: FlexDirection) -> Size<bool> {
     let is_main_definite = constants.has_definite_main || item.is_flex_basis_definite;
     let is_stretched = item.align == AlignItemsKeyword::Stretch && item.is_cross_auto;
-    let is_cross_definite = is_stretched
-        || item.size.cross(dir).is_some()
-        || (!dir.is_row() && constants.is_cross_space_definite);
+    let is_cross_definite =
+        is_stretched || item.size.cross(dir).is_some() || (!dir.is_row() && constants.is_cross_space_definite);
     Size { width: true, height: true }.with_main(dir, is_main_definite).with_cross(dir, is_cross_definite)
 }
 
@@ -753,12 +745,7 @@ fn line_cross_size<const IS_ROW: bool>(
     if !constants.stretches_line {
         return line;
     }
-    let least = known
-        .or(min_cross)
-        .maybe_clamp(min_cross, max_cross)
-        .maybe_sub(inset)
-        .maybe_max(0.0)
-        .unwrap_or(0.0);
+    let least = known.or(min_cross).maybe_clamp(min_cross, max_cross).maybe_sub(inset).maybe_max(0.0).unwrap_or(0.0);
     if line < least {
         line + (least - line)
     } else {

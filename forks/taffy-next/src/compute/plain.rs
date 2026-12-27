@@ -190,7 +190,10 @@ impl PlainStyle {
             Display::Block
                 if style.align_content.keyword == AlignContentKeyword::Normal
                     && style.text_align == TextAlign::Auto
-                    && matches!(style.justify_items.keyword, AlignItemsKeyword::Normal | AlignItemsKeyword::Stretch) =>
+                    && matches!(
+                        style.justify_items.keyword,
+                        AlignItemsKeyword::Normal | AlignItemsKeyword::Stretch
+                    ) =>
             {
                 PlainContainer::Block
             }

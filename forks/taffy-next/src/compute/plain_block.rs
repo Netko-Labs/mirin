@@ -43,11 +43,8 @@ pub(crate) fn compute_plain_block_layout(
     let size = resolve(&style.size, parent_size);
     let min_size = resolve(&style.min_size, parent_size);
     let max_size = resolve(&style.max_size, parent_size);
-    let clamped_style_size = if inputs.sizing_mode == SizingMode::InherentSize {
-        size.maybe_clamp(min_size, max_size)
-    } else {
-        Size::NONE
-    };
+    let clamped_style_size =
+        if inputs.sizing_mode == SizingMode::InherentSize { size.maybe_clamp(min_size, max_size) } else { Size::NONE };
     let min_max_definite_size = min_size.zip_map(max_size, |min, max| match (min, max) {
         (Some(min), Some(max)) if max <= min => Some(min),
         _ => None,
@@ -65,10 +62,8 @@ pub(crate) fn compute_plain_block_layout(
     }
 
     let &PlainStyle { padding, border, margin, is_scroll_container, .. } = &*style;
-    let basis = Size {
-        width: known.width,
-        height: known.height.filter(|_| inputs.known_dimensions_are_definite.height),
-    };
+    let basis =
+        Size { width: known.width, height: known.height.filter(|_| inputs.known_dimensions_are_definite.height) };
     let collapsible = inputs.vertical_margins_are_collapsible;
     let adjoins = Line {
         start: collapsible.start && !is_scroll_container && padding.top == 0.0 && border.top == 0.0,
@@ -209,10 +204,8 @@ pub(crate) fn compute_plain_block_layout(
     y += edges.bottom + if collapses.end { 0.0 } else { active.resolve() };
     let content_height = f32_max(0.0, y);
 
-    let outer_height = known
-        .height
-        .unwrap_or(content_height.maybe_clamp(min_size.height, max_size.height))
-        .max(edges_sum.height);
+    let outer_height =
+        known.height.unwrap_or(content_height.maybe_clamp(min_size.height, max_size.height)).max(edges_sum.height);
     let is_least_high = matches!(min_size.height, Some(least) if least > 0.0 && least >= outer_height);
     let has_edges = padding.top > 0.0 || padding.bottom > 0.0 || border.top > 0.0 || border.bottom > 0.0;
     let mut output = LayoutOutput {
@@ -257,8 +250,8 @@ fn content_width(
     for index in 0..tree.child_count(node) {
         let child = tree.get_child_id(node, index);
         let Some(item) = tree.get_plain_style(child).cloned() else { continue };
-        let known = resolve(&item.size, around)
-            .maybe_clamp(resolve(&item.min_size, around), resolve(&item.max_size, around));
+        let known =
+            resolve(&item.size, around).maybe_clamp(resolve(&item.min_size, around), resolve(&item.max_size, around));
         let margins = item.margin.horizontal_axis_sum();
         let width = known.width.unwrap_or_else(|| {
             tree.measure_child_size(
