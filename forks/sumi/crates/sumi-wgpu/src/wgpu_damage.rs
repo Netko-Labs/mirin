@@ -7,6 +7,9 @@
 //! swapchain take turns, so each is painted where any frame since its own
 //! last one was damaged (`Images`).
 
+mod changed;
+
+use changed::Changed;
 use smallvec::SmallVec;
 use std::ops::Range;
 use sumi::{
@@ -93,21 +96,6 @@ impl Damage {
         }
     }
 
-    /// Whether it is most of `extent`, which it then takes in whole.
-    fn fills(&mut self, extent: Extent) -> bool {
-        let is_most = match self {
-            Self::Whole => true,
-            Self::Within(damaged) => {
-                extent.shows() && damaged.intersection(extent).area() > 0.75 * extent.area()
-            }
-            Self::Nothing => false,
-        };
-        if is_most {
-            self.add(Self::Within(extent));
-        }
-        is_most
-    }
-
     /// The pixels to paint in an image of this size: never none (a render
     /// pass has an area), and `None` when it is all of them.
     pub(crate) fn within(self, width: u32, height: u32) -> Option<Area> {
@@ -184,10 +172,6 @@ pub(crate) trait Drawn: Sized {
     }
 }
 
-/// Every how many changed primitives it is looked at whether what they are
-/// clipped to has changed as a whole.
-const MANY: usize = 32;
-
 /// As many primitives as are compared in one go.
 const BLOCK: usize = 32;
 
@@ -259,32 +243,6 @@ pub(crate) fn bytes_of<T>(primitives: &[T]) -> &[u8] {
     }
 }
 
-/// Changed primitives, added to a frame's damage.
-///
-/// Where most of what a run of them is clipped to has changed (a list that
-/// scrolled), all of it is taken as damaged and where each one is no longer
-/// asked.
-struct Changed<'a> {
-    damage: &'a mut Damage,
-    count: usize,
-    filled: Option<Extent>,
-}
-
-impl Changed<'_> {
-    #[inline]
-    fn add(&mut self, drawn: &impl Drawn) {
-        let within = drawn.within();
-        if self.filled == Some(within) {
-            return;
-        }
-        self.damage.add_drawn(drawn);
-        self.count += 1;
-        if self.count.is_multiple_of(MANY) && self.damage.fills(within) {
-            self.filled = Some(within);
-        }
-    }
-}
-
 /// Where `new` differs from `old`, in `new`'s indices (empty when nothing
 /// does), adding both frames' pixels there to `damage`.
 ///
@@ -293,11 +251,7 @@ impl Changed<'_> {
 /// end with alike has changed.
 pub(crate) fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) -> Range<usize> {
     let start = T::count_alike(old, new);
-    let mut changed = Changed {
-        damage,
-        count: 0,
-        filled: None,
-    };
+    let mut changed = Changed::new(damage);
     if old.len() == new.len() {
         let mut end = start;
         let mut next = start;
