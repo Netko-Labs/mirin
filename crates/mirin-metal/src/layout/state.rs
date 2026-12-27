@@ -34,6 +34,9 @@ pub(super) struct LayoutState {
     pub(super) revision: u64,
     /// See `LayoutMap::hold`.
     pub(super) held: Option<Held>,
+    /// Whether a group moved while held, after what it holds was visited in
+    /// the same frame.
+    moved_since: bool,
     /// What changed since it was last taken, while someone takes it.
     pub(super) changes: Option<Changes>,
 }
@@ -50,6 +53,7 @@ impl Default for LayoutState {
             built: Vec::new(),
             revision: 0,
             held: None,
+            moved_since: false,
             changes: None,
         }
     }
@@ -156,6 +160,7 @@ impl LayoutState {
     pub(super) fn begin_frame(&mut self) {
         self.end_frame();
         self.frame += 1;
+        self.moved_since = false;
         if self.frame.is_multiple_of(PRUNE_EVERY) {
             self.nodes.retain(|_, entry| !entry.dead);
             self.groups.retain(|_, group| !group.dead);
@@ -170,7 +175,7 @@ impl LayoutState {
     /// along with the groups around it that were visited since.
     pub(super) fn origin(&self, group: u64) -> Option<Point<Pixels>> {
         let info = self.groups.get(&group)?;
-        if info.touched == self.frame {
+        if info.touched == self.frame && !self.moved_since {
             return Some(info.origin);
         }
         let carried = info
@@ -342,6 +347,7 @@ impl LayoutState {
         if self.held.is_some() && before.is_some_and(|(dead, around, _)| !dead && around == parent)
         {
             if !in_place {
+                self.moved_since = true;
                 self.note_group(group);
             }
             return;
