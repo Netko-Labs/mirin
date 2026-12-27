@@ -90,6 +90,12 @@ impl Doc {
         self.add("input", props, Vec::new())
     }
 
+    /// Another program's picture, of one that never comes.
+    fn embed(&mut self, mut props: Value) -> usize {
+        props["socket"] = json!("/nonexistent/mirin-test.sock");
+        self.add("embed", props, Vec::new())
+    }
+
     fn card(&mut self, random: &mut Random) -> usize {
         let mut children = vec![self.text(), self.text()];
         if random.below(2) == 0 {
@@ -167,7 +173,14 @@ impl Doc {
             doc.nodes[over].props.insert(prop.clone(), value.clone());
         }
         let list = doc.list;
-        let children = vec![bar, still, scroll, list, over];
+        let mut children = vec![bar, still, scroll, list, over];
+        if doc.nodes.len().is_multiple_of(3) {
+            let in_row = doc.embed(json!({"width": 30, "height": 20}));
+            doc.nodes[still].children.insert(1, in_row);
+            doc.nodes[in_row].parent = Some(still);
+            let across = json!({"width": 120, "height": 70});
+            children.insert(4, doc.embed(across));
+        }
         doc.root = doc.add(
             "view",
             json!({"fill": true, "padding": 7, "gap": 5}),
