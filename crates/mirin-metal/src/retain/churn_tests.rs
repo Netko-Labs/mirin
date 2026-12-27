@@ -163,9 +163,9 @@ fn op(random: &mut Random, ids: &mut Ids, tree: &NodeSpec) -> String {
     }
 }
 
-type Shown = (Vec<String>, Vec<String>, Vec<LayoutNode>);
+pub(super) type Shown = (Vec<String>, Vec<String>, Vec<LayoutNode>);
 
-fn open(
+pub(super) fn open(
     cx: &mut TestAppContext,
     tree: NodeSpec,
     scale: f32,
@@ -182,7 +182,7 @@ fn open(
     (view, cx)
 }
 
-fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext, at: (f32, f32)) -> Shown {
+pub(super) fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext, at: (f32, f32)) -> Shown {
     for frame in 0..2 {
         if frame == 1 {
             cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::default());
