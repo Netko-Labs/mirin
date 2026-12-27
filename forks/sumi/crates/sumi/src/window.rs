@@ -742,8 +742,13 @@ pub struct DismissEvent;
 
 type FrameCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 
-pub(crate) type AnyMouseListener =
-    Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
+// mirin: with the event it listens to. An event calls only its own
+// listeners: they are boxed, a few for each view in the window, and one
+// called for another's event only found that out.
+pub(crate) struct AnyMouseListener {
+    event: TypeId,
+    call: Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>,
+}
 
 #[derive(Clone)]
 pub(crate) struct CursorStyleRequest {
@@ -6964,13 +6969,16 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        self.next_frame.mouse_listeners.push(Some(Box::new(
-            move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
-                    listener(event, phase, window, cx)
-                }
-            },
-        )));
+        self.next_frame.mouse_listeners.push(Some(AnyMouseListener {
+            event: TypeId::of::<Event>(),
+            call: Box::new(
+                move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
+                    if let Some(event) = event.downcast_ref() {
+                        listener(event, phase, window, cx)
+                    }
+                },
+            ),
+        }));
     }
 
     /// Register a key event listener on this node for the next frame. The type of event
@@ -7487,12 +7495,18 @@ impl Window {
         self.mouse_hit_test = self.hit_test_at_pointer(&self.rendered_frame);
 
         let mut mouse_listeners = mem::take(&mut self.rendered_frame.mouse_listeners);
+        // mirin: `AnyMouseListener`.
+        let kind = event.type_id();
+        let hears = |listener: &&mut Option<AnyMouseListener>| {
+            listener
+                .as_ref()
+                .is_some_and(|listener| listener.event == kind)
+        };
 
         // Capture phase, events bubble from back to front. Handlers for this phase are used for
         // special purposes, such as detecting events outside of a given Bounds.
-        for listener in &mut mouse_listeners {
-            let listener = listener.as_mut().unwrap();
-            listener(event, DispatchPhase::Capture, self, cx);
+        for listener in mouse_listeners.iter_mut().filter(hears).flatten() {
+            (listener.call)(event, DispatchPhase::Capture, self, cx);
             if !cx.propagate_event {
                 break;
             }
@@ -7500,9 +7514,8 @@ impl Window {
 
         // Bubble phase, where most normal handlers do their work.
         if cx.propagate_event {
-            for listener in mouse_listeners.iter_mut().rev() {
-                let listener = listener.as_mut().unwrap();
-                listener(event, DispatchPhase::Bubble, self, cx);
+            for listener in mouse_listeners.iter_mut().rev().filter(hears).flatten() {
+                (listener.call)(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     break;
                 }

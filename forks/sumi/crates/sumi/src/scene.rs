@@ -101,6 +101,8 @@ pub struct Scene {
     /// mirin: which primitives of a drawing being copied as one show
     /// (`replay_as_one`), kept between copies for its room.
     replay_shown: Vec<bool>,
+    /// mirin: the open layer is a line of text (`join_glyphs`).
+    joins_glyphs: bool,
 }
 
 /// mirin: what a retained subtree being drawn anew put in the scene: every
@@ -372,6 +374,7 @@ impl Scene {
     }
 
     pub fn push_layer(&mut self) {
+        self.joins_glyphs = false; // mirin:
         self.layer_stack.push(self.layers.len());
         self.layers.push_back(Layer {
             primitives: SmallVec::new(),
@@ -383,6 +386,7 @@ impl Scene {
     }
 
     pub fn pop_layer(&mut self) {
+        self.joins_glyphs = false; // mirin:
         self.layer_stack.pop();
         if self.layer_stack.is_empty() {
             while let Some(layer) = self.layers.pop_front() {
@@ -449,11 +453,25 @@ impl Scene {
             if let Some(reach) = &mut self.reach {
                 reach.include(reach.unmasked(bounds));
             }
-            layer.append(
-                self.paint_operations.len(),
-                clipped,
-                PrimitiveKind::MonochromeSprite,
-            );
+            let kind = PrimitiveKind::MonochromeSprite;
+            if self.joins_glyphs {
+                let glyph = grid::GridGlyph {
+                    bounds,
+                    tile,
+                    color,
+                    variant,
+                };
+                let is_new = self.append_to_line(glyph, content_mask, clipped);
+                if let Some(layer) = self.layers.get_mut(id) {
+                    if is_new {
+                        layer.append(self.paint_operations.len() - 1, clipped, kind);
+                    } else {
+                        layer.bounds = layer.bounds.union(&clipped);
+                    }
+                }
+                return;
+            }
+            layer.append(self.paint_operations.len(), clipped, kind);
             self.paint_operations.push(PaintOperation::Primitive(
                 Primitive::MonochromeSprite(glyph),
                 self.mask_id,
@@ -671,16 +689,15 @@ impl Scene {
         // mirin: where it was, each shows as it did.
         let moved = placing.by.is_some();
         for operation in operations {
-            // mirin: stationary runs keep their entire visible extent. A
-            // moved run takes the individual clipping path.
+            // mirin: a run stays one while the same glyphs of it show.
             let (now, order, kind) = match operation {
-                PaintOperation::Glyphs(run, _) if !moved && !run.bounds.is_empty() => {
-                    (run.bounds, run.order, PrimitiveKind::MonochromeSprite)
-                }
-                PaintOperation::Glyphs(..) => {
-                    self.replay_shown = shown;
-                    return false;
-                }
+                PaintOperation::Glyphs(run, mask_id) => match run.stays_whole(*mask_id, placing) {
+                    Some(now) => (now, run.order, PrimitiveKind::MonochromeSprite),
+                    None => {
+                        self.replay_shown = shown;
+                        return false;
+                    }
+                },
                 PaintOperation::Primitive(primitive, mask_id)
                 | PaintOperation::Strip(primitive, _, mask_id) => {
                     if let Primitive::MonochromeSprite(sprite) = primitive
@@ -804,7 +821,7 @@ impl Scene {
                 }
                 // mirin: all visible members share one paint order.
                 PaintOperation::Glyphs(run, mask) => {
-                    let mut run = run.clone();
+                    let mut run = run.placed(*mask, placing);
                     if let Some(reach) = self.reach.as_mut().filter(|_| !placing.absorbed) {
                         run.record_copy(reach);
                     }

@@ -23,11 +23,19 @@ fn quad() -> Quad {
     }
 }
 
-fn fresh(group: bool, width: f32, nested: bool) -> Scene {
-    with_mask(group, width, nested, Some(rect(1., 43.)))
+/// How a layer's glyphs are put in the scene.
+#[derive(Clone, Copy, PartialEq)]
+enum As {
+    Sprites,
+    GridRow,
+    Line,
 }
 
-fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPixels>>) -> Scene {
+fn fresh(glyphs: As, width: f32, nested: bool) -> Scene {
+    with_mask(glyphs, width, nested, Some(rect(1., 43.)))
+}
+
+fn with_mask(how: As, width: f32, nested: bool, own: Option<Bounds<ScaledPixels>>) -> Scene {
     let mut scene = Scene::default();
     let clip = ContentMask {
         bounds: rect(2., width),
@@ -60,8 +68,8 @@ fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPix
             transformation: TransformationMatrix::unit(),
         });
     }
-    if group {
-        scene.insert_grid_glyphs(
+    match how {
+        As::GridRow => scene.insert_grid_glyphs(
             clip,
             glyphs
                 .iter()
@@ -73,10 +81,18 @@ fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPix
                     variant: (index % 4) as u8,
                 })
                 .collect(),
-        );
-    } else {
-        for glyph in glyphs {
-            scene.insert_primitive(glyph);
+        ),
+        As::Line => {
+            scene.join_glyphs();
+            for (index, glyph) in glyphs.iter().enumerate() {
+                let variant = (index % 4) as u8;
+                scene.insert_glyph(glyph.bounds, clip, glyph.tile, glyph.color, variant);
+            }
+        }
+        As::Sprites => {
+            for glyph in glyphs {
+                scene.insert_primitive(glyph);
+            }
         }
     }
     if nested {
@@ -126,9 +142,17 @@ fn rows_share_only_the_clip_order_and_identity_transform() {
         Some(rect(6.5, 25.)),
     ] {
         for width in [0., 34., 40., 40.5, 45., 90.] {
-            let scalar = with_mask(false, width, false, own);
-            let batch = with_mask(true, width, false, own);
+            let scalar = with_mask(As::Sprites, width, false, own);
+            let batch = with_mask(As::GridRow, width, false, own);
             same(&scalar, &batch);
+            let line = with_mask(As::Line, width, false, own);
+            same(&scalar, &line);
+            // The clip starts at x=2: only glyphs at its end can be hidden.
+            let runs = line
+                .paint_operations
+                .iter()
+                .filter(|op| matches!(op, PaintOperation::Glyphs(..)));
+            assert_eq!(runs.count(), usize::from(width > 0.));
             // The last glyph starts at x=42. A clip ending exactly there
             // must keep the individual placement path for hidden ink.
             let grouped = batch
@@ -142,8 +166,8 @@ fn rows_share_only_the_clip_order_and_identity_transform() {
 
 #[test]
 fn parking_counts_sprites_even_when_a_grid_uses_fewer_operations() {
-    let grouped = fresh(true, 45., true);
-    let individual = fresh(false, 45., true);
+    let grouped = fresh(As::GridRow, 45., true);
+    let individual = fresh(As::Sprites, 45., true);
     assert!(grouped.len() < individual.len());
     let cost: usize = grouped
         .paint_operations
@@ -160,20 +184,21 @@ fn visible_and_hidden_runs_keep_their_ink_on_copy_and_move(cx: &mut TestAppConte
         size(crate::px(80.), crate::px(30.)),
         |window, _| {
             let map = window.copy_masks(0..0, None);
-            for nested in [false, true] {
-                for width in [45., 12.] {
-                    let single = fresh(false, width, nested);
-                    let grouped = fresh(true, width, nested);
+            for how in [As::GridRow, As::Line] {
+                for (nested, width) in [(false, 45.), (false, 12.), (true, 45.), (true, 12.)] {
+                    let single = fresh(As::Sprites, width, nested);
+                    let grouped = fresh(how, width, nested);
                     let has_run = grouped
                         .paint_operations
                         .iter()
                         .any(|op| matches!(op, PaintOperation::Glyphs(..)));
-                    assert_eq!(has_run, width == 45.);
+                    assert_eq!(has_run, width == 45. || how == As::Line);
                     same(&single, &grouped);
                     for together in [false, true] {
                         for by in [
                             None,
                             Some(point(ScaledPixels(-14.), ScaledPixels(3.))),
+                            Some(point(ScaledPixels(1.), ScaledPixels(0.))),
                             Some(point(ScaledPixels(-100.), ScaledPixels(0.))),
                         ] {
                             let copy = |source: &Scene, offset| {
