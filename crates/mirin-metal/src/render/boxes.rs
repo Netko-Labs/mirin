@@ -75,6 +75,15 @@ fn only_draws(props: &ViewProps) -> bool {
         && crate::motion::transition_ms(props).is_none()
 }
 
+/// Whether the platform hears of a view's role from its element
+/// (`access/native.rs`); on Linux it does from the tree.
+pub(super) fn says_its_role(props: &Look<ViewProps>, window: &Window) -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows"))
+        && window.is_a11y_active()
+        && props.id.is_some()
+        && props.access.is_some()
+}
+
 /// A view as a plain box, when it is one.
 pub(super) fn view(
     props: &Look<ViewProps>,
@@ -85,6 +94,9 @@ pub(super) fn view(
 ) -> Option<AnyElement> {
     #[cfg(test)]
     if tests::ONLY_DIVS.get() {
+        return None;
+    }
+    if says_its_role(props, window) {
         return None;
     }
     let keeps_length = view.keeps_length && keeps_length_in_scroll(props);

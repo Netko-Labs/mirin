@@ -381,10 +381,7 @@ fn render_view_content(
     // Interaction and scrolling need a stable element id. A view without
     // them gets none: GPUI keeps element state per id'd element, carried
     // from frame to frame, which large trees pay for on every frame.
-    let interactive = interactive(props);
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let interactive =
-        interactive || (window.is_a11y_active() && props.id.is_some() && props.access.is_some());
+    let interactive = interactive(props) || boxes::says_its_role(props, window);
     let Some(id) = props.id.as_deref().filter(|_| interactive) else {
         if interactive {
             eprintln!(
