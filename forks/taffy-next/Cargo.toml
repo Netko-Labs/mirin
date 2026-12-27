@@ -72,6 +72,7 @@ default = [
     "calc",
     "content_size",
     "detailed_layout_info",
+    "plain",
 ]
 detailed_layout_info = []
 flexbox = []
@@ -82,6 +83,13 @@ parse = ["dep:cssparser"]
 parse_faster = [
     "parse",
     "cssparser/fast_match_byte",
+]
+plain = [
+    "flexbox",
+    "grid",
+    "block_layout",
+    "float_layout",
+    "content_size",
 ]
 profile = ["std"]
 serde = [

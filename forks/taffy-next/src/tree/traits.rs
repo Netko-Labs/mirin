@@ -202,6 +202,23 @@ pub trait LayoutPartialTree: TraversePartialTree {
     /// Compute the specified node's size or full layout given the specified constraints
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput;
 
+    /// mirin: what the node's style comes to if it is a plain box's
+    /// (`compute::plain`), which containers of such boxes are laid out by.
+    /// The default knows none, so everything goes the general way.
+    #[cfg(feature = "plain")]
+    #[inline(always)]
+    fn get_plain_style(&self, node_id: NodeId) -> Option<&crate::util::sys::Rc<crate::PlainStyle>> {
+        let _ = node_id;
+        None
+    }
+
+    /// mirin: whether any box of the tree floats or clears floats.
+    #[cfg(feature = "plain")]
+    #[inline(always)]
+    fn has_floats(&self) -> bool {
+        true
+    }
+
     /// mirin: the flexbox algorithm, laying `node_id` out, found that what it
     /// computes does not depend on the node's width while that is above
     /// `bound` (`Cache::get_stretched`); `None`: it may. A tree that caches

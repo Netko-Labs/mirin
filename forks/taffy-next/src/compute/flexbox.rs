@@ -1040,6 +1040,15 @@ std::thread_local! {
     pub(crate) static MEASURES_EVERY_MINIMUM: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
+/// mirin: whether tests ask for the automatic minimums that clamp nothing too.
+#[inline(always)]
+pub(crate) fn is_measuring_every_minimum() -> bool {
+    #[cfg(test)]
+    return MEASURES_EVERY_MINIMUM.with(|every| every.get());
+    #[cfg(not(test))]
+    false
+}
+
 fn determine_flex_base_size(
     tree: &mut impl LayoutFlexboxContainer,
     constants: &AlgoConstants,
@@ -3154,7 +3163,7 @@ fn collect_oof_candidates(
 ///   - The size of each gap
 ///   - The number of items (children or flex-lines) between which there are gaps
 #[inline(always)]
-fn sum_axis_gaps(gap: f32, num_items: usize) -> f32 {
+pub(crate) fn sum_axis_gaps(gap: f32, num_items: usize) -> f32 {
     // Gaps only exist between items, so...
     if num_items <= 1 {
         // ...if there are less than 2 items then there are no gaps

@@ -37,6 +37,16 @@ pub(crate) mod flexbox;
 #[cfg(feature = "grid")]
 pub(crate) mod grid;
 
+// mirin: the solvers for plain boxes.
+#[cfg(feature = "plain")]
+pub(crate) mod plain;
+#[cfg(feature = "plain")]
+pub use plain::{PlainContainer, PlainLength, PlainStyle};
+#[cfg(feature = "plain")]
+pub(crate) mod plain_block;
+#[cfg(feature = "plain")]
+pub(crate) mod plain_flex;
+
 pub use leaf::compute_leaf_layout;
 pub use oof::{compute_oof_layout, compute_oof_layout_for_area, resolve_static_offset, OofLayoutResult};
 
