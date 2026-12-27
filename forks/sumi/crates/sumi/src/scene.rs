@@ -1038,29 +1038,6 @@ pub struct MonochromeSprite {
     pub transformation: TransformationMatrix,
 }
 
-// mirin: individual and batched glyphs have identical sprite fields.
-impl MonochromeSprite {
-    #[inline]
-    pub(crate) fn glyph(
-        bounds: Bounds<ScaledPixels>,
-        content_mask: ContentMask<ScaledPixels>,
-        tile: AtlasTile,
-        color: Hsla,
-        variant: u8,
-    ) -> Self {
-        Self {
-            order: 0,
-            // mirin: the subpixel variant where upstream has no pad left.
-            animation: SpriteAnimationId::glyph_variant(variant),
-            bounds,
-            content_mask,
-            color,
-            tile,
-            transformation: TransformationMatrix::unit(),
-        }
-    }
-}
-
 /// Refers to an animation of the scene a sprite is inserted into.
 ///
 /// A single `u32` so it fits the sprite's existing padding and leaves the

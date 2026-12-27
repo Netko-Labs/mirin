@@ -31,6 +31,28 @@ impl Writing<'_> {
     }
 
     fn items<T: Placed>(&self, items: &[Item<T>], output: &mut Vec<T>) {
+        if items.is_empty() {
+            return;
+        }
+        // Most of what a scroll copies: nothing to clip or to leave out.
+        if let Some(by) = self.by
+            && self.shows_all
+        {
+            let around = self.covers[self.masks.outer as usize];
+            output.extend(items.iter().map(|item| {
+                let mut primitive = item.primitive.clone();
+                let order = primitive.order_mut();
+                *order = order.wrapping_add(self.raise);
+                let mut clip = around;
+                if item.under.strip != NONE {
+                    let strip = self.strips[item.under.strip as usize] + by;
+                    clip.bounds = clip.bounds.intersect(&strip);
+                }
+                primitive.place(by, clip);
+                primitive
+            }));
+            return;
+        }
         output.reserve(items.len());
         for item in items {
             let mut primitive = item.primitive.clone();
@@ -52,8 +74,10 @@ impl Writing<'_> {
         output: &mut Vec<MonochromeSprite>,
         animations: &mut Vec<SpriteAnimation>,
     ) {
+        let around = self.covers[self.masks.outer as usize];
         for run in runs {
             let clip = match self.by {
+                Some(_) if self.shows_all && run.under.strip == NONE => around,
                 Some(by) => self.clip(&run.under, by),
                 None => run.clip,
             };
@@ -75,7 +99,8 @@ impl Writing<'_> {
                 output.push(sprite);
                 continue;
             }
-            run.write(sheet, self.by.unwrap_or_default(), clip, order, output);
+            let by = self.by.unwrap_or_default();
+            run.write(sheet, by, clip, order, self.shows_all, output);
         }
     }
 }
@@ -88,20 +113,23 @@ impl Run {
         by: Point<ScaledPixels>,
         clip: ContentMask<ScaledPixels>,
         order: DrawOrder,
+        shows_all: bool,
         output: &mut Vec<MonochromeSprite>,
     ) {
         let glyphs = &sheet.glyphs[self.glyphs.start as usize..self.glyphs.end as usize];
         let sprites = glyphs.iter().map(|glyph| MonochromeSprite {
             order,
-            ..MonochromeSprite::glyph(
-                glyph.bounds + by,
-                clip,
-                glyph.tile,
-                glyph.color,
-                glyph.variant,
-            )
+            animation: SpriteAnimationId::glyph_variant(glyph.variant),
+            tile: glyph.tile,
+            bounds: Bounds {
+                origin: glyph.bounds.origin + by,
+                size: glyph.bounds.size,
+            },
+            content_mask: clip,
+            color: glyph.color,
+            transformation: TransformationMatrix::unit(),
         });
-        if holds(&clip.bounds, &(self.full + by)) {
+        if shows_all || holds(&clip.bounds, &(self.full + by)) {
             output.extend(sprites);
         } else {
             output.extend(sprites.filter(|sprite| !sprite.shown().is_empty()));

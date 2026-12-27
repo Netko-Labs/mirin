@@ -167,7 +167,8 @@ impl Scene {
 
     fn write_run(&mut self, run: Run) {
         let output = &mut self.monochrome_sprites;
-        run.write(&self.fresh, Default::default(), run.clip, run.order, output);
+        let by = Default::default();
+        run.write(&self.fresh, by, run.clip, run.order, false, output);
         self.fresh.runs.push(run);
     }
 
