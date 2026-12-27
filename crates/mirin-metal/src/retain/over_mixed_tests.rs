@@ -432,10 +432,22 @@ impl Page<'_> {
             tidy(drawn),
             tidy(stacked),
             laid_out,
-            self.heard(),
+            self.heard()
+                .iter()
+                .map(|line| without_length(line))
+                .collect(),
             vec![format!("{caret:?}")],
         ]
     }
+}
+
+/// How long a list is, but for the rows it has laid out, is a guess.
+fn without_length(event: &str) -> String {
+    let Some((before, rest)) = event.split_once("content_height: ") else {
+        return event.to_owned();
+    };
+    let rest = rest.split_once(',').map_or("", |(_, rest)| rest);
+    format!("{before}{rest}")
 }
 
 /// Whether anything of it shows, and it is no scrollbar, which fades by the
