@@ -1,15 +1,20 @@
 //! A one-line field longer than its box scrolls sideways to keep the caret
 //! in view, as a text field does: typing at the end shows the end, Home the
 //! start. The text is drawn shifted by the field's `scroll` (px, from where
-//! its layout puts it); after each paint the shift is checked against where
-//! the caret landed, and a change draws again. A text that fits is never
-//! shifted: where it sits (the left, or the right with `textAlign: "right"`)
-//! is the layout's.
+//! its layout puts it). A text at the left takes its shift as it is placed
+//! (`Followed`), so a letter that moves it is one frame. One at the right is
+//! shifted by its layout, whose place in part pixels only the layout knows:
+//! after the paint the shift is checked against where the caret landed, and
+//! a change draws again. A text that fits is never shifted: where it sits
+//! (the left, or the right with `textAlign: "right"`) is the layout's.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use sumi::{Bounds, Pixels, TextLayout, Window};
+use sumi::{
+    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels,
+    StyledText, TextLayout, Window,
+};
 
 use crate::caret::caret_point;
 
@@ -62,36 +67,126 @@ pub(crate) fn follow(scroll: f32, line: Line) -> f32 {
     }
 }
 
-/// After a paint: take the shift that keeps the caret (before byte `caret`
-/// of `text`) in view in the field's padding box `field` less its padding at
-/// each side (`padding`: left, right), and draw again when it moved.
-pub(crate) fn follow_after_paint(
-    scroll: &Rc<Cell<f32>>,
-    layout: &TextLayout,
-    text: &str,
-    caret: Option<usize>,
-    field: Bounds<Pixels>,
-    padding: (f32, f32),
-    window: &mut Window,
-) {
-    let (Some(start), Some(end)) = (
-        layout.position_for_index(0),
-        layout.position_for_index(text.len()),
-    ) else {
-        return;
-    };
-    let laid: &dyn crate::caret::Laid = layout;
-    let line = Line {
-        left: f32::from(start.x),
-        right: f32::from(end.x),
-        caret: caret.and_then(|index| caret_point(laid, text, index).map(|at| f32::from(at.x))),
-        shown_left: f32::from(field.left()) + padding.0,
-        shown_right: f32::from(field.right()) - padding.1 - CARET_ROOM,
-    };
-    let next = follow(scroll.get(), line);
-    if (next - scroll.get()).abs() >= 0.5 {
-        scroll.set(next);
-        window.request_animation_frame();
+/// What a field needs to know to follow its caret.
+#[derive(Clone)]
+pub(crate) struct Follow {
+    /// The shift the text is drawn with.
+    pub scroll: Rc<Cell<f32>>,
+    pub layout: TextLayout,
+    pub text: Rc<str>,
+    /// The caret is before this byte of `text`, when the field has the keyboard.
+    pub caret: Option<usize>,
+    /// The field's padding box, once it is placed.
+    pub field: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The room at the text's left and right.
+    pub padding: (f32, f32),
+}
+
+impl Follow {
+    /// The shift that shows the caret, from the text as it is placed now
+    /// (with `scroll`); `None` when it stays.
+    fn next(&self) -> Option<f32> {
+        let field = self.field.get()?;
+        let start = self.layout.position_for_index(0)?;
+        let end = self.layout.position_for_index(self.text.len())?;
+        let caret = |index| caret_point(&self.layout, &self.text, index);
+        let line = Line {
+            left: f32::from(start.x),
+            right: f32::from(end.x),
+            caret: self.caret.and_then(caret).map(|at| f32::from(at.x)),
+            shown_left: f32::from(field.left()) + self.padding.0,
+            shown_right: f32::from(field.right()) - self.padding.1 - CARET_ROOM,
+        };
+        let scroll = self.scroll.get();
+        let next = follow(scroll, line);
+        ((next - scroll).abs() >= 0.5).then_some(next)
+    }
+
+    /// After a paint: draw again when the shift must move.
+    pub(crate) fn after_paint(&self, window: &mut Window) {
+        if let Some(next) = self.next() {
+            self.scroll.set(next);
+            window.request_animation_frame();
+        }
+    }
+}
+
+/// How often a text is placed anew to find its shift: once finds it, but for
+/// what rounding to device pixels moves. What is left is found after the paint.
+const PLACINGS: usize = 3;
+
+/// A one-line text at the field's left, shifted as it is placed to keep the
+/// caret in view.
+pub(crate) struct Followed {
+    pub text: StyledText,
+    pub follow: Follow,
+}
+
+/// `bounds` moved left by `shift`, to the device pixel a layout with
+/// `left: -shift` rounds it to.
+fn shifted(mut bounds: Bounds<Pixels>, shift: f32, scale: f32) -> Bounds<Pixels> {
+    if shift != 0.0 {
+        let x = (f32::from(bounds.origin.x) * scale).round() + (-shift * scale).round();
+        bounds.origin.x = sumi::px(x / scale);
+    }
+    bounds
+}
+
+impl Element for Followed {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        self.text.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let scale = window.scale_factor();
+        for placing in 0..=PLACINGS {
+            let placed = shifted(bounds, self.follow.scroll.get(), scale);
+            self.text
+                .prepaint(id, inspector_id, placed, state, window, cx);
+            match self.follow.next().filter(|_| placing < PLACINGS) {
+                Some(next) => self.follow.scroll.set(next),
+                None => return,
+            }
+        }
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut (),
+        prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.text
+            .paint(id, inspector_id, bounds, layout, prepaint, window, cx);
     }
 }
 

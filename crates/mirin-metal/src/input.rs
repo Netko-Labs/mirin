@@ -17,6 +17,7 @@ use sumi::{
 use crate::caret::blink::{self, Place};
 use crate::caret::{paint_caret, paint_selection, placeholder_inset, Drawn};
 use crate::field::{Clipboard, Display, Edit, KeyEnv, Lines};
+use crate::follow::{Follow, Followed, CARET_ROOM};
 use crate::ime::{caret_rect, CaretReported, FieldInput};
 use crate::marks::{highlight_ranges, highlight_words, paint_highlights, paint_line_numbers};
 use crate::render::mono_family;
@@ -276,7 +277,33 @@ pub(crate) fn render_input(
     // A placeholder starts past the caret's place, focused or not, so the
     // caret never covers its first letter and focus doesn't move it.
     let inset = placeholder_inset(window.scale_factor());
-    let mut body = div().child(text);
+    let follow = (!props.multiline).then(|| Follow {
+        scroll: Rc::clone(&state.scroll),
+        layout: layout.clone(),
+        text: display.text.as_str().into(),
+        caret,
+        field: Rc::default(),
+        padding: (left, right),
+    });
+    if let Some(follow) = &follow {
+        // Before the text, which is placed by where the field is.
+        let field = Rc::clone(&follow.field);
+        element = element.child(
+            sumi::canvas(
+                move |bounds, _, _| field.set(Some(bounds)),
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        );
+    }
+    let mut body = match &follow {
+        Some(follow) if !at_right => div().child(Followed {
+            text,
+            follow: follow.clone(),
+        }),
+        _ => div().child(text),
+    };
     if showing_placeholder {
         body = body.pl(inset);
     }
@@ -295,10 +322,10 @@ pub(crate) fn render_input(
     if props.multiline {
         body = body.size_full().whitespace_normal();
     } else {
-        let shift = state.scroll.get();
-        body = body.flex_none().relative().left(px(-shift));
+        body = body.flex_none();
         if at_right {
-            body = body.mr(px(crate::follow::CARET_ROOM));
+            let shift = state.scroll.get();
+            body = body.relative().left(px(-shift)).mr(px(CARET_ROOM));
         }
     }
     if props.multiline {
@@ -330,27 +357,6 @@ pub(crate) fn render_input(
         );
     }
 
-    if !props.multiline {
-        let (layout, shown, scroll) = (
-            layout.clone(),
-            display.text.clone(),
-            Rc::clone(&state.scroll),
-        );
-        let padding = (left, right);
-        element = element.child(
-            sumi::canvas(
-                |bounds, _, _| bounds,
-                move |_, field, window, _| {
-                    crate::follow::follow_after_paint(
-                        &scroll, &layout, &shown, caret, field, padding, window,
-                    );
-                },
-            )
-            .absolute()
-            .inset_0(),
-        );
-    }
-
     // What was drawn where, for the pointer and the arrows (`caret.rs`), and
     // the pointer wherever it goes, for a press that selects (`selection.rs`).
     let shown = display.text.clone();
@@ -366,6 +372,9 @@ pub(crate) fn render_input(
         sumi::canvas(
             |_, _, _| {},
             move |_, (), window, _| {
+                if let Some(follow) = follow {
+                    follow.after_paint(window);
+                }
                 cell.replace(Some(drawn));
                 follow_drag(view, id, multiline, window);
             },
