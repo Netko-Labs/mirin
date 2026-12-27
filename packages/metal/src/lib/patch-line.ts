@@ -67,7 +67,7 @@ function putMutations(tree: SentTree, log: CommitLog): boolean {
       startOp();
       // Ids are digits, or "r" and digits: nothing in them to escape.
       putText(`{"op":"remove","id":"${child.key}"}`);
-      tree.forget(child);
+      child.held = 0;
       continue;
     }
     // A view whose children moved: its new order goes once, below.

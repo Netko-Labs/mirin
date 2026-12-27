@@ -19,6 +19,11 @@ import type {
 import type { PropCounts } from "./commit-log.ts";
 import type { CommandKind } from "./tree-sync.ts";
 
+/** Who looks a node up by its id when an event names it (`lib/sent-tree.ts`): told when React lets go of it. */
+export interface Hearer {
+  forget(node: HostInstance): void;
+}
+
 /** What every host instance has: its identity, where it is, and its last head sent. */
 interface InstanceBase extends PropCounts {
   /** Stable per-mount identity; keys events across the boundary. */
@@ -37,6 +42,8 @@ interface InstanceBase extends PropCounts {
   held: number;
   /** Where it was in its parent's children before a reorder (`lib/patch-line.ts`); -1 until one. */
   slot: number;
+  /** Null, or missing for a text, while no event can name it. */
+  heardBy?: Hearer | null;
 }
 
 export interface ViewInstance extends InstanceBase {
@@ -44,8 +51,6 @@ export interface ViewInstance extends InstanceBase {
   props: ViewProps;
   /** The line it went to the host in, by number (`lib/sent-tree.ts`): its children went with it. */
   fresh: number;
-  /** Whether an event may name it: it is, or was, among the nodes looked up by id (`lib/sent-tree.ts`). */
-  isHeard: boolean;
 }
 
 export interface TextInstance extends InstanceBase {
@@ -151,11 +156,16 @@ function editLine(id: string, command: FieldEditCommand): string {
   return JSON.stringify({ edit: { id, command } });
 }
 
-/** Ask the host, through the root `node` is mounted in. */
-function ask(node: HostInstance, line: string, kind: CommandKind): void {
+/** The root `node` is mounted in; null once it, or a node it is in, was taken out. */
+export function containerOf(node: HostInstance): Container | null {
   let parent: HostParent | null = node.parent;
   while (parent && parent.kind !== "root") parent = parent.parent;
-  parent?.command?.(node, line, kind);
+  return parent;
+}
+
+/** Ask the host, through the root `node` is mounted in. */
+function ask(node: HostInstance, line: string, kind: CommandKind): void {
+  containerOf(node)?.command?.(node, line, kind);
 }
 
 /** The children of a node that has none yet: most of a tree is leaves (`childrenToChange`). */
@@ -182,7 +192,7 @@ export class ViewNode implements ViewInstance, ViewHandle {
   wire: string | undefined = undefined;
   held = 0;
   fresh = 0;
-  isHeard = false;
+  heardBy: Hearer | null = null;
 
   constructor(
     public id: number,
@@ -252,6 +262,7 @@ export class InputNode implements InputInstance, TextInputHandle {
   styleCount = -1;
   wire: string | undefined = undefined;
   held = 0;
+  heardBy: Hearer | null = null;
   base?: number;
   selectedIn?: number;
 
@@ -287,6 +298,7 @@ export class EmbedNode implements EmbedInstance, EmbedHandle {
   styleCount = -1;
   wire: string | undefined = undefined;
   held = 0;
+  heardBy: Hearer | null = null;
 
   constructor(
     public id: number,

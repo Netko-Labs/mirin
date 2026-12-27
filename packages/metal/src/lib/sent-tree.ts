@@ -7,6 +7,8 @@
 import type { TextProps, TextStyle, ViewProps } from "../types.ts";
 import type { FieldTexts } from "./field-texts.ts";
 import {
+  containerOf,
+  type Hearer,
   type HostInstance,
   type HostNode,
   type InputInstance,
@@ -36,7 +38,7 @@ export type Told = Omit<HeadOptions, "ids" | "root">;
 /** Every whole tree sent, and every patch, has a number of its own, whichever root sent it (`HostNode.held`, `fresh`). */
 let linesSent = 0;
 
-export class SentTree {
+export class SentTree implements Hearer {
   /** The number of the last whole tree sent: each node in it, or put in it since, has it. */
   private tree = 0;
   /** The number of the line being written, or last sent. */
@@ -93,7 +95,9 @@ export class SentTree {
 
   /** The mounted instance behind a node id, for its event; a view with no handler has none to answer. */
   instance(id: string): HostInstance | undefined {
-    return this.nodes.get(Number(id));
+    const node = this.nodes.get(Number(id));
+    // Taken out, but not forgotten yet: the host does not hold it either.
+    return node && containerOf(node) ? node : undefined;
   }
 
   /** A host that takes no patches has `node` and its subtree from the line being written on. */
@@ -101,29 +105,16 @@ export class SentTree {
     node.held = this.tree;
     if (node.kind === "raw") return;
     this.nodes.set(node.id, node);
-    if (node.kind === "view") node.isHeard = true;
     // Before its head is written: that says which text its value was set over.
     if (node.kind === "input") this.followField(node);
     for (const child of node.children) this.hold(child);
   }
 
-  /** A subtree the host no longer holds. */
-  forget(node: HostNode): void {
-    // By class first, as in `put`: most of a page is views and texts, which hold no others.
-    if (node instanceof ViewNode) {
-      node.held = 0;
-      if (node.isHeard) this.nodes.delete(node.id);
-      const children = node.children;
-      for (let index = 0; index < children.length; index += 1) {
-        this.forget(children[index] as HostNode);
-      }
-      return;
-    }
-    node.held = 0;
-    if (node instanceof TextNode || node.kind === "raw") return;
+  /** React let go of `node` for good (`detachDeletedInstance`): no event finds it. */
+  forget(node: HostInstance): void {
+    node.heardBy = null;
     this.nodes.delete(node.id);
     if (node.kind === "input") this.fields.forget(node.key);
-    for (const child of node.children) this.forget(child);
   }
 
   /** A node and its subtree goes into the line; the host has it from now on. */
@@ -193,7 +184,7 @@ export class SentTree {
         break;
       }
       default:
-        this.nodes.set(node.id, node);
+        this.hear(node);
         wire = headJson(node, parent, { ...this.told, ids: true, root: node === this.root });
     }
     if (wire === node.wire) return hasNewWords;
@@ -248,11 +239,14 @@ export class SentTree {
 
   private viewLook(node: ViewInstance): Look {
     const look = this.views.find(node.props, node.props.style);
-    if (look.isHeard) {
-      node.isHeard = true;
-      this.nodes.set(node.id, node);
-    }
+    if (look.isHeard) this.hear(node);
     return look;
+  }
+
+  /** An event may name `node` from now on. */
+  private hear(node: HostInstance): void {
+    node.heardBy = this;
+    this.nodes.set(node.id, node);
   }
 }
 

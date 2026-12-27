@@ -149,6 +149,7 @@ export const hostConfig: HostConfig = {
       styleCount: -1,
       wire: undefined,
       held: 0,
+      heardBy: null,
     };
     if (type === SVG_TYPE) return { kind: "svg", props: props as SvgProps, ...base };
     if (type === IMAGE_TYPE) return { kind: "image", props: props as ImageProps, ...base };
@@ -219,7 +220,12 @@ export const hostConfig: HostConfig = {
   getInstanceFromScope() {
     return null;
   },
-  detachDeletedInstance() {},
+  // React's own walk through what it took out, once it is done with it.
+  detachDeletedInstance(instance) {
+    if (instance instanceof TextNode) return;
+    const { heardBy } = instance;
+    if (heardBy) heardBy.forget(instance);
+  },
 
   // A portal's container is a mounted instance; the root's is a Container.
   // A child whose parent this already is, is being moved: it leaves its old
