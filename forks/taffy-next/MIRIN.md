@@ -26,6 +26,7 @@ changes are under the same terms.
 | Styles are shared: `SharedStyle` holds a style with what was read from it once, and nodes keep an `Rc` of it (`new_leaf_shared`, `new_leaf_with_context_shared`, `new_with_children_shared`) | `src/tree/taffy_tree.rs`, `src/util/sys.rs` | A style is 400 bytes, and the nodes of a list have a handful between them. |
 | The cache stores only what it keeps of an output and stops looking at its first empty entry; a container with no out-of-flow candidates skips their pass | `src/tree/cache.rs`, `src/compute/oof.rs` | Work done for every box that few need. |
 | `remove_all` | `src/tree/taffy_tree.rs` (test `removing_many_nodes_is_removing_each`) | `remove` for many nodes: only a parent that stays has its list of children gone through and is marked dirty. |
+| The nodes' contexts are looked up with a hash of one multiplication | `src/tree/key_hash.rs` | Every text is asked for its context several times a layout, and the tree's own slot numbers need no hash that holds against chosen keys. |
 
 `../taffy`'s fix for a negative margin on an item with `flex-shrink: 0` is
 in 0.15 in its own way. Its incremental rounding is moot: upstream GPUI turns

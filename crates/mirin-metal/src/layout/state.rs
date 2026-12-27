@@ -1,9 +1,9 @@
 //! What the layout map keeps: nodes as recorded, groups as visited, and
 //! which of them a frame no longer draws.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
 use sumi::{px, Bounds, Pixels, Point};
 
 use super::{Changes, Placed};
@@ -21,8 +21,8 @@ pub(super) struct LayoutState {
     pub(super) frame: u64,
     /// The last frame whose leavers were found (`end_frame`).
     pub(super) ended: u64,
-    pub(super) nodes: HashMap<Rc<str>, Entry>,
-    pub(super) groups: HashMap<u64, Group>,
+    pub(super) nodes: FxHashMap<Rc<str>, Entry>,
+    pub(super) groups: FxHashMap<u64, Group>,
     /// What is drawn outside every group: said again every frame.
     pub(super) top: Drawn,
     /// The groups drawn anew this frame.
@@ -38,8 +38,8 @@ impl Default for LayoutState {
             scale: 1.0,
             frame: 0,
             ended: 0,
-            nodes: HashMap::new(),
-            groups: HashMap::new(),
+            nodes: FxHashMap::default(),
+            groups: FxHashMap::default(),
             top: Drawn::default(),
             built: Vec::new(),
             revision: 0,

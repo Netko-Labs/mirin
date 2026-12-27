@@ -48,7 +48,11 @@ pub(super) fn add_subtree(
     generation: u64,
     offset: usize,
 ) -> Result<Touched, PatchError> {
-    let key = node.key().map(NodeId::from);
+    let key = match node {
+        NodeSpec::View { props, .. } => props.id.clone(),
+        NodeSpec::Text { props, .. } => props.id.clone(),
+        _ => node.key().map(NodeId::from),
+    };
     if let Some(key) = &key {
         let old = index.insert(
             key,

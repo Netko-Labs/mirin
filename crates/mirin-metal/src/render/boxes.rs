@@ -15,10 +15,13 @@ use crate::window::RootView;
 /// The fewest looks kept before the ones no node has are looked for.
 const KEPT: usize = 512;
 
-/// The looks of the boxes drawn lately, by the props they were made of. An
-/// entry holds its props, so that no others take their place in memory.
+/// Props and what they come to, by where the props are and what else decides
+/// it. An entry holds its props, so that no others take their place in memory.
+type Looks<P> = FxHashMap<(*const P, bool), (Arc<P>, Option<BoxLook>)>;
+
+/// The looks of the boxes drawn lately.
 pub(crate) struct Kept<P> {
-    looks: FxHashMap<(*const P, bool), (Arc<P>, Option<BoxLook>)>,
+    looks: Looks<P>,
     limit: usize,
 }
 
