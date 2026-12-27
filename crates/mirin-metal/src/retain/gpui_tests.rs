@@ -66,8 +66,12 @@ struct Scene {
     text: Option<(f32, f32)>,
     /// The rows rendered at all: a virtual list renders the ones in view.
     rendered: std::ops::Range<usize>,
+    /// Something over the rows, from the top, this tall: it takes the
+    /// pointer from what is behind it.
+    cover: f32,
 }
 
+mod any_steps;
 mod kept;
 mod pointed;
 
@@ -237,6 +241,10 @@ impl Render for Rows {
             .p(px(3.3))
             .child(div().h(px(scene.above)).flex_shrink_0())
             .child(list)
+            .when(scene.cover > 0.0, |view| {
+                let cover = div().absolute().top_0().left_0().w_full();
+                view.child(cover.h(px(scene.cover)).bg(rgb(0x777777)).occlude())
+            })
     }
 }
 
@@ -267,6 +275,7 @@ fn plain(rows: Vec<Row>) -> Scene {
         opacity: 1.0,
         text: None,
         rendered: 0..usize::MAX,
+        cover: 0.0,
     }
 }
 
@@ -294,6 +303,7 @@ fn scrolled(count: usize, cells: usize) -> Scene {
         opacity: 1.0,
         text: None,
         rendered: 0..usize::MAX,
+        cover: 0.0,
     }
 }
 
