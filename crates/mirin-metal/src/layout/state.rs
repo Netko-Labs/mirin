@@ -33,7 +33,7 @@ pub(super) struct LayoutState {
     pub(super) built: Vec<u64>,
     pub(super) revision: u64,
     /// See `LayoutMap::hold`.
-    pub(super) held: bool,
+    pub(super) held: Option<Held>,
     /// What changed since it was last taken, while someone takes it.
     pub(super) changes: Option<Changes>,
 }
@@ -49,10 +49,18 @@ impl Default for LayoutState {
             top: Drawn::default(),
             built: Vec::new(),
             revision: 0,
-            held: false,
+            held: None,
             changes: None,
         }
     }
+}
+
+/// What was recorded while held.
+#[derive(Default)]
+pub(super) struct Held {
+    /// The nodes recorded and what was known of each before.
+    before: Vec<(Rc<str>, Option<Entry>)>,
+    pub(super) told: Vec<Rc<str>>,
 }
 
 pub(super) struct Entry {
@@ -229,6 +237,27 @@ impl LayoutState {
         }
     }
 
+    fn keep(&mut self, id: &Rc<str>, entry: Entry) {
+        let old = self.nodes.insert(Rc::clone(id), entry);
+        if let Some(held) = &mut self.held {
+            held.before.push((Rc::clone(id), old));
+        }
+    }
+
+    pub(super) fn release(&mut self, drawn: bool) -> Vec<Rc<str>> {
+        let held = self.held.take().unwrap_or_default();
+        if drawn {
+            return held.told;
+        }
+        for (id, before) in held.before.into_iter().rev() {
+            match before {
+                Some(entry) => self.nodes.insert(id, entry),
+                None => self.nodes.remove(&id),
+            };
+        }
+        Vec::new()
+    }
+
     pub(super) fn record(&mut self, id: &str, bounds: Bounds<Pixels>, group: Option<u64>) -> bool {
         // A group that was never visited draws nothing.
         let group = group.filter(|group| self.live_group(*group));
@@ -244,7 +273,7 @@ impl LayoutState {
             dead: false,
         };
         // What said it in the last whole frame still does.
-        if self.held {
+        if self.held.is_some() {
             if let Some((key, old)) = self
                 .nodes
                 .get_key_value(id)
@@ -252,7 +281,7 @@ impl LayoutState {
             {
                 let (key, is_in_place) = (Rc::clone(key), old.placed() == entry.placed());
                 let repainted = old.bounds == bounds;
-                self.nodes.insert(Rc::clone(&key), entry);
+                self.keep(&key, entry);
                 if !is_in_place {
                     self.note_node(&key);
                 }
@@ -267,7 +296,7 @@ impl LayoutState {
             ),
             None => (Rc::from(id), false, false),
         };
-        self.nodes.insert(Rc::clone(&key), entry);
+        self.keep(&key, entry);
         if !in_place {
             self.note_node(&key);
         }
@@ -310,7 +339,8 @@ impl LayoutState {
         info.parent_origin = parent_origin;
         info.dead = false;
         let in_place = before == Some((false, parent, info.offset()));
-        if self.held && before.is_some_and(|(dead, around, _)| !dead && around == parent) {
+        if self.held.is_some() && before.is_some_and(|(dead, around, _)| !dead && around == parent)
+        {
             if !in_place {
                 self.note_group(group);
             }

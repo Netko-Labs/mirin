@@ -710,7 +710,7 @@ pub(crate) fn record_child_bounds(
     bounds: sumi::Bounds<sumi::Pixels>,
     group: Option<u64>,
 ) {
-    if layout.record(id, bounds, group) && watch {
+    if layout.record(id, bounds, group) && watch && !layout.tells_later(id) {
         events.resize(id);
     }
 }

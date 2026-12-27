@@ -34,7 +34,7 @@ mod sweep;
 mod tests;
 
 pub(crate) use scroll::{scroll_frame, scroll_group};
-use state::{Entry, LayoutState};
+use state::{Entry, Held, LayoutState};
 
 /// Bounds recorded during the last paint, keyed by node id.
 #[derive(Clone, Default)]
@@ -78,8 +78,22 @@ impl LayoutMap {
 
     /// What is recorded until released is drawn over the last frame, laid
     /// out as it was (`retain/over.rs`): the groups keep what they said.
-    pub(crate) fn hold(&self, held: bool) {
-        self.0.borrow_mut().held = held;
+    pub(crate) fn hold(&self) {
+        self.0.borrow_mut().held = Some(Held::default());
+    }
+
+    /// It was `drawn`, or was given up and is as if never recorded. The
+    /// nodes whose watchers are to hear of it now.
+    pub(crate) fn release(&self, drawn: bool) -> Vec<Rc<str>> {
+        self.0.borrow_mut().release(drawn)
+    }
+
+    /// Whether word of `id` waits for `release`: nothing is known to be
+    /// where it was recorded until then.
+    pub(crate) fn tells_later(&self, id: &str) -> bool {
+        let mut state = self.0.borrow_mut();
+        let held = state.held.as_mut();
+        held.map(|held| held.told.push(Rc::from(id))).is_some()
     }
 
     /// The scale factor the frame is drawn at: what a copied group's nodes

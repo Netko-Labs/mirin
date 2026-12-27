@@ -163,17 +163,19 @@ impl RootView {
                     self.over.began = Some((Instant::now(), crate::counters::read()));
                 }
                 self.grid = Default::default();
-                self.layout.hold(true);
+                self.layout.hold();
                 self.caret_blink.begin();
             }
             PatchFrame::GivenUp => {
-                self.layout.hold(false);
+                self.layout.release(false);
                 super::take_counts();
             }
             PatchFrame::Drawn(subtrees) => {
                 #[cfg(test)]
                 DRAWN_OVER.set(DRAWN_OVER.get() + 1);
-                self.layout.hold(false);
+                for id in self.layout.release(true) {
+                    self.events.resize(&id);
+                }
                 self.over.rows.clear();
                 self.drawn_generation = self.tree.generation();
                 for _ in 0..subtrees {

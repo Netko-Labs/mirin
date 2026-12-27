@@ -167,7 +167,8 @@ fn each_shown(
                 if (item.under.reach + by).intersects(within) {
                     let mut written = writing.written(item);
                     let bounds = written.shown();
-                    if bounds.intersects(within) {
+                    // One with no width shows nothing and is in no list.
+                    if !bounds.is_empty() && bounds.intersects(within) {
                         let order = *written.order_mut() as i32;
                         each(Shows { bounds, order, kind: PrimitiveKind::$kind });
                     }

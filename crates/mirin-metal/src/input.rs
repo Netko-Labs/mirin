@@ -286,6 +286,7 @@ pub(crate) fn render_input(
         caret,
         field: Rc::default(),
         padding: (left, right),
+        scale: (!at_right).then(|| window.scale_factor()),
     });
     if let Some(follow) = &follow {
         // Before the text, which is placed by where the field is.

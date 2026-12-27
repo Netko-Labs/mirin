@@ -80,6 +80,8 @@ pub(crate) struct Follow {
     pub field: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The room at the text's left and right.
     pub padding: (f32, f32),
+    /// The scale factor, for a text placed to the device pixel (`shifted`).
+    pub scale: Option<f32>,
 }
 
 impl Follow {
@@ -98,8 +100,10 @@ impl Follow {
             shown_right: f32::from(field.right()) - self.padding.1 - CARET_ROOM,
         };
         let scroll = self.scroll.get();
-        let next = follow(scroll, line);
-        ((next - scroll).abs() >= 0.5).then_some(next)
+        let drawn = self.scale.map_or(scroll, |scale| on_grid(scroll, scale));
+        let next = follow(drawn, line);
+        let moves = (next - drawn).abs() >= 0.5 && (next - scroll).abs() >= SAME;
+        moves.then_some(next)
     }
 
     /// After a paint: draw again when the shift must move.
@@ -120,6 +124,16 @@ const PLACINGS: usize = 3;
 pub(crate) struct Followed {
     pub text: StyledText,
     pub follow: Follow,
+}
+
+/// Two shifts less apart than this are one, found from different places.
+const SAME: f32 = 0.01;
+
+/// The shift a text is drawn with for `shift`: in whole device pixels. The
+/// next one is found from where the text is, so from this, or two shifts a
+/// pixel apart ask for each other and a frame follows a frame for ever.
+fn on_grid(shift: f32, scale: f32) -> f32 {
+    -(-shift * scale).round() / scale
 }
 
 /// `bounds` moved left by `shift`, to the device pixel a layout with

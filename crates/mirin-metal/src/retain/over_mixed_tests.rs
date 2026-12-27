@@ -412,12 +412,14 @@ impl Page<'_> {
         })
     }
 
-    /// What it shows and heard, without what only the clock moves.
-    fn told(&mut self, scale: f32) -> [Vec<String>; 5] {
+    /// What it shows and heard, without what only the clock moves. A place
+    /// told of is only checked: a drawing that is copied elsewhere tells of
+    /// none, and which are copied is up to each window.
+    fn told(&mut self) -> [Vec<String>; 5] {
         let caret = self.caret();
         let (drawn, stacked, laid_out) = self.drawn();
         let tidy = |lines: Vec<String>| {
-            let lines = lines.into_iter().filter(|line| is_drawn(line, scale));
+            let lines = lines.into_iter().filter(|line| is_drawn(line));
             let lines = lines.map(|line| line.replace(" -0px", " 0px").replace("(-0px", "(0px"));
             lines
                 .map(|line| match &caret.0 {
@@ -428,14 +430,18 @@ impl Page<'_> {
         };
         let mut laid_out: Vec<_> = laid_out.iter().map(|node| format!("{node:?}")).collect();
         laid_out.sort();
+        let (moved, heard): (Vec<_>, Vec<_>) =
+            (self.heard().into_iter()).partition(|event| event.contains("kind: Resize"));
+        let mut heard: Vec<_> = heard.iter().map(|event| without_length(event)).collect();
+        heard.extend(moved.into_iter().rev().take(1).filter(|event| {
+            let is_there = |node: &String| event.contains(node.as_str());
+            !laid_out.iter().any(is_there)
+        }));
         [
             tidy(drawn),
             tidy(stacked),
             laid_out,
-            self.heard()
-                .iter()
-                .map(|line| without_length(line))
-                .collect(),
+            heard,
             vec![format!("{caret:?}")],
         ]
     }
@@ -452,7 +458,7 @@ fn without_length(event: &str) -> String {
 
 /// Whether anything of it shows, and it is no scrollbar, which fades by the
 /// clock.
-fn is_drawn(line: &str, scale: f32) -> bool {
+fn is_drawn(line: &str) -> bool {
     let line = line.strip_prefix("stacked ").unwrap_or(line);
     let numbers = |from: &str| -> Vec<f32> {
         let numbers = from.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-');
@@ -462,7 +468,6 @@ fn is_drawn(line: &str, scale: f32) -> bool {
             .collect()
     };
     let is_hitbox = line.starts_with("Hitbox");
-    let scale = if is_hitbox { 1.0 } else { scale };
     let own = if is_hitbox {
         "Bounds"
     } else {
@@ -646,7 +651,7 @@ impl<'a> Windows<'a> {
             }
             frames => self.drawn_over += frames,
         }
-        let [kept, plain, whole] = pages.map(|page| page.told(self.scale));
+        let [kept, plain, whole] = pages.map(|page| page.told());
         if let Some(flaw) = differ(&kept, &plain) {
             if differ(&kept, &whole).is_none() {
                 return Err(Flaw::Old(flaw));
