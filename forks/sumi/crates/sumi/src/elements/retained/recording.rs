@@ -48,6 +48,8 @@ pub struct Recorded {
     /// its last bits (its size is summed and taken apart in logical pixels
     /// by whoever pushes it), so it is not moved there.
     pub(crate) masks: bool,
+    /// An element inside is laid out under an element offset of its own.
+    pub(crate) offset_inside: bool,
     /// The edges its layout rounds (taffy's space: moved as its root is
     /// laid out elsewhere).
     pub(crate) layout: Steadiness,
@@ -82,6 +84,7 @@ impl Recorded {
         }
         self.pinned |= inner.pinned;
         self.masks |= inner.masks;
+        self.offset_inside |= inner.offset_inside;
         self.layout.merge(&inner.layout);
         self.paint.merge(&inner.paint);
     }
@@ -259,6 +262,7 @@ impl Window {
             && recording.offset != offset
         {
             recording.recorded.paint.fixed = [true; 2];
+            recording.recorded.offset_inside = true;
         }
     }
 

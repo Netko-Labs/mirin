@@ -39,6 +39,20 @@ pub(crate) struct Drawn {
     pub(super) nested: Vec<std::rc::Rc<std::cell::RefCell<Drawn>>>,
     /// What copying it did that the records inside have not been told.
     pub(super) carried: Carried,
+    /// The subtree's element.
+    pub(super) id: Option<crate::GlobalElementId>,
+    /// What it was last drawn right inside.
+    pub(super) around: Around,
+}
+
+/// mirin: what a retained subtree was last drawn right inside, for a frame
+/// that starts at it (`Window::patch_frame`).
+#[derive(Default)]
+pub(super) enum Around {
+    #[default]
+    Unknown,
+    Window,
+    Retained(std::rc::Weak<std::cell::RefCell<Drawn>>),
 }
 
 /// mirin: what copies of a drawing did to the drawings inside it that their
@@ -82,6 +96,17 @@ impl Drawn {
             self.carried.prepaint_from = Some(old.clone());
         }
         self.carried.pointer = Some(pointer);
+    }
+
+    /// The records inside count from these places in the next frame's lists
+    /// (it was drawn there, and its drawing was then put where its own
+    /// ranges say: `Window::patch_frame`).
+    pub(super) fn carry_from(&mut self, prepaint: &PrepaintStateIndex, paint: &PaintIndex) {
+        self.carried = Carried {
+            prepaint_from: Some(prepaint.clone()),
+            paint_from: Some(paint.clone()),
+            pointer: None,
+        };
     }
 
     /// Its paint was copied from `old` on to `new` in the frame's lists.

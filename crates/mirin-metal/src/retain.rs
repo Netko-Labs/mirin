@@ -28,6 +28,7 @@ use sumi::{
 };
 
 mod counts;
+pub(crate) mod over;
 mod patch;
 
 pub(crate) use counts::take_counts;
@@ -397,7 +398,8 @@ pub(crate) fn boundary(
         },
     )
     .movable(traits.movable)
-    .skippable(traits.skippable);
+    .skippable(traits.skippable)
+    .patchable(true);
     // Of its root alone: what is inside is laid out by taffy, which says
     // whether any of it changed.
     let element = element

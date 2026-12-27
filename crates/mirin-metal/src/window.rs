@@ -244,6 +244,8 @@ pub(crate) struct RootView {
     pub(crate) focus: crate::focus::FocusState,
     /// The subtrees GPUI keeps across frames (`retain.rs`).
     pub(crate) boundaries: crate::retain::Boundaries,
+    /// A frame that draws a few of them over the last one (`retain/over.rs`).
+    pub(crate) over: crate::retain::over::Over,
     /// While a retained subtree is built: its group (`sim::LayoutMap`).
     pub(crate) group: Option<u64>,
     /// Views whose opacity loops, and the timer for their next step (`pulse.rs`).
@@ -313,6 +315,7 @@ impl RootView {
             idle: crate::idle::IdleTrim::default(),
             focus: crate::focus::FocusState::new(cx),
             boundaries: crate::retain::Boundaries::default(),
+            over: Default::default(),
             group: None,
             pulses: crate::pulse::Pulses::default(),
             caret_blink: crate::caret::blink::Blink::default(),
@@ -516,6 +519,15 @@ impl RootView {
         .into_any_element()
     }
 
+    /// A frame was drawn over the last one (`retain/over.rs`).
+    pub(crate) fn frame_drawn_over(&self, window: &Window, cx: &App) {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        self.idle.frame_drawn(cx);
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        let _ = cx;
+        self.refresh_access(window);
+    }
+
     /// Honour pending `autofocus` requests. Runs outside of rendering.
     pub(crate) fn apply_pending_focus(&mut self, window: &mut Window, cx: &mut App) {
         self.focus_window_if_asked(window, cx);
@@ -588,6 +600,9 @@ impl Render for RootView {
         self.report_typing(window);
         self.report_focus(window);
         let first = std::mem::take(&mut self.first_frame);
+        if first {
+            crate::retain::over::begin(window, cx);
+        }
         // The first frame with the driver's tree in it: what a person
         // opening the app first sees of it (traced).
         let first_content = !self.placeholder && !self.content_painted;
@@ -706,7 +721,7 @@ pub(crate) fn scene_traced() -> Option<Option<&'static std::path::Path>> {
 }
 
 /// Append a frame's drawing to the scene dump (`scene_traced`).
-fn dump_scene(path: &std::path::Path, digest: u64, drawn: &[String]) {
+pub(crate) fn dump_scene(path: &std::path::Path, digest: u64, drawn: &[String]) {
     use std::io::Write;
     let file = std::fs::OpenOptions::new()
         .create(true)

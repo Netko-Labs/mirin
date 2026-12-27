@@ -198,6 +198,32 @@ impl DispatchTree {
         start..self.nodes.len()
     }
 
+    /// mirin: put the nodes `drawn` has from `start` on in the place of the
+    /// ones in `range` (`Window::patch_frame`), under the node before them.
+    pub(crate) fn patch_nodes(&mut self, range: Range<usize>, drawn: &mut Self, start: usize) {
+        let around = range.start.checked_sub(1).map(DispatchNodeId);
+        for index in range.clone() {
+            if let Some(view_id) = self.nodes[index].view_id
+                && self.view_node_ids.get(&view_id) == Some(&DispatchNodeId(index))
+            {
+                self.view_node_ids.remove(&view_id);
+            }
+        }
+        for (index, from) in range.clone().zip(start..) {
+            let mut node = mem::take(&mut drawn.nodes[from]);
+            node.parent = match node.parent {
+                Some(parent) if parent.0 >= start => {
+                    Some(DispatchNodeId(parent.0 - start + range.start))
+                }
+                _ => around,
+            };
+            if let Some(view_id) = node.view_id {
+                self.view_node_ids.insert(view_id, DispatchNodeId(index));
+            }
+            self.nodes[index] = node;
+        }
+    }
+
     /// mirin: whether the nodes in `range` take nothing: no focus, no key,
     /// action or modifier listeners, no key context. A retained subtree
     /// whose nodes are inert may be left out of the frame while nothing of
