@@ -5,23 +5,23 @@
 use super::*;
 
 /// A small xorshift: the same steps for the same seed.
-struct Any(u64);
+pub(super) struct Any(pub(super) u64);
 
 impl Any {
-    fn below(&mut self, end: usize) -> usize {
+    pub(super) fn below(&mut self, end: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 11) as usize % end
     }
 
-    fn of<T: Copy>(&mut self, all: &[T]) -> T {
+    pub(super) fn of<T: Copy>(&mut self, all: &[T]) -> T {
         all[self.below(all.len())]
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Change {
+pub(super) enum Change {
     Nothing,
     ScrollBy(f32),
     ScrollTo(f32),
@@ -36,9 +36,9 @@ enum Change {
     Cover(f32),
 }
 
-const ROWS: usize = 30;
+pub(super) const ROWS: usize = 30;
 
-fn any_change(any: &mut Any) -> Change {
+pub(super) fn any_change(any: &mut Any) -> Change {
     match any.below(24) {
         0 => Change::Nothing,
         1..=8 => Change::ScrollBy(any.of(&[1., -1., 2., -2., 4., -7., 13., -13., 0.3, 40.])),
@@ -58,7 +58,7 @@ fn any_change(any: &mut Any) -> Change {
     }
 }
 
-fn change(opened: &mut Opened, scrolled: &mut f32, change: Change) {
+pub(super) fn change(opened: &mut Opened, scrolled: &mut f32, change: Change) {
     match change {
         Change::Nothing => {}
         Change::ScrollBy(by) => *scrolled = (*scrolled + by).max(0.),
@@ -99,10 +99,21 @@ fn change(opened: &mut Opened, scrolled: &mut f32, change: Change) {
 
 /// A hitbox at a mask's edge, a float step of it inside: which of the two
 /// ways of adding up its place leaves one is no difference.
-fn is_sliver(line: &str) -> bool {
+pub(super) fn is_sliver(line: &str) -> bool {
     let numbers = line.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-');
     let numbers: Vec<f32> = numbers.filter_map(|number| number.parse().ok()).collect();
     line.starts_with("Hitbox") && numbers.len() == 8 && numbers[6].min(numbers[7]) < 0.001
+}
+
+pub(super) fn settle(opened: &mut Opened) {
+    while opened
+        .cx
+        .update(|window, cx| window.simulate_next_frame(cx))
+        > 0
+    {
+        opened.cx.run_until_parked();
+        draw(opened.cx);
+    }
 }
 
 fn run(
@@ -125,14 +136,7 @@ fn run(
         draw(opened.cx);
         // What came over a drawing that was copied is heard of a frame late,
         // and by what is inside it a frame after that.
-        while opened
-            .cx
-            .update(|window, cx| window.simulate_next_frame(cx))
-            > 0
-        {
-            opened.cx.run_until_parked();
-            draw(opened.cx);
-        }
+        settle(&mut opened);
         let mut frame = drawn(opened.cx);
         frame.retain(|line| !is_sliver(line));
         frames.push(frame);

@@ -69,10 +69,13 @@ struct Scene {
     /// Something over the rows, from the top, this tall: it takes the
     /// pointer from what is behind it.
     cover: f32,
+    /// Rows and cells may be drawn alone, over the last frame.
+    patchable: bool,
 }
 
 mod any_steps;
 mod kept;
+mod over_steps;
 mod pointed;
 
 struct Rows {
@@ -172,6 +175,7 @@ impl Render for Rows {
                 let (cells, loose, hears, bare) =
                     (scene.cells, scene.loose, scene.hears, scene.bare);
                 let (tint, unsteady) = (scene.tint.clone(), scene.unsteady.clone());
+                let patchable = scene.patchable;
                 let cell_markers = self.cell_markers.clone();
                 let cell_draws = self.draws.clone();
                 let builds = scene.builds.clone();
@@ -201,6 +205,7 @@ impl Render for Rows {
                                 })
                                 .movable(loose)
                                 .skippable(loose && !hears)
+                                .patchable(patchable)
                                 .on_prepaint(move |draw, _, _, _| {
                                     *draws.borrow_mut().entry(draw).or_default() += 1
                                 })
@@ -213,6 +218,7 @@ impl Render for Rows {
                 .stretchable(scene.bare)
                 .movable(scene.loose)
                 .skippable(scene.loose && !scene.hears)
+                .patchable(patchable)
                 .on_prepaint(move |draw, _, _, _| *draws.borrow_mut().entry(draw).or_default() += 1)
                 .into_any_element()
             })
@@ -276,6 +282,7 @@ fn plain(rows: Vec<Row>) -> Scene {
         text: None,
         rendered: 0..usize::MAX,
         cover: 0.0,
+        patchable: false,
     }
 }
 
@@ -304,6 +311,7 @@ fn scrolled(count: usize, cells: usize) -> Scene {
         text: None,
         rendered: 0..usize::MAX,
         cover: 0.0,
+        patchable: false,
     }
 }
 
