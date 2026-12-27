@@ -245,7 +245,7 @@ impl Scene {
                 continue;
             }
             let sheet = self.sheet(piece.sheet);
-            let mut take = |part: Range<usize>, shown: &mut Vec<Shows>| {
+            let take = |part: Range<usize>, shown: &mut Vec<Shows>| {
                 if piece.start < part.end && part.start < piece.end() {
                     let part = piece.part(sheet, &part, 0);
                     each_shown(&part, sheet, &self.covers, within, &mut |it| shown.push(it));
