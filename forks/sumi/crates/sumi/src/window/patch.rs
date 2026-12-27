@@ -129,6 +129,19 @@ impl Window {
         self.patching.versions.push((view, version));
     }
 
+    /// An element of `view` was pressed or let go; `styled`: that shows.
+    /// Where frames may be drawn over the last one, a press that shows
+    /// nothing asks for none, and one in a retained subtree for that alone.
+    pub(crate) fn refresh_pressed(&mut self, view: EntityId, styled: bool, cx: &mut App) {
+        let alone = self.patching.hook.is_some() && (!styled || self.draws_retained(view));
+        if !alone {
+            self.refresh();
+        }
+        if styled {
+            cx.notify(view);
+        }
+    }
+
     fn surroundings(&self) -> Surroundings {
         Surroundings {
             focus: self.focus,
