@@ -138,7 +138,9 @@ fn style(random: &mut Random, odd: u32) -> Style {
     if random.one_in(8) {
         style.position = Position::Static;
     }
-    if random.one_in(odd) {
+    if odd < 10 && random.one_in(odd) {
+        style.align_items = AlignItems::BASELINE;
+    } else if random.one_in(odd) {
         match random.next() % 14 {
             0 => style.display = Display::None,
             1 => style.display = Display::Grid,
@@ -178,7 +180,13 @@ fn some_node(taffy: &mut TaffyTree<usize>, random: &mut Random, odd: u32, depth:
 fn lay_out(taffy: &mut TaffyTree<usize>, root: NodeId, available: Size<AvailableSpace>) {
     taffy
         .compute_layout_with_measure(root, available, |inputs, _, context, style| {
-            compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| measure(known, available, context))
+            let chars = context.as_deref().copied();
+            let mut output = compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| measure(known, available, context));
+            // Every other text says where its baseline is.
+            if chars.is_some_and(|chars| chars % 2 == 0) {
+                output.baselines.first = Some(8.75);
+            }
+            output
         })
         .unwrap();
 }
@@ -235,6 +243,14 @@ fn plain_boxes_lay_out_as_the_general_algorithms_lay_them_out() {
         compare(seed, 1_000_000);
     }
     assert!(SOLVED.with(|solved| solved.get()) > 100_000, "the solvers were hardly asked");
+}
+
+#[test]
+fn texts_with_a_baseline_stand_where_the_general_algorithms_put_them() {
+    for seed in 0..4_000 {
+        compare(seed + 2_000_000, 1_000_003);
+        compare(seed + 9_000_000, 5);
+    }
 }
 
 #[test]
