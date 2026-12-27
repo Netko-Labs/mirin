@@ -173,7 +173,9 @@ export const hostConfig: HostConfig = {
     };
   },
   appendInitialChild(parent, child) {
-    childrenToChange(parent).push(child);
+    const { children } = parent;
+    if (children === NO_CHILDREN) parent.children = [child];
+    else children.push(child);
     child.parent = parent;
   },
   finalizeInitialChildren() {

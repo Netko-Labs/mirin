@@ -44,6 +44,8 @@ export interface ViewInstance extends InstanceBase {
   props: ViewProps;
   /** The line it went to the host in, by number (`lib/sent-tree.ts`): its children went with it. */
   fresh: number;
+  /** Whether an event may name it: it is, or was, among the nodes looked up by id (`lib/sent-tree.ts`). */
+  isHeard: boolean;
 }
 
 export interface TextInstance extends InstanceBase {
@@ -180,6 +182,7 @@ export class ViewNode implements ViewInstance, ViewHandle {
   wire: string | undefined = undefined;
   held = 0;
   fresh = 0;
+  isHeard = false;
 
   constructor(
     public id: number,

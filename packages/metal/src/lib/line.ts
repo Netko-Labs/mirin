@@ -139,6 +139,25 @@ export class Opening {
   }
 }
 
+const ZERO = 48;
+/** The digits of 0 to 99, two bytes each, as one number. */
+const PAIRS = new Int32Array(100);
+for (let pair = 0; pair < 100; pair += 1) {
+  PAIRS[pair] = ((ZERO + ((pair / 10) | 0)) << 8) + ZERO + (pair % 10);
+}
+
+/** The four digits of a number under 10000, as the word that writes them. */
+function fourDigits(number: number): number {
+  // A division by 100, by a multiplication that is right up to 43698.
+  const hundreds = (number * 5243) >>> 19;
+  return ((PAIRS[hundreds] as number) << 16) | (PAIRS[number - hundreds * 100] as number);
+}
+
+/** The digits before the last four of the count last put, first digit first: ids that follow each other share them. */
+let high = 0;
+let highWord = 0;
+let highPlaces = 0;
+
 /** A whole number from 0, such as an id. */
 export function putCount(count: number): void {
   if (at + 20 > room) makeRoom(20);
@@ -146,25 +165,29 @@ export function putCount(count: number): void {
     putText(String(count));
     return;
   }
-  const high = (count / 10000) | 0;
-  const low = (count - high * 10000) | 0;
-  if (high === 0) {
-    putDigits(low, low < 10 ? 1 : low < 100 ? 2 : low < 1000 ? 3 : 4);
+  const over = (count / 10000) | 0;
+  if (over !== high) {
+    high = over;
+    highPlaces = over === 0 ? 0 : placesOf(over);
+    highWord = fourDigits(over) << ((4 - highPlaces) * 8);
+  }
+  const low = (count - over * 10000) | 0;
+  if (over === 0) {
+    const places = placesOf(low);
+    words.setUint32(at, fourDigits(low) << ((4 - places) * 8));
+    at = (at + places) | 0;
     return;
   }
-  putDigits(high, high < 10 ? 1 : high < 100 ? 2 : high < 1000 ? 3 : 4);
-  putDigits(low, 4);
+  words.setUint32(at, highWord);
+  at = (at + highPlaces) | 0;
+  words.setUint32(at, fourDigits(low));
+  at = (at + 4) | 0;
 }
 
-/** `places` digits of a number under 10000: small enough to divide by ten with a multiplication. */
-function putDigits(number: number, places: number): void {
-  let left = number;
-  for (let index = at + places - 1; index >= at; index -= 1) {
-    const tenth = (left * 6554) >>> 16;
-    bytes[index] = ZERO + left - tenth * 10;
-    left = tenth;
-  }
-  at = (at + places) | 0;
+function placesOf(number: number): number {
+  if (number < 10) return 1;
+  if (number < 100) return 2;
+  return number < 1000 ? 3 : 4;
 }
 
 /** A text as a JSON string. */
@@ -195,7 +218,6 @@ export const PLAIN = /^[ !#-[\]-~]*$/;
 
 const NEWLINE = 10;
 const QUOTE = 34;
-const ZERO = 48;
 const BACKSLASH = 92;
 
 /** The end of a list and of what it is in: `]}`. */

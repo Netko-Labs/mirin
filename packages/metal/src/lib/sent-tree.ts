@@ -101,6 +101,7 @@ export class SentTree {
     node.held = this.tree;
     if (node.kind === "raw") return;
     this.nodes.set(node.id, node);
+    if (node.kind === "view") node.isHeard = true;
     // Before its head is written: that says which text its value was set over.
     if (node.kind === "input") this.followField(node);
     for (const child of node.children) this.hold(child);
@@ -108,14 +109,21 @@ export class SentTree {
 
   /** A subtree the host no longer holds. */
   forget(node: HostNode): void {
-    node.held = 0;
-    if (node.kind === "raw") return;
-    if (node.kind !== "text") this.nodes.delete(node.id);
-    if (node.kind === "input") this.fields.forget(node.key);
-    const { children } = node;
-    for (let index = 0; index < children.length; index += 1) {
-      this.forget(children[index] as HostNode);
+    // By class first, as in `put`: most of a page is views and texts, which hold no others.
+    if (node instanceof ViewNode) {
+      node.held = 0;
+      if (node.isHeard) this.nodes.delete(node.id);
+      const children = node.children;
+      for (let index = 0; index < children.length; index += 1) {
+        this.forget(children[index] as HostNode);
+      }
+      return;
     }
+    node.held = 0;
+    if (node instanceof TextNode || node.kind === "raw") return;
+    this.nodes.delete(node.id);
+    if (node.kind === "input") this.fields.forget(node.key);
+    for (const child of node.children) this.forget(child);
   }
 
   /** A node and its subtree goes into the line; the host has it from now on. */
@@ -240,7 +248,10 @@ export class SentTree {
 
   private viewLook(node: ViewInstance): Look {
     const look = this.views.find(node.props, node.props.style);
-    if (look.isHeard) this.nodes.set(node.id, node);
+    if (look.isHeard) {
+      node.isHeard = true;
+      this.nodes.set(node.id, node);
+    }
     return look;
   }
 }
