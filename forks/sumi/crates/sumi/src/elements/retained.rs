@@ -615,6 +615,9 @@ impl Element for Retained {
                         // mirin: the subtrees right inside are about to be
                         // planned: their records hear what its copies did.
                         tell_inside(&mut state.drawn.borrow_mut());
+                        // What was parked is from before this drawing, and
+                        // would stay where this one can't be parked.
+                        state.drawn.borrow_mut().parked = None;
                         let mut element = match built {
                             Some(element) => element,
                             // Its layout kept (or, failing that, laid out
@@ -737,8 +740,10 @@ impl Element for Retained {
                             None => Default::default(),
                         };
                     }
-                    RetainedPrepaint::Moved { .. } => window.check_pointed(&drawn, view),
-                    RetainedPrepaint::Reused | RetainedPrepaint::Skipped => {}
+                    RetainedPrepaint::Reused | RetainedPrepaint::Moved { .. } => {
+                        window.check_pointed(&drawn, view)
+                    }
+                    RetainedPrepaint::Skipped => {}
                 }
                 if !matches!(prepaint, RetainedPrepaint::Skipped) {
                     drawn.paint = Some(start..end);
