@@ -204,7 +204,7 @@ impl<'a> Page<'a> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Step {
     Move(Point<sumi::Pixels>),
     Down(Point<sumi::Pixels>),

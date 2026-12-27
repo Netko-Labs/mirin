@@ -69,8 +69,8 @@ fn page() -> Value {
             "height": 9, "background": "#33445580"}, "children": []}]})
 }
 
-#[derive(Debug)]
-enum Act {
+#[derive(Clone, Debug)]
+pub(super) enum Act {
     Step(Step),
     Keys(&'static str),
     Compose(&'static str, &'static str),
@@ -80,7 +80,7 @@ enum Act {
     Drag(Point<sumi::Pixels>, Point<sumi::Pixels>),
 }
 
-const KEYS: [&str; 18] = [
+pub(super) const KEYS: [&str; 18] = [
     "a",
     "w",
     "space",
@@ -111,7 +111,7 @@ struct Pages<'a> {
 }
 
 impl Page<'_> {
-    fn act(&mut self, act: &Act) {
+    pub(super) fn act(&mut self, act: &Act) {
         match act {
             Act::Step(step) => {
                 // A press comes where the pointer is.
@@ -151,7 +151,9 @@ impl Page<'_> {
     fn compose(&mut self, id: &str, text: &str) {
         let view = self.view.clone();
         self.cx.update(|window, cx| {
-            let state = &view.read(cx).inputs[id];
+            let Some(state) = view.read(cx).inputs.get(id) else {
+                return;
+            };
             if !state.focus.is_focused(window) {
                 return;
             }
@@ -176,7 +178,7 @@ impl Page<'_> {
     }
 
     /// Which quad fades as the caret, and whether its next hold is waited for.
-    fn caret(&mut self) -> (Option<String>, bool) {
+    pub(super) fn caret(&mut self) -> (Option<String>, bool) {
         let view = self.view.clone();
         self.cx.update(|window, cx| {
             let is_waited_for = view.read(cx).caret_wake.is_set();
@@ -184,7 +186,7 @@ impl Page<'_> {
         })
     }
 
-    fn buffer(&mut self, id: &str) -> String {
+    pub(super) fn buffer(&mut self, id: &str) -> String {
         let view = self.view.clone();
         self.cx
             .update(|_, cx| view.read(cx).inputs[id].field.buffer.clone())
@@ -304,7 +306,7 @@ impl<'a> Pages<'a> {
 }
 
 /// How far a caret has faded is of the moment it is shown, not drawn.
-fn without_fade(line: &str, fading: &str) -> String {
+pub(super) fn without_fade(line: &str, fading: &str) -> String {
     let ink = "background: Solid(Hsla {";
     let parts = line.split(fading).collect::<Vec<_>>();
     let (first, rest) = parts.split_first().expect("a split has a part");
