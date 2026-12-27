@@ -102,7 +102,12 @@ pub(super) fn change(opened: &mut Opened, scrolled: &mut f32, change: Change) {
 pub(super) fn is_sliver(line: &str) -> bool {
     let numbers = line.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-');
     let numbers: Vec<f32> = numbers.filter_map(|number| number.parse().ok()).collect();
-    line.starts_with("Hitbox") && numbers.len() == 8 && numbers[6].min(numbers[7]) < 0.001
+    let [x, y, width, height, left, top, across, down] = numbers[..] else {
+        return false;
+    };
+    let shown_across = (x + width).min(left + across) - x.max(left);
+    let shown_down = (y + height).min(top + down) - y.max(top);
+    line.starts_with("Hitbox") && shown_across.min(shown_down) < 0.001
 }
 
 pub(super) fn settle(opened: &mut Opened) {
