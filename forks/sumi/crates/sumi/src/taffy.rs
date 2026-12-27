@@ -404,6 +404,11 @@ impl TaffyLayoutEngine {
     }
 
     fn make_shared(&mut self, style: Rc<SharedStyle>, children: &[LayoutId]) -> LayoutId {
+        // mirin: what is asked for once a bind failed is thrown away. A kept
+        // node put under it would lose its parent in the tree with it, and
+        // sit at the window's corner the next time it is drawn.
+        let is_thrown_away = self.bind.as_ref().is_some_and(|bind| bind.failed);
+        let children = if is_thrown_away { &[] } else { children };
         let id = if children.is_empty() {
             self.taffy
                 .new_leaf_shared(style)

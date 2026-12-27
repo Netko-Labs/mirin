@@ -33,13 +33,16 @@ enum Change {
     Above(f32),
     Text(Option<(f32, f32)>),
     Notify(usize),
+    /// Every cell is notified, wherever its row is.
+    Retint(u32),
+    Opacity(f32),
     Cover(f32),
 }
 
 const ROWS: usize = 30;
 
 fn any_change(any: &mut Any) -> Change {
-    match any.below(24) {
+    match any.below(26) {
         0 => Change::Nothing,
         1..=8 => Change::ScrollBy(any.of(&[1., -1., 2., -2., 4., -7., 13., -13., 0.3, 40.])),
         9 => Change::ScrollTo(any.below(400) as f32),
@@ -54,6 +57,8 @@ fn any_change(any: &mut Any) -> Change {
         19 => Change::Above(any.of(&[7., 31., 2., 7.4])),
         20 => Change::Text(any.of(&[None, Some((9., 12.)), Some((10., 15.5))])),
         21 => Change::Notify(any.below(ROWS)),
+        22 => Change::Retint(any.below(0x40) as u32 * 0x100),
+        23 => Change::Opacity(any.of(&[1., 0.5, 0.])),
         _ => Change::Cover(any.of(&[0., 0., 60., 200.])),
     }
 }
@@ -90,6 +95,16 @@ fn change(opened: &mut Opened, scrolled: &mut f32, change: Change) {
             let marker = opened.markers[row].entity_id();
             opened.cx.update(|_, cx| cx.notify(marker));
         }
+        Change::Retint(tint) => {
+            opened.scene.borrow().tint.set(tint);
+            let markers = opened.cell_markers.clone();
+            opened.cx.update(|_, cx| {
+                for marker in &markers {
+                    cx.notify(marker.entity_id());
+                }
+            });
+        }
+        Change::Opacity(opacity) => opened.scene.borrow_mut().opacity = opacity,
         Change::Cover(cover) => opened.scene.borrow_mut().cover = cover,
     }
     opened
@@ -215,4 +230,38 @@ fn a_row_does_not_come_back_as_it_was_before_it_was_last_drawn(cx: &mut TestAppC
     ];
     same(cx, 0, 2.0, &asked_for);
     same(cx, 0, 2.0, &rendered);
+}
+
+/// A row whose cells were notified while it was out of view can't be built
+/// onto the nodes it kept. What it holds besides the cells (its square) is
+/// still where it was, there and each time the row is drawn after.
+#[sumi::test]
+fn a_row_not_built_onto_its_nodes_keeps_what_is_in_it_in_place(cx: &mut TestAppContext) {
+    let steps = [
+        vec![Change::Render(1, 11), Change::ScrollTo(183.)],
+        vec![Change::Point(150., 40.)],
+        vec![Change::ScrollTo(31.)],
+        vec![Change::Retint(0x100)],
+        vec![Change::ScrollTo(163.)],
+        vec![Change::Point(150., 60.)],
+        vec![Change::Point(150., 90.)],
+    ];
+    for scale in [1.0, 1.25, 2.0] {
+        same(cx, 3, scale, &steps);
+    }
+}
+
+#[sumi::test]
+fn rows_whose_opacity_changes_as_they_move_are_drawn_under_it(cx: &mut TestAppContext) {
+    let steps = [
+        vec![Change::Opacity(0.)],
+        vec![Change::ScrollBy(1.)],
+        vec![Change::Opacity(0.5), Change::Point(150., 40.)],
+        vec![Change::ScrollBy(2.), Change::Point(150., 60.)],
+        vec![Change::Opacity(1.)],
+        vec![Change::ScrollBy(2.)],
+    ];
+    for scale in [1.0, 1.25, 2.0] {
+        same(cx, 3, scale, &steps);
+    }
 }
