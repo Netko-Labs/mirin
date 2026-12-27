@@ -1,6 +1,7 @@
 //! mirin: the solvers for plain boxes (`compute::plain`) must give what the
 //! general algorithms give, to the bit: random trees of boxes, plain and
 //! not, laid out by both, from nothing and again after changes.
+// conventions: >300 lines — the random trees its tests share; split when next touched
 
 use super::*;
 use crate::style::{

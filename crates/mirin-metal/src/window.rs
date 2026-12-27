@@ -1,6 +1,7 @@
 //! Window shell: open a GPU-rendered GPUI window that renders a driver-owned
 //! element tree, applies streamed tree updates, keeps the editing state of
 //! `input` nodes, and reports interaction events.
+// conventions: >300 lines — the root view's state and its render; split when next touched
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;

@@ -4,6 +4,7 @@
 //! the contents through `value` and the selection through `selection`. The
 //! editing itself is `field.rs`; the pointer and the driver's selection are
 //! `selection.rs`; input methods reach the field through `ime.rs`.
+// conventions: >300 lines — one field from its props to its listeners; split when next touched
 
 use std::ops::Range;
 use std::rc::Rc;

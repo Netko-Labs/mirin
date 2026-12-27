@@ -27,6 +27,7 @@
 //! while an input method composes, and under a check (whose frames must
 //! settle), the caret is steady. A host that does this says
 //! `"caretBlink":true` in its `protocol` line.
+// conventions: >300 lines — the cycle and who restarts it are one state; split when next touched
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};

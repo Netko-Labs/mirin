@@ -7,6 +7,7 @@
 //! nodes the caller names (`TaffyTree::watch`) and of all around them: GPUI
 //! draws what changed over the last frame, and lays it out alone
 //! (`Window::patch_frame`).
+// conventions: >300 lines — half of it is its tests; split when next touched
 
 use super::*;
 
