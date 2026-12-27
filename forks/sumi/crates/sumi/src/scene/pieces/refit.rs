@@ -2,16 +2,17 @@
 //! scene, where it draws other primitives than that did, or elsewhere
 //! (`Retained::live`; `patch.rs` is for one that draws the same). The old
 //! ones are taken out of the sorted lists. The new ones keep their draw
-//! orders among themselves, raised above all that is painted before the
-//! subtree under them; anything painted after it there must be above those,
-//! or a whole frame is drawn.
+//! orders among themselves, raised as one to where what is painted before
+//! the subtree is under them and what is painted after it over them; where
+//! no such place is found a whole frame is drawn.
 // conventions: >300 lines — what is found and where it is put are one argument; split when next touched
 
 use super::super::{
-    MonochromeSprite, PolychromeSprite, Quad, Shadow, SpriteAnimation, SubpixelSprite, Underline,
+    MonochromeSprite, PolychromeSprite, PrimitiveKind, Quad, Shadow, SpriteAnimation,
+    SubpixelSprite, Underline,
     caret::CaretFade,
     patch::{Listed, find_block},
-    sheet::{Item, Placed},
+    sheet::Placed,
 };
 use super::{write::Output, *};
 
@@ -92,7 +93,8 @@ fn moves<T: Listed>(mut old: Vec<T>, mut new: Vec<T>, list: &[T], all: bool) -> 
                     edits.push((place, come));
                 }
             }
-            // Nothing it overlaps has its order: anywhere among those will do.
+            // None of its kind and order overlaps it (`Scene::raise`):
+            // anywhere among those will do.
             None => {
                 let at = list.partition_point(|listed| listed.key() <= key);
                 edits.push((at..at, come));
@@ -139,56 +141,73 @@ impl<T: Listed> Moves<T> {
     }
 }
 
-/// The draw orders of what overlaps `shown` of a part of a piece.
-fn orders_over(
+/// A primitive, or glyphs drawn as one, as it shows.
+struct Shows {
+    bounds: Bounds<ScaledPixels>,
+    order: i32,
+    kind: PrimitiveKind,
+}
+
+/// What shows of a part of a piece in `within`.
+fn each_shown(
     part: &Piece,
     sheet: &Sheet,
     covers: &[ContentMask<ScaledPixels>],
-    shown: &Bounds<ScaledPixels>,
-    each: &mut dyn FnMut(i32),
+    within: &Bounds<ScaledPixels>,
+    each: &mut dyn FnMut(Shows),
 ) {
     let writing = part.writing(sheet, covers);
     let by = part.by.unwrap_or_default();
     let range = |at: usize| part.lists[at].start as usize..part.lists[at].end as usize;
-    fn items<T: Placed>(
-        items: &[Item<T>],
-        writing: &Writing,
-        by: Point<ScaledPixels>,
-        shown: &Bounds<ScaledPixels>,
-        each: &mut dyn FnMut(i32),
-    ) {
-        for item in items {
-            if (item.under.reach + by).intersects(shown) {
-                let mut written = writing.written(item);
-                if written.shown().intersects(shown) {
-                    each(*written.order_mut() as i32);
+    macro_rules! items {
+        ($($at:expr => $list:ident, $kind:ident;)*) => {$(
+            for item in &sheet.$list[range($at)] {
+                if (item.under.reach + by).intersects(within) {
+                    let mut written = writing.written(item);
+                    let bounds = written.shown();
+                    if bounds.intersects(within) {
+                        let order = *written.order_mut() as i32;
+                        each(Shows { bounds, order, kind: PrimitiveKind::$kind });
+                    }
                 }
             }
-        }
+        )*};
     }
-    items(&sheet.shadows[range(0)], &writing, by, shown, each);
-    items(&sheet.quads[range(1)], &writing, by, shown, each);
-    items(&sheet.paths[range(2)], &writing, by, shown, each);
-    items(&sheet.underlines[range(3)], &writing, by, shown, each);
-    items(&sheet.subpixel_sprites[range(5)], &writing, by, shown, each);
-    items(
-        &sheet.polychrome_sprites[range(6)],
-        &writing,
-        by,
-        shown,
-        each,
+    items!(
+        0 => shadows, Shadow;
+        1 => quads, Quad;
+        2 => paths, Path;
+        3 => underlines, Underline;
+        5 => subpixel_sprites, SubpixelSprite;
+        6 => polychrome_sprites, PolychromeSprite;
+        7 => surfaces, Surface;
     );
-    items(&sheet.surfaces[range(7)], &writing, by, shown, each);
     for run in &sheet.runs[range(4)] {
         let clip = match part.by {
             Some(by) => writing.clip(&run.under, by),
             None => run.clip,
         };
-        if (run.under.reach + by)
-            .intersect(&clip.bounds)
-            .intersects(shown)
-        {
-            each(run.order.wrapping_add(part.raise) as i32);
+        let bounds = (run.under.reach + by).intersect(&clip.bounds);
+        if bounds.intersects(within) {
+            each(Shows {
+                bounds,
+                order: run.order.wrapping_add(part.raise) as i32,
+                kind: PrimitiveKind::MonochromeSprite,
+            });
+        }
+    }
+}
+
+/// Whether what is painted later, `above`, is drawn over `below`, which it
+/// overlaps: `BoundsTree::insert` gives it such an order. Two of one kind
+/// that share an order are drawn as they are in their list: `in_place`,
+/// whether that is as they are painted.
+fn is_over(above: &Shows, below: &Shows, in_place: impl FnOnce() -> bool) -> bool {
+    match above.order.cmp(&below.order) {
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Equal => {
+            below.kind <= above.kind.max_shared_kind() && (below.kind != above.kind || in_place())
         }
     }
 }
@@ -212,33 +231,74 @@ impl Scene {
         }
     }
 
-    /// The greatest draw order of what is painted before `range` and shows
-    /// in `shown`, and the least of what is painted after.
-    fn orders_around(
+    /// What is painted before `range` and shows in `within`, and what after.
+    fn shown_around(
         &self,
         range: &Range<usize>,
-        shown: &Bounds<ScaledPixels>,
-    ) -> (Option<i32>, Option<i32>) {
-        let (mut below, mut above) = (None, None);
+        within: &Bounds<ScaledPixels>,
+    ) -> (Vec<Shows>, Vec<Shows>) {
+        let (mut below, mut above) = (Vec::new(), Vec::new());
         for piece in &self.pieces {
             if let Some(extent) = &piece.extent
-                && !piece.shown(extent, &self.covers).intersects(shown)
+                && !piece.shown(extent, &self.covers).intersects(within)
             {
                 continue;
             }
             let sheet = self.sheet(piece.sheet);
-            let over = |within: Range<usize>, each: &mut dyn FnMut(i32)| {
-                if piece.start < within.end && within.start < piece.end() {
-                    let part = piece.part(sheet, &within, 0);
-                    orders_over(&part, sheet, &self.covers, shown, each);
+            let mut take = |part: Range<usize>, shown: &mut Vec<Shows>| {
+                if piece.start < part.end && part.start < piece.end() {
+                    let part = piece.part(sheet, &part, 0);
+                    each_shown(&part, sheet, &self.covers, within, &mut |it| shown.push(it));
                 }
             };
-            over(0..range.start, &mut |order| below = below.max(Some(order)));
-            over(range.end..self.len, &mut |order| {
-                above = Some(above.map_or(order, |least: i32| least.min(order)))
-            });
+            take(0..range.start, &mut below);
+            take(range.end..self.len, &mut above);
         }
         (below, above)
+    }
+
+    /// What to raise `new` by, that takes the place of `old` at `range`, for
+    /// what is painted before to be under it and what is painted after over
+    /// it. As high as the old was, if that will do.
+    fn raise(&self, range: &Range<usize>, old: &[Shows], new: &[Shows]) -> Option<i32> {
+        let first = |shows: &[Shows]| shows.iter().map(|it| it.order).min();
+        let (Some(first_new), Some(within)) = (
+            first(new),
+            new.iter()
+                .map(|it| it.bounds)
+                .reduce(|one, other| one.union(&other)),
+        ) else {
+            return Some(0);
+        };
+        let (below, above) = self.shown_around(range, &within);
+        let holds = |raise: i32| {
+            new.iter().all(|it| {
+                let it = Shows {
+                    order: it.order + raise,
+                    ..*it
+                };
+                // It goes where the old ones of its order are in their list.
+                let in_place = || {
+                    old.iter()
+                        .any(|old| (old.order, old.kind) == (it.order, it.kind))
+                };
+                let overlaps = |other: &&Shows| other.bounds.intersects(&it.bounds);
+                below
+                    .iter()
+                    .filter(overlaps)
+                    .all(|other| is_over(&it, other, in_place))
+                    && above
+                        .iter()
+                        .filter(overlaps)
+                        .all(|other| is_over(other, &it, in_place))
+            })
+        };
+        let over_all = below.iter().map(|it| it.order).max().unwrap_or(0) + 1;
+        let as_before = first(old).map(|first_old| first_old - first_new);
+        as_before
+            .into_iter()
+            .chain([over_all - first_new])
+            .find(|raise| holds(*raise))
     }
 
     /// How what `drawn` has at `new`, drawn apart, takes the place of the
@@ -279,8 +339,17 @@ impl Scene {
                 Some(piece.masks.id(under.mask)).filter(|id| is_around(*id, &masks))
             })
         });
-        let mut shown: Option<Bounds<ScaledPixels>> = None;
-        let mut span: Option<(i32, i32)> = None;
+        let everywhere = self
+            .covers
+            .first()
+            .map_or_else(Default::default, |it| it.bounds);
+        let (mut were, mut are) = (Vec::new(), Vec::new());
+        for piece in &old {
+            let sheet = self.sheet(piece.sheet);
+            each_shown(piece, sheet, &self.covers, &everywhere, &mut |it| {
+                were.push(it)
+            });
+        }
         for piece in &mut pieces {
             let sheet = drawn.sheet(piece.sheet);
             let is_known = around.is_some()
@@ -293,29 +362,13 @@ impl Scene {
             let around = around.unwrap_or_default();
             piece.masks = piece.masks.then(&new_masks, masks.start, around);
             piece.extent = Extent::of(sheet, &piece.lists, &piece.masks);
-            let Some(extent) = &piece.extent else {
-                continue;
-            };
-            let shows = piece.shown(extent, &self.covers);
-            if !shows.is_empty() {
-                shown = Some(shown.map_or(shows, |shown| shown.union(&shows)));
-                let first = extent.first.wrapping_add(piece.raise) as i32;
-                let last = extent.last.wrapping_add(piece.raise) as i32;
-                span = Some(span.map_or((first, last), |(least, most)| {
-                    (least.min(first), most.max(last))
-                }));
-            }
+            each_shown(piece, sheet, &self.covers, &everywhere, &mut |it| {
+                are.push(it)
+            });
         }
-
-        if let Some((shown, (first, last))) = shown.zip(span) {
-            let (below, above) = self.orders_around(&range, &shown);
-            let raise = below.map_or(1, |below| below + 1) - first;
-            if above.is_some_and(|above| above <= last + raise) {
-                return None;
-            }
-            for piece in &mut pieces {
-                piece.raise = piece.raise.wrapping_add(raise as DrawOrder);
-            }
+        let raise = self.raise(&range, &were, &are)?;
+        for piece in &mut pieces {
+            piece.raise = piece.raise.wrapping_add(raise as DrawOrder);
         }
 
         let (mut was, mut now) = (Shown::default(), Shown::default());

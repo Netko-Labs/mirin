@@ -137,7 +137,7 @@ impl<'a> Page<'a> {
     }
 
     /// Drawn whole where every frame is to be.
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         self.cx.run_until_parked();
         if self.whole {
             self.cx.update(|window, cx| {

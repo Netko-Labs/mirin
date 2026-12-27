@@ -165,6 +165,8 @@ mod churn_tests;
 #[cfg(test)]
 mod gpui_tests;
 #[cfg(test)]
+mod over_field_tests;
+#[cfg(test)]
 mod over_spot_tests;
 #[cfg(test)]
 mod over_tests;

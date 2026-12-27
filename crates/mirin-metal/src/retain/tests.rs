@@ -171,7 +171,8 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
     cx.update(|cx| {
         let mut boundaries = Boundaries::default();
         boundaries.sync(None, &Document::new(tree("x")), cx);
-        // Fields and scroll views have their own state. Both a direct
+        // Scroll views have their own state. A view around a field is kept
+        // live, built in every whole frame. Both a direct
         // embed and one nested inside a view receive new pictures from
         // the producer. The root holds all of them. The small view is
         // below the threshold.
@@ -181,7 +182,9 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
         .into_iter()
         .filter(|id| boundaries.get(id).is_some())
         .collect();
-        assert_eq!(kept, ["card"]);
+        assert_eq!(kept, ["form", "card"]);
+        let is_live = |id| boundaries.get(id).is_some_and(|kept| kept.traits.live);
+        assert!(is_live("form") && !is_live("card"));
         let version = boundaries.get("card").map(|card| card.version);
         boundaries.sync(Some(&tree("x")), &Document::new(tree("x")), cx);
         assert_eq!(boundaries.get("card").map(|card| card.version), version);
