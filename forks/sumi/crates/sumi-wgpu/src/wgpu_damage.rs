@@ -61,6 +61,10 @@ impl Extent {
         }
     }
 
+    fn area(&self) -> f32 {
+        (self.right - self.left).max(0.0) * (self.bottom - self.top).max(0.0)
+    }
+
     fn shows(&self) -> bool {
         self.left < self.right && self.top < self.bottom && self.right > 0.0 && self.bottom > 0.0
     }
@@ -87,6 +91,21 @@ impl Damage {
         if extent.shows() {
             self.add(Self::Within(extent));
         }
+    }
+
+    /// Whether it is most of `extent`, which it then takes in whole.
+    fn fills(&mut self, extent: Extent) -> bool {
+        let is_most = match self {
+            Self::Whole => true,
+            Self::Within(damaged) => {
+                extent.shows() && damaged.intersection(extent).area() > 0.75 * extent.area()
+            }
+            Self::Nothing => false,
+        };
+        if is_most {
+            self.add(Self::Within(extent));
+        }
+        is_most
     }
 
     /// The pixels to paint in an image of this size: never none (a render
@@ -150,6 +169,10 @@ impl Images {
 pub(crate) trait Drawn: Sized {
     /// Where its pixels are.
     fn extent(&self) -> Extent;
+    /// What its pixels are in, cheaper to tell.
+    fn within(&self) -> Extent {
+        self.extent()
+    }
     fn is_same(&self, other: &Self) -> bool;
 
     /// How many the two begin with alike.
@@ -160,6 +183,10 @@ pub(crate) trait Drawn: Sized {
             .unwrap_or(old.len().min(new.len()))
     }
 }
+
+/// Every how many changed primitives it is looked at whether what they are
+/// clipped to has changed as a whole.
+const MANY: usize = 32;
 
 /// As many primitives as are compared in one go.
 const BLOCK: usize = 32;
@@ -172,6 +199,11 @@ macro_rules! drawn_from_bytes {
             fn extent(&self) -> Extent {
                 let $drawn = self;
                 Extent::of(&$bounds).intersection(Extent::of(&self.content_mask.bounds))
+            }
+
+            #[inline]
+            fn within(&self) -> Extent {
+                Extent::of(&self.content_mask.bounds)
             }
 
             #[inline]
@@ -233,16 +265,32 @@ pub(crate) fn bytes_of<T>(primitives: &[T]) -> &[u8] {
 /// Of as many primitives the ones at the same index are compared. When some
 /// came or went, everything between what the frames begin with and what they
 /// end with alike has changed.
+///
+/// Where most of what a run of them is clipped to has changed (a list that
+/// scrolled), all of it is taken as damaged and where each one is no longer
+/// asked.
 pub(crate) fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) -> Range<usize> {
     let start = T::count_alike(old, new);
     if old.len() == new.len() {
         let mut end = start;
         let mut next = start;
+        let mut changed = 0;
+        let mut filled = None;
         while next < new.len() {
             // Neighbours mostly change together.
             while next < new.len() && !old[next].is_same(&new[next]) {
-                damage.add_drawn(&old[next]);
-                damage.add_drawn(&new[next]);
+                changed += 1;
+                if changed % MANY == 0 {
+                    let within = new[next].within();
+                    if filled != Some(within) && damage.fills(within) {
+                        filled = Some(within);
+                    }
+                }
+                for drawn in [&old[next], &new[next]] {
+                    if filled.is_none_or(|filled| filled != drawn.within()) {
+                        damage.add_drawn(drawn);
+                    }
+                }
                 next += 1;
             }
             end = next;
