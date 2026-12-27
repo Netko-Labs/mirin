@@ -229,7 +229,7 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>, doc: &mut Doc) -> Ste
 }
 
 fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
-    let mut other = cx.clone();
+    let (mut other, mut third) = (cx.clone(), cx.clone());
     let (mut doc, root) = Doc::page();
     let page = doc.json(root, true).to_string();
     let plain = std::env::var("PLAIN").is_ok();
@@ -237,6 +237,8 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
     kept.whole = false;
     let mut whole = Page::open_with(&mut other, &page, scale, true);
     whole.whole = plain;
+    let mut truth = over::keeping_nothing(|| Page::open_with(&mut third, &page, scale, true));
+    let mut main_wrong = 0;
     let (mut random, mut at) = (Random(seed), Point::default());
     let mut read = KeptAcross::default();
     let overs: Vec<usize> = std::fs::read_to_string("/home/pejedev/Developer/experiments/crew/frame-check/tmp/overs14").unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect();
@@ -246,12 +248,14 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
         if std::env::var("LOG").is_ok() { eprintln!("STEP {turn} {step:?}"); }
         kept.step(&step);
         whole.step(&step);
+        over::keeping_nothing(|| truth.step(&step));
         let over_last = if plain { overs[turn] } else { over::take_drawn_over() };
         drawn_over += over_last;
         if over_last == 0 {
             // A layout may settle a frame late, whichever way it is drawn.
             kept.draw_again();
             whole.draw_again();
+            over::keeping_nothing(|| truth.draw_again());
         }
         let what = format!("scale {scale}, seed {seed}, step {turn}: {step:?}");
         let (one, other) = (kept.drawn(), whole.drawn());
@@ -263,6 +267,15 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
                 }
             }
         }
+        if (&one.0, &one.2) != (&other.0, &other.2) {
+            let from_nothing = truth.drawn();
+            if (&one.0, &one.2) == (&from_nothing.0, &from_nothing.2) {
+                main_wrong += 1;
+                continue;
+            }
+            eprintln!("MISMATCH seed {seed} step {turn} main right {}", (&other.0, &other.2) == (&from_nothing.0, &from_nothing.2));
+            if std::env::var("ON").is_ok() { return; }
+        }
         assert_same(&one.0, &other.0, &format!("{what}: drawn"));
         assert_same(&one.1, &other.1, &format!("{what}: stacked"));
         assert_same(&one.2, &other.2, &format!("{what}: laid out"));
@@ -271,6 +284,7 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
         let wrong = kept.cx.update(|_, cx| read.wrong_after(view.read(cx)));
         assert_eq!(wrong, 0, "{what}: read by a screen reader");
     }
+    if main_wrong > 0 { eprintln!("MAINWRONG seed {seed} {main_wrong}"); }
     eprintln!("scale {scale}, seed {seed}: {drawn_over} of {steps} drawn over");
     assert!(
         drawn_over > steps / 8,

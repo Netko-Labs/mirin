@@ -38,6 +38,7 @@ fn enabled() -> bool {
 #[cfg(test)]
 thread_local! {
     static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static NOTHING_KEPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static DRAWN_OVER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -58,6 +59,20 @@ impl Drop for DrawnWhole {
     fn drop(&mut self) {
         WHOLE.set(false);
     }
+}
+
+/// Run `f`, in which windows find no subtree to keep.
+#[cfg(test)]
+pub(super) fn keeping_nothing<R>(f: impl FnOnce() -> R) -> R {
+    NOTHING_KEPT.set(true);
+    let result = f();
+    NOTHING_KEPT.set(false);
+    result
+}
+
+#[cfg(test)]
+pub(super) fn keeps_nothing() -> bool {
+    NOTHING_KEPT.get()
 }
 
 /// The frames drawn over the last one since the last call.

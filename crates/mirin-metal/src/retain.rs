@@ -341,6 +341,10 @@ impl Boundaries {
 /// Whether subtrees are kept (`MIRIN_METAL_RETAIN=0` draws every frame
 /// whole, as before: for comparing the two).
 fn enabled() -> bool {
+    #[cfg(test)]
+    if over::keeps_nothing() {
+        return false;
+    }
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("MIRIN_METAL_RETAIN").map_or(true, |value| value != "0"))
 }
