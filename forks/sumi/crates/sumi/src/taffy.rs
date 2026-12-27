@@ -3,6 +3,7 @@ use crate::{
     Style, Window, size, util::round_to_device_pixel,
 };
 use collections::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 use std::{fmt::Debug, ops::Range};
 use taffy::{
     TaffyTree, TraversePartialTree as _,
@@ -28,9 +29,36 @@ struct NodeContext {
     // can be asked the same (`end_bind`).
     last: Option<(Size<Option<Pixels>>, Size<AvailableSpace>)>,
     asked: u64,
+    // mirin: everything it was asked and what it said, so a changed element
+    // built onto the node can be shown to change no layout (`Bind::strict`).
+    answers: SmallVec<[Answer; 2]>,
     // mirin: how far under its top its first baseline is, in device pixels
     // (`TaffyLayoutEngine::set_first_baseline`).
     first_baseline: Option<f32>,
+}
+
+/// mirin: what a measured node was asked (logical pixels) and its answer.
+#[derive(Clone, Copy)]
+struct Answer {
+    known: Size<Option<Pixels>>,
+    available: Size<AvailableSpace>,
+    size: Size<Pixels>,
+}
+
+/// mirin: the most answers kept of a node: one asked more is not vouched for.
+const ANSWERS_KEPT: usize = 12;
+
+impl NodeContext {
+    fn answered(&mut self, answer: Answer) {
+        let same = |kept: &&mut Answer| {
+            kept.known == answer.known && kept.available == answer.available
+        };
+        if let Some(kept) = self.answers.iter_mut().find(same) {
+            kept.size = answer.size;
+        } else if self.answers.len() <= ANSWERS_KEPT {
+            self.answers.push(answer);
+        }
+    }
 }
 
 /// mirin: a retained subtree's elements built again onto the nodes it kept
@@ -42,6 +70,10 @@ struct Bind {
     failed: bool,
     /// The measured leaves bound, whose new functions are asked at the end.
     measured: Vec<LayoutId>,
+    /// The subtree's content may differ from what its nodes were made for:
+    /// each must have the style it had, and each measured leaf answer all it
+    /// was ever asked as it did. Then the layout is what it was, everywhere.
+    strict: bool,
 }
 pub struct TaffyLayoutEngine {
     taffy: TaffyTree<NodeContext>,
@@ -204,12 +236,13 @@ impl TaffyLayoutEngine {
     /// mirin: build a retained subtree's elements again onto `nodes`, the
     /// ones it made (in that order) and kept: until `end_bind`, each layout
     /// requested is answered with the next of them instead of a new node.
-    pub(crate) fn begin_bind(&mut self, nodes: Vec<LayoutId>) {
+    pub(crate) fn begin_bind(&mut self, nodes: Vec<LayoutId>, strict: bool) {
         self.bind = Some(Bind {
             nodes,
             next: 0,
             failed: false,
             measured: Vec::new(),
+            strict,
         });
     }
 
@@ -238,19 +271,84 @@ impl TaffyLayoutEngine {
             let Some((known, available)) = context.last else {
                 return false;
             };
+            if bind.strict {
+                if context.answers.len() > ANSWERS_KEPT {
+                    return false;
+                }
+                // What it was asked last goes last: it is left holding that.
+                let last = |kept: &&Answer| kept.known == known && kept.available == available;
+                let answers = context.answers.clone();
+                let before = answers.iter().filter(|kept| !last(kept));
+                for kept in before.chain(answers.iter().filter(last)) {
+                    if (context.measure)(kept.known, kept.available, window, cx) != kept.size {
+                        return false;
+                    }
+                }
+                continue;
+            }
             (context.measure)(known, available, window, cx);
         }
+        true
+    }
+
+    /// mirin: whether the subtree being bound must be laid out as it was.
+    fn binds_strictly(&self) -> bool {
+        self.bind
+            .as_ref()
+            .is_some_and(|bind| bind.strict && !bind.failed)
+    }
+
+    /// mirin: the node `outer` is where last frame found it (its unrounded
+    /// and its rounded origin, device pixels), so what is inside it is found
+    /// without the nodes around it (`Window::patch_frame`). Whether `inner`
+    /// is in it.
+    pub(crate) fn seed(
+        &mut self,
+        outer: LayoutId,
+        inner: LayoutId,
+        origin: Point<f32>,
+        rounded: Point<f32>,
+        scale_factor: f32,
+    ) -> bool {
+        if !self.contains(outer) || !self.contains(inner) {
+            return false;
+        }
+        let mut node = inner.0;
+        while node != outer.0 {
+            match self.taffy.parent(node) {
+                Some(parent) => node = parent,
+                None => return false,
+            }
+        }
+        let Ok(layout) = self.taffy.layout(outer.0) else {
+            return false;
+        };
+        let far = origin + Point::from(Size::from(layout.size));
+        let extent = far.map(f32::round) - origin.map(f32::round);
+        let snapped = Bounds::new(rounded, size(extent.x, extent.y));
+        self.absolute_outer_origins.insert(outer, origin);
+        self.rounded_origins.insert(outer, rounded);
+        self.absolute_layout_bounds
+            .insert(outer, (snapped / scale_factor).map(Pixels));
         true
     }
 
     /// mirin: the kept node that answers a layout request while a subtree is
     /// bound (`begin_bind`): the next it made, if it has these `children`
     /// (`None`: a measured leaf).
-    fn bound(&mut self, children: Option<&[LayoutId]>) -> Option<LayoutId> {
+    /// `style`: what it must be laid out by (`Bind::strict`).
+    fn bound(
+        &mut self,
+        children: Option<&[LayoutId]>,
+        style: Option<&taffy::style::Style>,
+    ) -> Option<LayoutId> {
         let bind = self.bind.as_mut().filter(|bind| !bind.failed)?;
         let id = bind.nodes.get(bind.next).copied();
         let matches = id.is_some_and(|id| {
             self.taffy.contains(id.0)
+                && style.is_none_or(|style| {
+                    self.taffy.style(id.0).is_ok_and(|kept| kept == style)
+                })
                 && match children {
                     Some(children) => {
                         self.taffy.get_node_context(id.0).is_none()
@@ -371,10 +469,13 @@ impl TaffyLayoutEngine {
         children: &[LayoutId],
     ) -> LayoutId {
         // mirin: a retained subtree built again onto its kept nodes.
-        if let Some(id) = self.bound(Some(children)) {
+        let strict = self
+            .binds_strictly()
+            .then(|| style.to_taffy(rem_size, scale_factor));
+        if let Some(id) = self.bound(Some(children), strict.as_ref()) {
             return id;
         }
-        let taffy_style = style.to_taffy(rem_size, scale_factor);
+        let taffy_style = strict.unwrap_or_else(|| style.to_taffy(rem_size, scale_factor));
 
         let id = if children.is_empty() {
             self.taffy
@@ -410,7 +511,10 @@ impl TaffyLayoutEngine {
         let measure = StackSafe::new(measure);
         // mirin: a retained subtree built again onto its kept nodes: the
         // node takes the new element's function (asked at `end_bind`).
-        if let Some(id) = self.bound(None) {
+        let strict = self
+            .binds_strictly()
+            .then(|| style.to_taffy(rem_size, scale_factor));
+        if let Some(id) = self.bound(None, strict.as_ref()) {
             if let Some(context) = self.taffy.get_node_context_mut(id.0) {
                 context.measure = measure;
             }
@@ -419,7 +523,7 @@ impl TaffyLayoutEngine {
             }
             return id;
         }
-        let taffy_style = style.to_taffy(rem_size, scale_factor);
+        let taffy_style = strict.unwrap_or_else(|| style.to_taffy(rem_size, scale_factor));
 
         let id = self
             .taffy
@@ -429,6 +533,7 @@ impl TaffyLayoutEngine {
                     measure,
                     last: None,
                     asked: 0,
+                    answers: SmallVec::new(),
                     first_baseline: None,
                 },
             )
@@ -613,6 +718,11 @@ impl TaffyLayoutEngine {
                                 window,
                                 cx,
                             );
+                            node_context.answered(Answer {
+                                known: known_dimensions,
+                                available: available_space,
+                                size: measured_size,
+                            });
                             // mirin: as measured, unrounded: mirin's default
                             // build lays text out at its line height's
                             // fraction and rounds only edges (`layout_bounds`).
@@ -641,10 +751,16 @@ impl TaffyLayoutEngine {
     /// cache alone, so a retained subtree's text bound again keeps its layout.
     pub fn set_first_baseline(&mut self, id: LayoutId, baseline: Pixels, scale_factor: f32) {
         let baseline = Some(baseline.0 * scale_factor);
+        let strict = self.binds_strictly();
         let Some(context) = self.taffy.get_node_context_mut(id.into()) else {
             return;
         };
         if context.first_baseline == baseline {
+            return;
+        }
+        // mirin: a subtree that must be laid out as it was is not.
+        if strict {
+            self.fail_bind();
             return;
         }
         context.first_baseline = baseline;
