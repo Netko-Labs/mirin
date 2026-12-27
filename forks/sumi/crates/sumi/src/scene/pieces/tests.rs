@@ -132,6 +132,21 @@ fn same(left: &Scene, right: &Scene) {
     }
 }
 
+/// `source` copied between two quads.
+fn copied(source: &Scene, placing: Placing, window_cover: ContentMask<ScaledPixels>) -> Scene {
+    let mut scene = Scene::default();
+    let outer = ContentMask {
+        bounds: rect(0., 40.),
+    };
+    scene.set_window_cover(window_cover);
+    scene.reach = Some(SceneReach::new(outer, rect(0., 44.)));
+    scene.insert_primitive(quad());
+    scene.replay_placed(0..source.len(), source, placing);
+    scene.insert_primitive(quad());
+    scene.finish();
+    scene
+}
+
 #[test]
 fn rows_share_only_the_clip_order_and_identity_transform() {
     assert!(size_of::<GridGlyph>() < size_of::<MonochromeSprite>());
@@ -182,22 +197,8 @@ fn visible_and_hidden_runs_keep_their_ink_on_copy_and_move(cx: &mut TestAppConte
                         Some(point(ScaledPixels(1.), ScaledPixels(0.))),
                         Some(point(ScaledPixels(-100.), ScaledPixels(0.))),
                     ] {
-                        let copy = |source: &Scene, offset| {
-                            let mut scene = Scene::default();
-                            let outer = ContentMask {
-                                bounds: rect(0., 40.),
-                            };
-                            scene.set_window_cover(window_cover);
-                            scene.reach = Some(SceneReach::new(outer, rect(0., 44.)));
-                            scene.insert_primitive(quad());
-                            scene.replay_placed(
-                                0..source.len(),
-                                source,
-                                map.placing(offset, false),
-                            );
-                            scene.insert_primitive(quad());
-                            scene.finish();
-                            scene
+                        let copy = |source: &Scene, by| {
+                            copied(source, map.placing(by, false), window_cover)
                         };
                         let replayed = copy(&grouped, by);
                         // Siblings' retained ranges must remain at their original offsets.
@@ -214,6 +215,67 @@ fn visible_and_hidden_runs_keep_their_ink_on_copy_and_move(cx: &mut TestAppConte
                         }
                     }
                 }
+            }
+            crate::div()
+        },
+    );
+}
+
+/// A row of a color put `by` from its place, not finished.
+fn row(color: crate::Hsla, width: f32, by: Option<Point<ScaledPixels>>) -> Scene {
+    let offset = by.unwrap_or_default();
+    let clip = ContentMask {
+        bounds: rect(0., 80.),
+    };
+    let mut scene = Scene::default();
+    scene.reach = Some(SceneReach::new(clip, clip.bounds));
+    for bounds in [rect(3., 30.), rect(6., width)] {
+        scene.insert_primitive(Quad {
+            bounds: bounds + offset,
+            content_mask: clip,
+            background: color.into(),
+            ..Default::default()
+        });
+    }
+    scene
+}
+
+#[sumi::test]
+fn a_drawing_put_in_another_ones_place_leaves_the_sheet_they_shared(cx: &mut TestAppContext) {
+    cx.add_empty_window().draw(
+        point(crate::px(0.), crate::px(0.)),
+        size(crate::px(80.), crate::px(30.)),
+        |window, _| {
+            let map = window.copy_masks(0..0, None);
+            let cover = ContentMask {
+                bounds: rect(0., 80.),
+            };
+            let copy = |source: &Scene, by| copied(source, map.placing(by, false), cover);
+            let finished = |color, width| {
+                let mut scene = row(color, width, None);
+                scene.finish();
+                scene
+            };
+            let all_fit = |_, _| true;
+            let parked = finished(crate::red(), 9.);
+            let colors = [crate::blue(), crate::green()];
+            for by in [None, Some(point(ScaledPixels(4.), ScaledPixels(0.)))] {
+                let mut last = copy(&parked, by);
+                let place = 1..1 + parked.len();
+                let wider = &mut row(crate::blue(), 10., by);
+                assert!(last.fit(place.clone(), wider, 0..2, all_fit).is_none());
+                for color in colors {
+                    let mut drawn = row(color, 9., by);
+                    let fitted = last.fit(place.clone(), &mut drawn, 0..2, all_fit);
+                    last.put(fitted, &drawn);
+                    let expected = copy(&finished(color, 9.), by);
+                    same(&expected, &last);
+                    for by in [None, by] {
+                        same(&copy(&expected, by), &copy(&last, by));
+                    }
+                }
+                let red = copy(&finished(crate::red(), 9.), by);
+                same(&red, &copy(&parked, by));
             }
             crate::div()
         },

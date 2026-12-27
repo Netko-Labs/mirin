@@ -2675,13 +2675,11 @@ A held frame may still require cloning a shared vector. A structural edit,
 a changed scroll view, a possible wrapper change or an invalid path uses
 full synchronization.
 
-The [retained drawing update](../crates/mirin-metal/src/retain/patch.rs)
-can use these same paths. Each cached walk records both a view's own
-retention traits and its subtree's combined traits. For an uninterrupted
-generation of small sets, the host first checks every target's type,
-position and local rules for retention, movement and skipping. Only
-then does it advance the affected versions once per retained ancestor.
-A changed rule, a structural edit or a rollback uses the usual walk.
+The [retained drawing update](../crates/mirin-metal/src/retain/bumped.rs)
+walks these same paths when a patch only sets nodes: each kept subtree on
+the way to a node set gets a version of its own, once, and keeps its traits
+or the walk gives up. The rest of the table is asked about as a frame
+renders it (`retain/table.rs`), as after any other change.
 
 Both `bench/native.tsx` and `bench/stress.tsx` can sample a visible
 macOS host. They use `ps` for process CPU and resident memory. The

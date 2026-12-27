@@ -23,9 +23,18 @@ where it is and replaces only what changed in it.
    and primitives take the place of the old ones, slot for slot, in the last
    frame. All other indices into the frame stay as they are, so no other
    record hears of it.
+   What is told of a drawing that moved (`Carried`) is told to the records
+   inside it before the spot reads where it was, and the drawings around it
+   hear which of the new hitboxes are hovered (`Drawn::pointed`), or a scroll
+   would draw them anew.
 5. **Scene.** An operation that draws the same kind of primitive in the same
    place under the same mask has the draw order it had, so the new primitive
-   is written over the old one in its sorted list (`scene/patch.rs`).
+   is written over the old one in its sorted list (`scene/patch.rs`). A
+   scene's pieces are stretches of sheets that later frames and rows set aside
+   share, so no sheet is edited: the new primitives go into a small sheet of
+   the frame's own, and the stretches of the old ones become pieces of it,
+   raised and masked as they were. A retained subtree the spot only copied
+   keeps its pieces. The next whole frame copies these as any others.
 
 Anything that does not fit gives up: the scratch is dropped and the same
 `draw` goes on as a whole frame, with the spot still dirty.
@@ -43,6 +52,7 @@ Anything that does not fit gives up: the scratch is dropped and the same
 | another style, measure or child list | the layout may change around it |
 | another number of hitboxes, masks, nodes, listeners or operations | the slots do not match |
 | a primitive that moved, changed kind, mask or atlas texture; an animated sprite; the caret | its draw order may differ |
+| a mask pushed inside the spot that lets something else through | what was only copied in there is clipped by it |
 | what is under the pointer outside the spots changed | those elements must hear of it |
 | a text asked more than 12 different sizes since it was built (a fluid layout after a resize) | its answers are no longer all kept |
 
@@ -54,7 +64,10 @@ Anything that does not fit gives up: the scratch is dropped and the same
 - A patch that only sets nodes inside retained subtrees, and touches no field,
   key, focus or scroll state, notifies the innermost subtree around each
   (`RootView::notify_changed`, `crates/mirin-metal/src/retain/over.rs`). The
-  versions of those around it move along (`Window::patch_retained`).
+  versions of those around it move along (`Window::patch_retained`): the path
+  from each node set is brought in line as the patch comes
+  (`Boundaries::sync_patch`, `retain/bumped.rs`), the rest of the table when a
+  whole frame renders it.
 - `MIRIN_METAL_PATCH=0` draws every frame whole. The trace says `patch frame`
   for one drawn over the last.
 
@@ -64,16 +77,19 @@ it paints over what, layout and events with a window that draws all whole.
 `retain/over_wide_tests.rs` does the same on a page with scroll views, shadows,
 icons and clips, any prop of any node set, against a host with patch frames
 off, and checks the accessibility tree kept across them.
+`retain/gpui_tests/over_steps.rs` mixes them with scrolls, moves, resizes and
+rows set aside, so that frames are drawn over sheets that moved and are shared,
+and drawings made over the last frame are copied, moved and put back.
 
 ## What it costs
 
-User-space instructions an action, host and driver (race kit, 2026-12-27):
+User-space instructions an action, host and driver (race kit, 2026-12-27),
+with rows moved and set aside and layouts kept (`engine.md`) in both:
 
-| | Before | After |
+| | Whole frames | Patch frames |
 | --- | --- | --- |
-| hover | 6.51 M | 1.21 M |
-| pick | 8.12 M | 2.74 M |
+| hover | 3.52 M | 0.94 M |
+| pick | 4.52 M | 1.94 M |
 
 A typed letter still draws two whole frames (the field takes keys, and the
-count beside it changes width), and a frame drawn whole costs 0.04 to 0.16 M
-more than before.
+count beside it changes width).
