@@ -165,8 +165,13 @@ fn each_letter_replaces_the_text_input_of_the_drawing_before() {
 
     let quads =
         |cx: &mut VisualTestContext| cx.update(|window, _| window.rendered_frame.scene.quads.len());
+    // The first key takes the window from the pointer: a frame of its own.
+    cx.simulate_keystrokes("escape");
+    line.borrow_mut().clear();
+    cx.update(|window, _| window.refresh());
     let empty = quads(cx);
     let whole = renders.get();
+    drawn_over.set(0);
     // More than the room left behind a drawing for the next: one in between
     // is a whole frame.
     for letters in 1..=40 {
