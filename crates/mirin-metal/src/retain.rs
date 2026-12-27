@@ -21,7 +21,9 @@
 
 use sumi::{div, prelude::*, AnyElement, App, Context, ElementId, EntityId, SharedString, Window};
 
+mod bumped;
 mod counts;
+pub(crate) mod over;
 mod subtree;
 mod table;
 
@@ -87,10 +89,9 @@ pub(crate) fn boundary(
 ) -> Option<AnyElement> {
     let id = props.id.as_deref()?;
     let boundary = view.boundaries.rendered(id, &view.layout)?;
-    // Whether it keeps its length in a scroll view is the one thing its
-    // parent decides about how it renders (render.rs); it is part of its version.
     let keeps_length = std::mem::take(&mut view.keeps_length);
-    let version = boundary.version * 2 + u64::from(keeps_length);
+    boundary.keeps_length = keeps_length;
+    let version = boundary.drawn_version();
     let (group, parent) = (boundary.group, view.group);
     let traits = boundary.traits;
     let notified: EntityId = boundary.entity.entity_id();
@@ -108,7 +109,8 @@ pub(crate) fn boundary(
         },
     )
     .movable(traits.movable)
-    .skippable(traits.skippable);
+    .skippable(traits.skippable)
+    .patchable(true);
     // Of its root alone: what is inside is laid out by taffy, which says
     // whether any of it changed.
     let element = element
@@ -153,6 +155,12 @@ fn build(
 mod churn_tests;
 #[cfg(test)]
 mod gpui_tests;
+#[cfg(test)]
+mod over_spot_tests;
+#[cfg(test)]
+mod over_tests;
+#[cfg(test)]
+mod over_wide_tests;
 #[cfg(test)]
 mod scene_tests;
 #[cfg(test)]

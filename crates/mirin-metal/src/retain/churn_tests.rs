@@ -238,9 +238,10 @@ fn churn(cx: &mut TestAppContext, seed: u64, scale: f32) {
             window.update(|_, cx| {
                 view.update(cx, |view, cx| match is_whole {
                     true => view.set_tree(tree, cx),
-                    false => view
-                        .apply_patch(patch.expect("the patch parses"), cx)
-                        .expect("the patch applies"),
+                    false => {
+                        let patch = patch.expect("the patch parses");
+                        view.apply_patch(patch, cx).expect("the patch applies");
+                    }
                 })
             });
         }

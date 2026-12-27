@@ -5,10 +5,10 @@ use super::super::{
     SpriteAnimationId,
     sheet::{Item, NONE, Placed, Run, Sheet, Under},
 };
-use super::Masks;
+use super::{Masks, Piece};
 
 /// How the primitives of a piece are written out.
-struct Writing<'a> {
+pub(in crate::scene) struct Writing<'a> {
     by: Option<Point<ScaledPixels>>,
     raise: DrawOrder,
     masks: Masks,
@@ -20,13 +20,28 @@ struct Writing<'a> {
 }
 
 impl Writing<'_> {
-    fn clip(&self, under: &Under, by: Point<ScaledPixels>) -> ContentMask<ScaledPixels> {
+    pub(in crate::scene) fn clip(
+        &self,
+        under: &Under,
+        by: Point<ScaledPixels>,
+    ) -> ContentMask<ScaledPixels> {
         let mut clip = self.covers[self.masks.id(under.mask) as usize];
         if under.strip != NONE {
             let strip = self.strips[under.strip as usize] + by;
             clip.bounds = clip.bounds.intersect(&strip);
         }
         clip
+    }
+
+    /// An item as it is written, should it show.
+    pub(in crate::scene) fn written<T: Placed>(&self, item: &Item<T>) -> T {
+        let mut primitive = item.primitive.clone();
+        let order = primitive.order_mut();
+        *order = order.wrapping_add(self.raise);
+        if let Some(by) = self.by {
+            primitive.place(by, self.clip(&item.under, by));
+        }
+        primitive
     }
 
     fn items<T: Placed>(&self, items: &[Item<T>], output: &mut Vec<T>) {
@@ -54,12 +69,7 @@ impl Writing<'_> {
         }
         output.reserve(items.len());
         for item in items {
-            let mut primitive = item.primitive.clone();
-            let order = primitive.order_mut();
-            *order = order.wrapping_add(self.raise);
-            if let Some(by) = self.by {
-                primitive.place(by, self.clip(&item.under, by));
-            }
+            let primitive = self.written(item);
             if !primitive.shown().is_empty() {
                 output.push(primitive);
             }
@@ -135,6 +145,23 @@ impl Run {
     }
 }
 
+impl Piece {
+    pub(in crate::scene) fn writing<'a>(
+        &self,
+        sheet: &'a Sheet,
+        covers: &'a [ContentMask<ScaledPixels>],
+    ) -> Writing<'a> {
+        Writing {
+            by: self.by,
+            raise: self.raise,
+            masks: self.masks,
+            covers,
+            strips: &sheet.strips,
+            shows_all: false,
+        }
+    }
+}
+
 fn holds(outer: &Bounds<ScaledPixels>, inner: &Bounds<ScaledPixels>) -> bool {
     outer.origin.x <= inner.origin.x
         && outer.origin.y <= inner.origin.y
@@ -154,12 +181,8 @@ impl Scene {
         let reach = extent.bounds + piece.by.unwrap_or_default();
         let around = &self.covers[piece.masks.outer as usize].bounds;
         let writing = Writing {
-            by: piece.by,
-            raise: piece.raise,
-            masks: piece.masks,
-            covers: &self.covers,
-            strips: &sheet.strips,
             shows_all: piece.by.is_some() && extent.is_plain && holds(around, &reach),
+            ..piece.writing(sheet, &self.covers)
         };
         let range = |at: usize| piece.lists[at].start as usize..piece.lists[at].end as usize;
         writing.items(&sheet.shadows[range(0)], &mut self.shadows);

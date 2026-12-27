@@ -43,6 +43,20 @@ pub(crate) struct Drawn {
     pub(super) nested: Vec<std::rc::Rc<std::cell::RefCell<Drawn>>>,
     /// What copying it did that the records inside have not been told.
     pub(super) carried: Carried,
+    /// The subtree's element.
+    pub(super) id: Option<crate::GlobalElementId>,
+    /// What it was last drawn right inside.
+    pub(super) around: Around,
+}
+
+/// mirin: what a retained subtree was last drawn right inside, for a frame
+/// that starts at it (`Window::patch_frame`).
+#[derive(Default)]
+pub(super) enum Around {
+    #[default]
+    Unknown,
+    Window,
+    Retained(std::rc::Weak<std::cell::RefCell<Drawn>>),
 }
 
 /// mirin: what copies of a drawing did to the drawings inside it that their
@@ -135,6 +149,18 @@ impl Drawn {
         self.carried.pointer = Some(pointer);
     }
 
+    /// The records inside count from these places in the next frame's lists
+    /// (it was drawn there, and its drawing was then put where its own
+    /// ranges say: `Window::patch_frame`).
+    pub(super) fn carry_from(&mut self, prepaint: &PrepaintStateIndex, paint: &PaintIndex) {
+        self.carried = Carried {
+            prepaint_from: Some(prepaint.clone()),
+            paint_from: Some(paint.clone()),
+            pointer: None,
+            moved: None,
+        };
+    }
+
     /// Its paint was copied from `old` on to `new` in the frame's lists.
     pub(super) fn carry_paint(&mut self, old: &PaintIndex, new: &PaintIndex) {
         if old != new && self.carried.paint_from.is_none() {
@@ -165,6 +191,10 @@ impl Drawn {
             || told.pointer.is_some()
             || told.moved.is_some();
         is_owed.then_some(told)
+    }
+
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.prepaint.is_some() && self.paint.is_some()
     }
 
     /// Nothing is owed to the records inside (their drawings are gone, or

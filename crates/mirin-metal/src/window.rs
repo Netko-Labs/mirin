@@ -246,6 +246,8 @@ pub(crate) struct RootView {
     pub(crate) focus: crate::focus::FocusState,
     /// The subtrees GPUI keeps across frames (`retain.rs`).
     pub(crate) boundaries: crate::retain::Boundaries,
+    /// A frame that draws a few of them over the last one (`retain/over.rs`).
+    pub(crate) over: crate::retain::over::Over,
     /// While a retained subtree is built: its group (`sim::LayoutMap`).
     pub(crate) group: Option<u64>,
     /// Views whose opacity loops, and the timer for their next step (`pulse.rs`).
@@ -316,6 +318,7 @@ impl RootView {
             idle: crate::idle::IdleTrim::default(),
             focus: crate::focus::FocusState::new(cx),
             boundaries: crate::retain::Boundaries::default(),
+            over: Default::default(),
             group: None,
             pulses: crate::pulse::Pulses::default(),
             caret_blink: crate::caret::blink::Blink::default(),
@@ -339,6 +342,7 @@ impl RootView {
 
     /// Replace the tree and reconcile input state with it.
     pub(crate) fn set_tree(&mut self, tree: NodeSpec, cx: &mut App) {
+        self.settle_rows();
         // A whole tree: retained subtrees are compared with the old one (retain.rs).
         self.boundaries.settle(&self.tree);
         let old = Rc::clone(self.tree.tree());
@@ -350,16 +354,25 @@ impl RootView {
 
     /// Change the tree in place (`patch/`) and reconcile input state with
     /// it. On an error the document rolls back and the driver resends the tree.
+    /// Whether it changed only what `notify_changed` may have drawn alone.
     pub(crate) fn apply_patch(
         &mut self,
         ops: Vec<PatchOp>,
         cx: &mut App,
-    ) -> Result<(), PatchError> {
+    ) -> Result<bool, PatchError> {
+        if !ops.iter().all(|op| matches!(op, PatchOp::Set { .. })) {
+            self.settle_rows();
+        }
         let applied = self.tree.apply(ops);
-        self.boundaries
+        let bumped = self
+            .boundaries
             .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
+            Ok(applied) if self.hold_changed(applied, bumped) => {
+                self.keep_hover_target(applied.touched);
+                return Ok(true);
+            }
             Ok(applied) => self.tree_changed(applied, None, cx),
             Err(_) => {
                 // Rolled back: every generation is new, no node is.
@@ -367,7 +380,7 @@ impl RootView {
                 self.tree_changed(&Applied::everything(), Some(&old), cx)
             }
         }
-        applied.map(|_| ())
+        applied.map(|_| false)
     }
 
     /// Bring the renderer's own state (focus, fields, key views, lists,
@@ -520,6 +533,15 @@ impl RootView {
         .into_any_element()
     }
 
+    /// A frame was drawn over the last one (`retain/over.rs`).
+    pub(crate) fn frame_drawn_over(&self, window: &Window, cx: &App) {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        self.idle.frame_drawn(cx);
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        let _ = cx;
+        self.refresh_access(window);
+    }
+
     /// Honour pending `autofocus` requests. Runs outside of rendering.
     pub(crate) fn apply_pending_focus(&mut self, window: &mut Window, cx: &mut App) {
         self.focus_window_if_asked(window, cx);
@@ -569,6 +591,7 @@ impl Render for RootView {
         self.idle.frame_drawn(cx);
         // By where the last frame painted them, before this one moves anything.
         self.reveal_pending(window);
+        self.settle_rows();
         self.layout.begin_frame();
         self.layout.set_scale(window.scale_factor());
         self.say_scale(window.scale_factor());
@@ -592,6 +615,9 @@ impl Render for RootView {
         self.report_typing(window);
         self.report_focus(window);
         let first = std::mem::take(&mut self.first_frame);
+        if first {
+            crate::retain::over::begin(window, cx);
+        }
         // The first frame with the driver's tree in it: what a person
         // opening the app first sees of it (traced).
         let first_content = !self.placeholder && !self.content_painted;
@@ -710,7 +736,7 @@ pub(crate) fn scene_traced() -> Option<Option<&'static std::path::Path>> {
 }
 
 /// Append a frame's drawing to the scene dump (`scene_traced`).
-fn dump_scene(path: &std::path::Path, digest: u64, drawn: &[String]) {
+pub(crate) fn dump_scene(path: &std::path::Path, digest: u64, drawn: &[String]) {
     use std::io::Write;
     let file = std::fs::OpenOptions::new()
         .create(true)

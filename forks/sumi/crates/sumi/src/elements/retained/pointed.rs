@@ -9,7 +9,9 @@ use std::ops::Range;
 
 use smallvec::SmallVec;
 
-use crate::{Bounds, HitboxBehavior, HitboxId, Pixels, Point, PrepaintStateIndex, Window};
+use crate::{
+    Bounds, HitboxBehavior, HitboxId, Pixels, Point, PrepaintStateIndex, Window, window::Frame,
+};
 
 use super::{Grid, plan::Drawn};
 
@@ -28,10 +30,20 @@ impl Window {
         range: &Range<PrepaintStateIndex>,
         extent: Option<Bounds<Pixels>>,
     ) -> Pointed {
+        self.hovered_of(&self.next_frame, range, extent)
+    }
+
+    /// The same of a drawing in `frame`.
+    pub(super) fn hovered_of(
+        &self,
+        frame: &Frame,
+        range: &Range<PrepaintStateIndex>,
+        extent: Option<Bounds<Pixels>>,
+    ) -> Pointed {
         if !contains(extent, self.mouse_position()) {
             return Pointed::default();
         }
-        self.next_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
+        frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
             .iter()
             .filter(|hitbox| hitbox.id.is_hovered(self))
             .map(|hitbox| hitbox.id)

@@ -15,7 +15,7 @@ use sumi::{prelude::*, App, Entity};
 use super::subtree::{Subtree, Traits};
 use super::{enabled, Notified};
 use crate::layout::LayoutMap;
-use crate::patch::{Applied, Document};
+use crate::patch::Document;
 use crate::tree::{Look, NodeId, NodeSpec, ViewProps};
 
 pub(super) struct Boundary {
@@ -33,6 +33,16 @@ pub(super) struct Boundary {
     synced: u64,
     /// Found in the latest `sync` (and only once).
     seen: bool,
+    /// Whether it was last rendered to keep its length in a scroll view:
+    /// the one thing its parent decides about how it renders (render.rs).
+    pub(super) keeps_length: bool,
+}
+
+impl Boundary {
+    /// Its version as sumi is given it.
+    pub(super) fn drawn_version(&self) -> u64 {
+        self.version * 2 + u64::from(self.keeps_length)
+    }
 }
 
 #[derive(Default)]
@@ -89,17 +99,10 @@ impl Boundaries {
         }
     }
 
-    /// After a patch only what left the tree goes, so that a node that comes
-    /// back under its id is a new one.
-    pub(crate) fn sync_patch(&mut self, doc: &Document, applied: Option<&Applied>, cx: &mut App) {
-        match applied {
-            Some(applied) if applied.left => {
-                self.map.retain(|id, _| doc.contains(id));
-                self.told.borrow_mut().retain(|id, _| doc.contains(id));
-            }
-            Some(_) => {}
-            None => self.sync(None, doc, cx),
-        }
+    /// Let go of what is no longer in a patched tree.
+    pub(super) fn forget_left(&mut self, doc: &Document) {
+        self.map.retain(|id, _| doc.contains(id));
+        self.told.borrow_mut().retain(|id, _| doc.contains(id));
     }
 
     /// Bring one view's entry in line with a patched tree, before `get`.
@@ -229,6 +232,7 @@ impl Boundaries {
             traits,
             synced,
             seen: true,
+            keeps_length: false,
         };
         self.map.insert(id.clone(), boundary);
     }
@@ -240,7 +244,7 @@ impl Boundaries {
     /// The subtree to render for view `id`. One the layout map has dropped
     /// the nodes of, out of the frame too long, is drawn anew, which records
     /// them: a drawing sumi still has does not.
-    pub(super) fn rendered(&mut self, id: &str, layout: &LayoutMap) -> Option<&Boundary> {
+    pub(super) fn rendered(&mut self, id: &str, layout: &LayoutMap) -> Option<&mut Boundary> {
         let boundary = self.map.get_mut(id)?;
         if std::mem::replace(&mut boundary.rendered, true) && !layout.keeps(boundary.group) {
             boundary.version = next(&self.last);

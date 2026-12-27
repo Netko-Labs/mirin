@@ -32,6 +32,8 @@ pub(super) struct LayoutState {
     /// The groups drawn anew this frame.
     pub(super) built: Vec<u64>,
     pub(super) revision: u64,
+    /// See `LayoutMap::hold`.
+    pub(super) held: bool,
     /// What changed since it was last taken, while someone takes it.
     pub(super) changes: Option<Changes>,
 }
@@ -47,6 +49,7 @@ impl Default for LayoutState {
             top: Drawn::default(),
             built: Vec::new(),
             revision: 0,
+            held: false,
             changes: None,
         }
     }
@@ -240,6 +243,13 @@ impl LayoutState {
             frame,
             dead: false,
         };
+        if self.held {
+            if let Some(old) = self.nodes.get_mut(id) {
+                if !old.dead && old.placed() == entry.placed() {
+                    return std::mem::replace(old, entry).bounds != bounds;
+                }
+            }
+        }
         let (key, repainted, in_place) = match self.nodes.get_key_value(id) {
             Some((key, old)) => (
                 Rc::clone(key),
@@ -291,6 +301,9 @@ impl LayoutState {
         info.parent_origin = parent_origin;
         info.dead = false;
         let in_place = before == Some((false, parent, info.offset()));
+        if self.held && in_place {
+            return;
+        }
         if drew {
             info.built = frame;
             info.drawn.now_nodes.clear();

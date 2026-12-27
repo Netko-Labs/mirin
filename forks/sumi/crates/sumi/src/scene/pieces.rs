@@ -23,9 +23,10 @@ mod tests;
 mod write;
 
 pub(crate) use parking::ParkedPieces;
+pub(super) use write::Writing;
 
 /// The sheet of the frame being drawn, until it is finished.
-const FRESH: u32 = u32::MAX;
+pub(super) const FRESH: u32 = u32::MAX;
 
 /// Sheets smaller than this are kept whole for whatever is left of them.
 const SMALL_SHEET: u32 = 512;
@@ -33,23 +34,23 @@ const SMALL_SHEET: u32 = 512;
 #[derive(Clone)]
 pub(super) struct Piece {
     /// Its first operation in the scene.
-    start: usize,
-    sheet: u32,
-    ops: Range<u32>,
-    lists: Lists,
+    pub(super) start: usize,
+    pub(super) sheet: u32,
+    pub(super) ops: Range<u32>,
+    pub(super) lists: Lists,
     /// How far from where it was drawn it is, in device pixels (whole ones);
     /// `None` until it moves, and its primitives' masks are as they were.
-    by: Option<Point<ScaledPixels>>,
+    pub(super) by: Option<Point<ScaledPixels>>,
     /// Added to the draw orders in its sheet, wrapping: one that shows
     /// nothing may be under every order there is.
-    raise: DrawOrder,
-    masks: Masks,
+    pub(super) raise: DrawOrder,
+    pub(super) masks: Masks,
     /// `None`: not asked yet, or it holds no primitive.
     extent: Option<Extent>,
 }
 
 impl Piece {
-    fn end(&self) -> usize {
+    pub(super) fn end(&self) -> usize {
         self.start + (self.ops.end - self.ops.start) as usize
     }
 
@@ -72,10 +73,27 @@ impl Piece {
         (extent.bounds + self.by.unwrap_or_default()).intersect(around)
     }
 
-    fn move_to(&mut self, from: &Sheet, to: &mut Sheet) {
+    pub(super) fn move_to(&mut self, from: &Sheet, to: &mut Sheet) {
         let start = to.ops;
         self.lists = to.extend(from, &self.ops, &self.lists);
         self.ops = start..to.ops;
+    }
+
+    /// Its place taken by the operations `ops` of the sheet being drawn,
+    /// drawn where it is now with what it is under (`Scene::fit`).
+    pub(super) fn redrawn(&self, ops: Range<u32>, lists: Lists) -> Self {
+        let by = self.by.unwrap_or_default();
+        Self {
+            sheet: FRESH,
+            ops,
+            lists,
+            by: None,
+            extent: self.extent.map(|extent| Extent {
+                bounds: extent.bounds + by,
+                ..extent
+            }),
+            ..self.clone()
+        }
     }
 }
 
@@ -98,7 +116,7 @@ pub(crate) struct Placing {
 
 impl Scene {
     /// Ends the piece that what is drawn anew goes into, if it has any.
-    fn close_fresh(&mut self) {
+    pub(super) fn close_fresh(&mut self) {
         let ends = self.fresh.ends();
         if self.fresh.ops > self.fresh_from {
             self.pieces.push(Piece {
@@ -143,6 +161,9 @@ impl Scene {
         if self.fresh.ops > 0 {
             let place = self.sheets.len() as u32;
             self.sheets.push(Rc::new(std::mem::take(&mut self.fresh)));
+            if let Some(fade) = &mut self.caret {
+                fade.sheet = place as usize;
+            }
             for piece in &mut self.pieces {
                 if piece.sheet == FRESH {
                     piece.sheet = place;
@@ -187,17 +208,52 @@ impl Scene {
         }
     }
 
-    fn each_part(&self, range: &Range<usize>, mut each: impl FnMut(&Rc<Sheet>, Piece)) {
+    /// The parts of its pieces that are in `range`, moved to `start`.
+    pub(super) fn parts(
+        &self,
+        range: Range<usize>,
+        start: usize,
+    ) -> impl Iterator<Item = Piece> + '_ {
         let first = self
             .pieces
             .partition_point(|piece| piece.end() <= range.start);
-        for piece in &self.pieces[first..] {
-            if piece.start >= range.end {
-                break;
-            }
-            let sheet = &self.sheets[piece.sheet as usize];
-            each(sheet, piece.part(sheet, range, 0));
+        self.pieces[first..]
+            .iter()
+            .take_while({
+                let end = range.end;
+                move |piece| piece.start < end
+            })
+            .map(move |piece| {
+                let sheet = match piece.sheet {
+                    FRESH => &self.fresh,
+                    place => &*self.sheets[place as usize],
+                };
+                piece.part(sheet, &range, start)
+            })
+    }
+
+    fn each_part(&self, range: &Range<usize>, mut each: impl FnMut(&Rc<Sheet>, Piece)) {
+        for part in self.parts(range.clone(), 0) {
+            each(&self.sheets[part.sheet as usize], part);
         }
+    }
+
+    /// `pieces` in the place of what is at the operations `range`, as many.
+    pub(super) fn replace_pieces(&mut self, range: Range<usize>, pieces: Vec<Piece>) {
+        let first = self
+            .pieces
+            .partition_point(|piece| piece.end() <= range.start);
+        let last = self.pieces.partition_point(|piece| piece.start < range.end);
+        let part = |piece: &Piece, kept: Range<usize>| {
+            let sheet = &self.sheets[piece.sheet as usize];
+            (!kept.is_empty()).then(|| piece.part(sheet, &kept, kept.start))
+        };
+        let before = &self.pieces[first];
+        let before = part(before, before.start..range.start);
+        let after = &self.pieces[last - 1];
+        let after = part(after, range.end..after.end());
+        let pieces = before.into_iter().chain(pieces).chain(after);
+        self.pieces.splice(first..last, pieces);
     }
 
     /// A mask was pushed, or copied with a drawing: what it lets through.

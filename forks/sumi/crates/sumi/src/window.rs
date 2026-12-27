@@ -70,7 +70,9 @@ pub(crate) mod a11y;
 // mirin: share atlas and raster bounds lookups within a draw.
 mod glyph_tiles;
 mod grid_glyphs; // mirin: paint a fixed-cell run with one clip and baseline.
+mod patch; // mirin: draw changed retained subtrees over the last frame.
 mod prompts;
+pub use patch::PatchFrame;
 
 pub use a11y::A11ySubtreeBuilder;
 
@@ -1071,6 +1073,8 @@ pub(crate) struct Frame {
     // hitbox was inserted under (`MaskNode`).
     pub(crate) content_masks: Vec<MaskNode>,
     pub(crate) hitbox_masks: Vec<MaskId>,
+    /// mirin: a cached view was drawn in it (`patch`).
+    pub(crate) cached_views: bool,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -1215,6 +1219,7 @@ impl Frame {
             hitboxes: Vec::new(),
             content_masks: Vec::new(),
             hitbox_masks: Vec::new(),
+            cached_views: false,
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
@@ -1242,6 +1247,7 @@ impl Frame {
         self.hitboxes.clear();
         self.content_masks.clear();
         self.hitbox_masks.clear();
+        self.cached_views = false;
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
@@ -1433,6 +1439,8 @@ pub struct Window {
     pub(crate) retained_binding: usize,
     pub(crate) retained_parking: crate::elements::Parking,
     pub(crate) retained_aside: crate::elements::Aside,
+    // mirin: what a frame that draws over the last one goes by (`patch`).
+    pub(crate) patching: patch::Patching,
     pub(crate) retained_nested: Vec<Vec<Rc<RefCell<crate::elements::Drawn>>>>,
     // mirin: the retained subtrees being drawn anew, innermost last, and
     // what their painting rounds (`elements::retained`, step 2).
@@ -2680,6 +2688,7 @@ impl Window {
             retained_binding: 0,
             retained_parking: Default::default(),
             retained_aside: Default::default(),
+            patching: Default::default(),
             retained_nested: Vec::new(),
             retained_recordings: Vec::new(),
             retained_paint_steadiness: Cell::new(None),
@@ -4327,6 +4336,16 @@ impl Window {
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
 
+        // mirin: only what changed is drawn, over the last frame, where that
+        // is known to be what a whole frame draws.
+        if !cx.mode.skip_drawing() && self.patch_frame(cx) {
+            self.needs_present.set(true);
+            #[cfg(feature = "profiler")]
+            self.window_profiler
+                .end_draw(frame_dirty.dirty_at, frame_dirty.invalidations);
+            return arena_scope.exit(&cx.element_arena);
+        }
+
         // Restore the previously-used input handler.
         // Place it back into a None slot (left by a previous .take()) so that
         // cached paint_range indices in reuse_paint find the handler at the
@@ -4441,6 +4460,7 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.record_entities_accessed(cx);
         self.reset_cursor_style(cx);
+        self.note_whole_frame(); // mirin: what the next may be drawn over.
         self.refreshing = false;
         self.invalidator.set_phase(DrawPhase::None);
         // Focus listeners may move focus (e.g. a dock forwarding focus to its active
@@ -4481,6 +4501,7 @@ impl Window {
 
     fn invalidate_entities(&mut self) {
         let mut views = self.invalidator.take_views();
+        self.patching.hear(views.iter().copied()); // mirin
         for entity in views.drain() {
             self.mark_view_dirty(entity);
         }

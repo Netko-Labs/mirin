@@ -7,8 +7,10 @@ use scheduler::Instant;
 use std::rc::Rc;
 
 pub(super) struct CaretFade {
-    /// Its operation in the sheet of the frame that drew it.
+    /// Its operation in the sheet of the frame that drew it, and where that
+    /// sheet is in the finished scene.
     pub(super) operation: u32,
+    pub(super) sheet: usize,
     // A layer does not put its quads in the batch until the layer closes.
     pub(super) quad: Option<usize>,
     ink: Background,
@@ -59,6 +61,7 @@ impl Scene {
         quad.background = faded;
         self.caret = Some(CaretFade {
             operation,
+            sheet: 0,
             quad: index,
             ink,
             opacity: Box::new(opacity),
@@ -95,8 +98,8 @@ impl Scene {
         if let Some(index) = fade.quad {
             self.quads[index].background = background;
         }
-        // What a later frame would copy: this frame's sheet is its last.
-        if let Some(sheet) = self.sheets.last_mut() {
+        // What a later frame would copy.
+        if let Some(sheet) = self.sheets.get_mut(fade.sheet) {
             let quads = &mut Rc::make_mut(sheet).quads;
             let mut last_first = quads.iter_mut().rev();
             if let Some(quad) = last_first.find(|quad| quad.under.op == fade.operation) {

@@ -10,7 +10,7 @@ use std::ops::Range;
 /// in this one's list: those pushed inside it `shift` on, any other one the
 /// mask around it.
 #[derive(Clone, Copy)]
-pub(super) struct Masks {
+pub(in crate::scene) struct Masks {
     first: MaskId,
     end: MaskId,
     shift: u32,
@@ -29,7 +29,7 @@ impl Masks {
         self.first <= id && id < self.end
     }
 
-    pub(super) fn id(&self, id: MaskId) -> MaskId {
+    pub(in crate::scene) fn id(&self, id: MaskId) -> MaskId {
         match self.is_inside(id) {
             true => id.wrapping_add(self.shift),
             false => self.outer,

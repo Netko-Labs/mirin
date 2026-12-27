@@ -76,6 +76,12 @@ impl LayoutMap {
         self.0.borrow_mut().begin_frame();
     }
 
+    /// What is recorded until released is drawn over the last frame, laid
+    /// out as it was (`retain/over.rs`): the groups keep what they said.
+    pub(crate) fn hold(&self, held: bool) {
+        self.0.borrow_mut().held = held;
+    }
+
     /// The scale factor the frame is drawn at: what a copied group's nodes
     /// are moved by (`LayoutState::bounds_of`).
     pub(crate) fn set_scale(&self, scale: f32) {

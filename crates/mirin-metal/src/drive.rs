@@ -589,9 +589,18 @@ impl Trees {
     /// Apply to a window's tree (traced, for the benches); the errors of
     /// the patches that failed. After one fails, the rest are dropped until
     /// a whole tree comes.
-    fn apply(self, desynced: &mut bool, view: &mut RootView, cx: &mut App) -> Vec<PatchError> {
+    /// With them, whether they changed only what may be drawn alone
+    /// (`RootView::notify_changed`).
+    fn apply(
+        self,
+        desynced: &mut bool,
+        view: &mut RootView,
+        cx: &mut App,
+    ) -> (Vec<PatchError>, bool) {
         let mut failed = Vec::new();
+        let mut held = true;
         if let Some(tree) = self.whole {
+            held = false;
             let started = std::time::Instant::now();
             view.set_tree(tree, cx);
             *desynced = false;
@@ -607,16 +616,20 @@ impl Trees {
             }
             let started = std::time::Instant::now();
             let count = ops.len();
-            if let Err(error) = view.apply_patch(ops, cx) {
-                *desynced = true;
-                failed.push(error);
+            match view.apply_patch(ops, cx) {
+                Ok(patch_held) => held &= patch_held,
+                Err(error) => {
+                    held = false;
+                    *desynced = true;
+                    failed.push(error);
+                }
             }
             crate::trace::log(format_args!(
                 "patch applied ({count} ops) in {:.2}ms",
                 started.elapsed().as_secs_f64() * 1000.0
             ));
         }
-        failed
+        (failed, held)
     }
 }
 
@@ -1157,12 +1170,12 @@ impl Drive {
             let mut passed = None;
             if !trees.is_empty() {
                 view.events.answers.come();
-                let failed = trees.apply(desynced, view, cx);
+                let (failed, held) = trees.apply(desynced, view, cx);
                 for error in failed {
                     ask_resync(&view.events.sender(), error.to_string());
                 }
                 view.apply_pending_focus(window, cx);
-                cx.notify();
+                view.notify_changed(held, window, cx);
                 // A right press an outside let go of goes on (press.rs).
                 passed = view.take_passed();
             }

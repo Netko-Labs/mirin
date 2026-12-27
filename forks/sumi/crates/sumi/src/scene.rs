@@ -3,9 +3,11 @@
 
 mod caret; // mirin: finite fades on a single non-retained quad.
 mod insert; // mirin: what is drawn anew.
+mod patch; // mirin: a changed subtree's drawing in the place of its old one.
 mod pieces; // mirin: a scene shares what earlier frames drew.
 mod reach; // mirin: how far a retained subtree's drawing reaches.
 mod sheet;
+pub(crate) use patch::Fitted;
 pub(crate) use pieces::{ParkedPieces, Placing};
 pub(crate) use reach::SceneReach;
 pub(crate) use sheet::GridGlyph; // mirin: the per-glyph fields of a row.

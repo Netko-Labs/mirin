@@ -28,7 +28,7 @@ pub use list::*;
 pub use plain_box::*;
 pub use retained::*;
 pub(crate) use retained::{
-    Aside, Drawn, Grid, Notices, Parking, Recording, Steadiness, is_exact, is_exact_scale,
+    Aside, Drawn, Grid, Notices, Parking, Recording, Spot, Steadiness, is_exact, is_exact_scale,
 };
 pub use surface::*;
 pub use svg::*;

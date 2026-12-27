@@ -1485,6 +1485,27 @@ impl App {
             .insert(window_handle.id, tracked_entities);
     }
 
+    /// mirin: a part of a window was drawn over (`Window::patch_frame`): it
+    /// hears of what that accessed too.
+    pub(crate) fn extend_entities_accessed(
+        &mut self,
+        window_handle: AnyWindowHandle,
+        invalidator: &WindowInvalidator,
+        entities: &FxHashSet<EntityId>,
+    ) {
+        let tracked = self.tracked_entities.entry(window_handle.id).or_default();
+        for entity in entities {
+            if tracked.insert(*entity) {
+                self.window_invalidators_by_entity
+                    .entry(*entity)
+                    .or_default()
+                    .insert(window_handle.id, invalidator.clone());
+            }
+            self.current_window_by_entity
+                .insert(*entity, window_handle.id);
+        }
+    }
+
     pub(crate) fn new_observer(&mut self, key: EntityId, value: Handler) -> Subscription {
         let (subscription, activate) = self.observers.insert_pending(key, value);
         self.defer(move |_| activate());

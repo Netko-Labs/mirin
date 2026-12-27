@@ -514,6 +514,8 @@ fn prepaint_view(
             return Some(element);
         }
 
+        // mirin: it copies its ranges without telling the records inside.
+        window.next_frame.cached_views = true;
         window.with_element_state::<ViewElementState, _>(
             global_id.unwrap(),
             |element_state, window| {
