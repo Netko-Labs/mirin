@@ -202,6 +202,8 @@ pub(crate) struct RootView {
     /// While a view's children are rendered: the group its texts' hover
     /// color follows, when it is theirs (`render/looks.rs`).
     pub(crate) text_group: Option<sumi::SharedString>,
+    /// The styles of the views and texts that only draw (`render/boxes.rs`).
+    pub(crate) boxes: crate::render::Boxes,
     /// Font and shape lookups shared by fixed-cell rows built in this frame.
     pub(crate) grid: crate::text_grid::Frame,
     /// Virtualized long lists, by id (`list.rs`).
@@ -290,6 +292,7 @@ impl RootView {
             embeds: crate::embed::Embeds::default(),
             keeps_length: false,
             text_group: None,
+            boxes: Default::default(),
             grid: Default::default(),
             lists: HashMap::new(),
             key_targets: HashMap::new(),
@@ -318,7 +321,7 @@ impl RootView {
             caret_blink: crate::caret::blink::Blink::default(),
             caret_wake: Default::default(),
         };
-        view.boundaries.sync(None, &view.tree, false, cx);
+        view.boundaries.sync(None, &view.tree, cx);
         view.focus.sync(&view.tree, cx);
         view.sync_inputs(cx);
         view.sync_key_targets(cx);
@@ -337,9 +340,10 @@ impl RootView {
     /// Replace the tree and reconcile input state with it.
     pub(crate) fn set_tree(&mut self, tree: NodeSpec, cx: &mut App) {
         // A whole tree: retained subtrees are compared with the old one (retain.rs).
+        self.boundaries.settle(&self.tree);
         let old = Rc::clone(self.tree.tree());
         self.tree.replace(tree);
-        self.boundaries.sync(Some(&old), &self.tree, false, cx);
+        self.boundaries.sync(Some(&old), &self.tree, cx);
         self.placeholder = false;
         self.tree_changed(&Applied::everything(), Some(&old), cx);
     }
@@ -352,7 +356,6 @@ impl RootView {
         cx: &mut App,
     ) -> Result<(), PatchError> {
         let applied = self.tree.apply(ops);
-        // A patch: the generations say which retained subtrees changed (retain.rs).
         self.boundaries
             .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
@@ -388,6 +391,7 @@ impl RootView {
         if touched.contains(Touched::KEYS) {
             self.sync_key_targets(cx);
         }
+        self.keep_hover_target(touched);
         self.image_errors.prune(|id| self.tree.contains(id));
         // A list forgets the heights of rows that changed inside (its generation).
         let generation = self.tree.generation();
@@ -487,7 +491,7 @@ impl RootView {
             access.borrow_mut().refresh(
                 &self.tree,
                 &self.layout,
-                &|id| self.boundaries.group(id),
+                &|id| self.boundaries.group(id, &self.tree),
                 self.focused(window),
                 window.is_window_active(),
             );

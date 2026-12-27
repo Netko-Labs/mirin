@@ -18,6 +18,7 @@ use sumi::{
 };
 
 use crate::events::PointerPhase;
+use crate::patch::Touched;
 use crate::press::{PassNext, PassedPress};
 use crate::tree::NodeSpec;
 use crate::window::RootView;
@@ -79,6 +80,15 @@ impl RootView {
                 None
             }
             PassNext::Send => self.passing.take(),
+        }
+    }
+
+    /// The tree changed: the view found in the one before still stands when
+    /// no such view came, went or changed (finding it looks at every node).
+    pub(crate) fn keep_hover_target(&mut self, touched: Touched) {
+        let generation = self.tree.generation();
+        if self.hover_view.0 + 1 == generation && !touched.contains(Touched::HOVERS) {
+            self.hover_view.0 = generation;
         }
     }
 

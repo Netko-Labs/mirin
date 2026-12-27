@@ -2,7 +2,7 @@
 #[cfg(not(feature = "std"))]
 use slotmap::SecondaryMap;
 #[cfg(feature = "std")]
-use slotmap::SparseSecondaryMap as SecondaryMap;
+use crate::tree::key_hash::SecondaryMap;
 use slotmap::{DefaultKey, SlotMap};
 
 #[cfg(feature = "block_layout")]
@@ -14,11 +14,15 @@ use crate::tree::{
     Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree,
     RoundTree, RunMode, TraversePartialTree, TraverseTree,
 };
-use crate::util::debug::{debug_log, debug_log_node};
-use crate::util::sys::{new_const_children_vec, new_vec_with_capacity, Box, ChildrenVec, Vec};
+use crate::util::debug::{debug_log, debug_log_node, debug_pop_node, debug_push_node};
+use crate::util::sys::{new_const_children_vec, new_vec_with_capacity, Box, ChildrenVec, Rc, Vec};
 
+#[cfg(feature = "plain")]
 use crate::compute::{
-    compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
+    plain::PlainContainer, plain_block::compute_plain_block_layout, plain_flex::compute_plain_flex_layout,
+};
+use crate::compute::{
+    compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
     round_layout,
 };
 use crate::CacheTree;
@@ -88,13 +92,53 @@ impl Default for TaffyConfig {
     }
 }
 
+/// mirin: a style nodes share. A page has thousands of boxes and a few dozen
+/// looks: whoever makes the nodes can keep the style of each look and hand
+/// it to every node of it (`new_leaf_shared` and the like), so that a node
+/// holds a pointer, and what the style comes to (`PlainStyle`) is found once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SharedStyle {
+    /// The style.
+    style: Style,
+    /// What it comes to, if it is a plain box's.
+    #[cfg(feature = "plain")]
+    plain: Option<Rc<crate::PlainStyle>>,
+    /// Whether the box floats or clears floats.
+    #[cfg(feature = "plain")]
+    floats: bool,
+}
+
+impl SharedStyle {
+    /// `style`, to be shared.
+    #[must_use]
+    pub fn new(style: Style) -> Rc<Self> {
+        Rc::new(Self {
+            #[cfg(feature = "plain")]
+            plain: crate::PlainStyle::of(&style),
+            #[cfg(feature = "plain")]
+            floats: style.float != crate::style::Float::None || style.clear != crate::style::Clear::None,
+            style,
+        })
+    }
+}
+
+impl core::ops::Deref for SharedStyle {
+    type Target = Style;
+
+    #[inline(always)]
+    fn deref(&self) -> &Style {
+        &self.style
+    }
+}
+
 /// Layout information for a given [`Node`](crate::node::Node)
 ///
 /// Stored in a [`TaffyTree`].
 #[derive(Debug, Clone, PartialEq)]
 struct NodeData {
     /// The layout strategy used by this node
-    pub(crate) style: Style,
+    // mirin: shared with the nodes of the same look.
+    pub(crate) style: Rc<SharedStyle>,
 
     /// The always unrounded results of the layout computation. We must store this separately from the rounded
     /// layout to avoid errors from rounding already-rounded values. See <https://github.com/DioxusLabs/taffy/issues/501>.
@@ -129,7 +173,7 @@ struct NodeData {
 impl NodeData {
     /// Create the data for a new node
     #[must_use]
-    pub const fn new(style: Style) -> Self {
+    pub const fn new(style: Rc<SharedStyle>) -> Self {
         Self {
             style,
             cache: Cache::new(),
@@ -180,6 +224,11 @@ pub struct TaffyTree<NodeContext = ()> {
     // mirin: the layout being made, as its caller counts them
     // (`set_layout_epoch`).
     layout_epoch: u64,
+
+    // mirin: whether a node made since the tree was last empty floats or
+    // clears floats (`compute::plain_block`).
+    #[cfg(feature = "plain")]
+    has_floats: bool,
 }
 
 impl Default for TaffyTree {
@@ -316,52 +365,102 @@ where
             return compute_hidden_layout(self, node_id);
         }
 
-        // We run the following wrapped in "compute_cached_layout", which will check the cache for an entry matching the node and inputs and:
-        //   - Return that entry if exists
-        //   - Else call the passed closure (below) to compute the result
-        //
-        // If there was no cache match and a new result needs to be computed then that result will be added to the cache
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
-            // mirin: only the algorithm that runs now says whether its result
-            // holds at another width (`set_stretch_bound`).
-            tree.taffy.nodes[node_id.into()].stretch_bound = None;
-            let display_mode = tree.taffy.nodes[node_id.into()].style.display;
-            let has_children = tree.child_count(node_id) > 0;
+        // mirin: `compute_cached_layout`, its result stored without a copy of it
+        // where only its size is kept (`Cache::store_output`).
+        debug_push_node!(node_id);
+        let cached = {
+            let cache = &mut self.taffy.nodes[node_id.into()].cache;
+            // mirin: or what it computed at another width (`Cache::get_stretched`).
+            cache.get(&inputs).or_else(|| cache.get_stretched(&inputs))
+        };
+        debug_log_node!(inputs);
+        if let Some(output) = cached {
+            debug_log!("RESULT (CACHED)", dbg:output.size);
+            debug_pop_node!();
+            return output;
+        }
+        let output = self.compute_uncached_layout(
+            node_id,
+            inputs,
+            #[cfg(feature = "block_layout")]
+            block_ctx,
+        );
+        // mirin: with what the flexbox algorithm found (`set_stretch_bound`).
+        let data = &mut self.taffy.nodes[node_id.into()];
+        let stretch = data.stretch_bound.take();
+        data.cache.store_output(&inputs, &output, stretch);
+        debug_log!("RESULT", dbg:output.size);
+        debug_pop_node!();
+        output
+    }
 
-            debug_log!(display_mode);
-            debug_log_node!(inputs);
+    /// Lay a node out with the algorithm of its display style.
+    fn compute_uncached_layout(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        #[cfg(feature = "block_layout")] block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> LayoutOutput {
+        let tree = self;
+        let data = &mut tree.taffy.nodes[node_id.into()];
+        // mirin: only the algorithm that runs now says whether its result
+        // holds at another width (`set_stretch_bound`).
+        data.stretch_bound = None;
+        let display_mode = data.style.display;
+        #[cfg(feature = "plain")]
+        let container = data.style.plain.as_ref().map(|plain| plain.container);
+        let has_children = tree.child_count(node_id) > 0;
 
-            // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
-            let mut output = match (display_mode, has_children) {
-                (Display::None, _) => compute_hidden_layout(tree, node_id),
-                #[cfg(feature = "block_layout")]
-                (Display::Block, true) => compute_block_layout(tree, node_id, inputs, block_ctx),
-                #[cfg(feature = "block_layout")]
-                (Display::FlowRoot, true) => compute_block_layout(tree, node_id, inputs, None),
-                #[cfg(feature = "flexbox")]
-                (Display::Flex, true) => compute_flexbox_layout(tree, node_id, inputs),
-                #[cfg(feature = "grid")]
-                (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
-                (_, false) => {
-                    let node_key = node_id.into();
-                    let style = &tree.taffy.nodes[node_key].style;
-                    let has_context = tree.taffy.nodes[node_key].has_context;
-                    let node_context = has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
-                    (tree.measure_function)(inputs, node_id, node_context, style)
-                }
-            };
+        debug_log!(display_mode);
 
-            // Lay out any out-of-flow candidates for which this node is the containing block.
-            // The rest bubble up via `output.oof_candidates`. This runs inside the cache-miss
-            // closure so that cached outputs already contain the processed candidate list.
-            // Only full layout passes run it: measure passes must not write hoisted box layouts
-            // (which would not be rewritten if the final layout pass is a cache hit).
-            if inputs.run_mode == RunMode::PerformLayout {
-                compute_oof_layout(tree, node_id, &mut output);
+        // mirin: plain containers of plain boxes have solvers of their own.
+        #[cfg(feature = "plain")]
+        let solved = match container {
+            _ if !has_children => None,
+            #[cfg(test)]
+            _ if plain_tests::GENERAL_ONLY.with(|only| only.get()) => None,
+            Some(PlainContainer::Row | PlainContainer::Column) => compute_plain_flex_layout(tree, node_id, &inputs),
+            Some(PlainContainer::Block) => {
+                compute_plain_block_layout(tree, node_id, &inputs, block_ctx.is_some())
             }
+            _ => None,
+        };
+        #[cfg(not(feature = "plain"))]
+        let solved = None;
+        #[cfg(all(test, feature = "plain"))]
+        plain_tests::SOLVED.with(|count| count.set(count.get() + solved.is_some() as usize));
 
-            output
-        })
+        // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
+        let mut output = match (display_mode, has_children) {
+            _ if solved.is_some() => solved.unwrap_or(LayoutOutput::DEFAULT),
+            (Display::None, _) => compute_hidden_layout(tree, node_id),
+            #[cfg(feature = "block_layout")]
+            (Display::Block, true) => compute_block_layout(tree, node_id, inputs, block_ctx),
+            #[cfg(feature = "block_layout")]
+            (Display::FlowRoot, true) => compute_block_layout(tree, node_id, inputs, None),
+            #[cfg(feature = "flexbox")]
+            (Display::Flex, true) => compute_flexbox_layout(tree, node_id, inputs),
+            #[cfg(feature = "grid")]
+            (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
+            (_, false) => {
+                let node_key = node_id.into();
+                let style = &tree.taffy.nodes[node_key].style;
+                let has_context = tree.taffy.nodes[node_key].has_context;
+                let node_context = has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
+                (tree.measure_function)(inputs, node_id, node_context, style)
+            }
+        };
+
+        // Lay out any out-of-flow candidates for which this node is the containing block.
+        // The rest bubble up via `output.oof_candidates`. This runs before the output is cached
+        // so that cached outputs already contain the processed candidate list.
+        // Only full layout passes run it: measure passes must not write hoisted box layouts
+        // (which would not be rewritten if the final layout pass is a cache hit).
+        if inputs.run_mode == RunMode::PerformLayout {
+            compute_oof_layout(tree, node_id, &mut output);
+        }
+
+        output
     }
 }
 
@@ -436,6 +535,18 @@ where
             #[cfg(feature = "block_layout")]
             None,
         )
+    }
+
+    #[cfg(feature = "plain")]
+    #[inline(always)]
+    fn get_plain_style(&self, node_id: NodeId) -> Option<&Rc<crate::PlainStyle>> {
+        self.taffy.nodes[node_id.into()].style.plain.as_ref()
+    }
+
+    #[cfg(feature = "plain")]
+    #[inline(always)]
+    fn has_floats(&self) -> bool {
+        self.taffy.has_floats
     }
 
     #[inline(always)]
@@ -639,9 +750,14 @@ impl<NodeContext> TaffyTree<NodeContext> {
             nodes: SlotMap::with_capacity(capacity),
             children: SlotMap::with_capacity(capacity),
             parents: SlotMap::with_capacity(capacity),
+            #[cfg(feature = "std")]
+            node_context_data: SecondaryMap::with_capacity_and_hasher(capacity, Default::default()),
+            #[cfg(not(feature = "std"))]
             node_context_data: SecondaryMap::with_capacity(capacity),
             config: TaffyConfig::default(),
             layout_epoch: 0,
+            #[cfg(feature = "plain")]
+            has_floats: false,
         }
     }
 
@@ -657,6 +773,12 @@ impl<NodeContext> TaffyTree<NodeContext> {
 
     /// Creates and adds a new unattached leaf node to the tree, and returns the node of the new node
     pub fn new_leaf(&mut self, layout: Style) -> TaffyResult<NodeId> {
+        self.new_leaf_shared(SharedStyle::new(layout))
+    }
+
+    /// mirin: `new_leaf` with a style it shares.
+    pub fn new_leaf_shared(&mut self, layout: Rc<SharedStyle>) -> TaffyResult<NodeId> {
+        self.note_floats(&layout);
         let id = self.nodes.insert(NodeData::new(layout));
         let _ = self.children.insert(new_vec_with_capacity(0));
         let _ = self.parents.insert(None);
@@ -668,6 +790,16 @@ impl<NodeContext> TaffyTree<NodeContext> {
     ///
     /// Creates and adds a new leaf node with a supplied context
     pub fn new_leaf_with_context(&mut self, layout: Style, context: NodeContext) -> TaffyResult<NodeId> {
+        self.new_leaf_with_context_shared(SharedStyle::new(layout), context)
+    }
+
+    /// mirin: `new_leaf_with_context` with a style it shares.
+    pub fn new_leaf_with_context_shared(
+        &mut self,
+        layout: Rc<SharedStyle>,
+        context: NodeContext,
+    ) -> TaffyResult<NodeId> {
+        self.note_floats(&layout);
         let mut data = NodeData::new(layout);
         data.has_context = true;
 
@@ -682,6 +814,16 @@ impl<NodeContext> TaffyTree<NodeContext> {
 
     /// Creates and adds a new node, which may have any number of `children`
     pub fn new_with_children(&mut self, layout: Style, children: &[NodeId]) -> TaffyResult<NodeId> {
+        self.new_with_children_shared(SharedStyle::new(layout), children)
+    }
+
+    /// mirin: `new_with_children` with a style it shares.
+    pub fn new_with_children_shared(
+        &mut self,
+        layout: Rc<SharedStyle>,
+        children: &[NodeId],
+    ) -> TaffyResult<NodeId> {
+        self.note_floats(&layout);
         let id = NodeId::from(self.nodes.insert(NodeData::new(layout)));
 
         for child in children {
@@ -694,6 +836,16 @@ impl<NodeContext> TaffyTree<NodeContext> {
         Ok(id)
     }
 
+    /// mirin: remember that a box floats or clears floats.
+    #[inline(always)]
+    fn note_floats(&mut self, style: &SharedStyle) {
+        #[cfg(feature = "plain")]
+        {
+            self.has_floats |= style.floats;
+        }
+        let _ = style;
+    }
+
     /// Drops all nodes in the tree
     pub fn clear(&mut self) {
         self.nodes.clear();
@@ -703,6 +855,10 @@ impl<NodeContext> TaffyTree<NodeContext> {
         // user data -- for a measure function, a boxed closure and everything it
         // captures -- alive after the node it belonged to is gone.
         self.node_context_data.clear();
+        #[cfg(feature = "plain")]
+        {
+            self.has_floats = false;
+        }
     }
 
     /// Remove a specific node from the tree and drop it
@@ -737,6 +893,43 @@ impl<NodeContext> TaffyTree<NodeContext> {
         let _ = self.node_context_data.remove(key);
 
         Ok(node)
+    }
+
+    /// mirin: `remove` for many nodes, in any order. A page that goes is
+    /// thousands of them, most with their parents: only a parent that stays
+    /// has its list of children gone through and is laid out again.
+    pub fn remove_all(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
+        let mut bereft: Vec<NodeId> = Vec::new();
+        for node in nodes {
+            let key = node.into();
+            let Some(data) = self.nodes.remove(key) else {
+                continue;
+            };
+            if data.has_context {
+                let _ = self.node_context_data.remove(key);
+            }
+            // As in `remove`: a child another parent has taken keeps that one.
+            for child in self.children.remove(key).into_iter().flatten() {
+                if let Some(parent) = self.parents.get_mut(child.into()) {
+                    if *parent == Some(node) {
+                        *parent = None;
+                    }
+                }
+            }
+            if let Some(Some(parent)) = self.parents.remove(key) {
+                if bereft.last() != Some(&parent) {
+                    bereft.push(parent);
+                }
+            }
+        }
+        for parent in bereft {
+            let Some(mut children) = self.children.get_mut(parent.into()).map(core::mem::take) else {
+                continue;
+            };
+            children.retain(|child| self.nodes.contains_key((*child).into()));
+            self.children[parent.into()] = children;
+            let _ = self.mark_dirty(parent);
+        }
     }
 
     // mirin: what a layout changed below a node. GPUI leaves a retained
@@ -980,6 +1173,8 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Sets the [`Style`] of the provided `node`
     #[inline]
     pub fn set_style(&mut self, node: NodeId, style: Style) -> TaffyResult<()> {
+        let style = SharedStyle::new(style);
+        self.note_floats(&style);
         self.nodes[node.into()].style = style;
         self.mark_dirty(node)?;
         Ok(())
@@ -1657,5 +1852,7 @@ mod tests {
 }
 
 // mirin: a result kept across widths (`Cache::get_stretched`).
+#[cfg(all(test, feature = "plain"))]
+mod plain_tests;
 #[cfg(test)]
 mod stretch_tests;

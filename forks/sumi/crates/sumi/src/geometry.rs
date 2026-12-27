@@ -3236,6 +3236,13 @@ impl From<DevicePixels> for ScaledPixels {
     }
 }
 
+// mirin: for the bounds tree's grid (`bounds_tree/cells.rs`).
+impl From<ScaledPixels> for f32 {
+    fn from(scaled_pixels: ScaledPixels) -> Self {
+        scaled_pixels.0
+    }
+}
+
 impl From<ScaledPixels> for f64 {
     fn from(scaled_pixels: ScaledPixels) -> Self {
         scaled_pixels.0 as f64

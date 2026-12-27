@@ -21,6 +21,8 @@ mod std {
     pub(crate) type Vec<A> = std::vec::Vec<A>;
     /// An allocation-backend agnostic boxed pointer type
     pub(crate) type Box<A> = std::boxed::Box<A>;
+    /// mirin: an allocation-backend agnostic shared pointer type
+    pub(crate) type Rc<A> = std::rc::Rc<A>;
     /// A vector of child nodes
     pub(crate) type ChildrenVec<A> = std::vec::Vec<A>;
     #[cfg(feature = "grid")]
@@ -96,6 +98,8 @@ mod alloc {
     pub(crate) type Vec<A> = alloc::vec::Vec<A>;
     /// An allocation-backend agnostic boxed pointer type
     pub(crate) type Box<A> = alloc::boxed::Box<A>;
+    /// mirin: an allocation-backend agnostic shared pointer type
+    pub(crate) type Rc<A> = alloc::rc::Rc<A>;
     /// A vector of child nodes
     pub(crate) type ChildrenVec<A> = alloc::vec::Vec<A>;
     #[cfg(feature = "grid")]

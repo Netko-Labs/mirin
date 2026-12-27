@@ -5,6 +5,8 @@
 
 // Submodules
 mod cache;
+#[cfg(all(feature = "taffy_tree", feature = "std"))]
+mod key_hash;
 mod layout;
 mod node;
 pub mod traits;
@@ -33,6 +35,6 @@ pub use traits::LayoutBlockContainer;
 #[cfg(feature = "taffy_tree")]
 mod taffy_tree;
 #[cfg(feature = "taffy_tree")]
-pub use taffy_tree::{TaffyError, TaffyResult, TaffyTree};
+pub use taffy_tree::{SharedStyle, TaffyError, TaffyResult, TaffyTree};
 
 pub use layout::DetailedLayoutInfo;

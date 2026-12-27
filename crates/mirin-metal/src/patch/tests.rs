@@ -1,4 +1,4 @@
-use super::{parse_patch, Document, PatchOp};
+use super::{parse_patch, Document, PatchOp, Touched};
 use crate::tree::{parse_tree, NodeSpec};
 
 /// A root with a list of three rows (each a view with a text) and a field.
@@ -327,4 +327,31 @@ fn portals_are_children_like_any_other() {
     assert_eq!(text_of(&doc, "tm"), "Menu");
     patch(&mut doc, r#"{"patch":[{"op":"remove","id":"menu"}]}"#).expect("the portal unmounts");
     assert!(children(&doc, "layer").is_empty());
+}
+
+#[test]
+fn a_patch_says_whether_the_view_the_pointer_hovers_in_may_differ() {
+    let hears =
+        r#"{"type":"view","props":{"id":"h","onPointer":true,"pointerHover":true},"children":[]}"#;
+    let mut doc = Document::new(
+        parse_tree(r#"{"type":"view","props":{"id":"root"},"children":[]}"#).unwrap(),
+    );
+    let mut touched = |patch: String| {
+        let line = format!(r#"{{"patch":{patch}}}"#);
+        let applied = doc.apply(parse_patch(&line).unwrap()).unwrap();
+        applied.touched.contains(Touched::HOVERS)
+    };
+    let around = format!(r#"{{"type":"view","props":{{"id":"a"}},"children":[{hears}]}}"#);
+    assert!(touched(format!(
+        r#"[{{"op":"insert","parent":"root","node":{around}}}]"#
+    )));
+    assert!(!touched(
+        r#"[{"op":"set","id":"a","node":{"type":"view","props":{"id":"a","gap":2},"children":[]}}]"#
+            .to_owned()
+    ));
+    assert!(touched(
+        r#"[{"op":"set","id":"h","node":{"type":"view","props":{"id":"h"},"children":[]}}]"#
+            .to_owned()
+    ));
+    assert!(!touched(r#"[{"op":"remove","id":"a"}]"#.to_owned()));
 }

@@ -9,13 +9,17 @@ use super::index::{
 };
 use super::undo::Undo;
 use super::{PatchOp, Touched};
+use crate::retain::Subtree;
 use crate::tree::{NodeId, NodeSpec};
 
 /// What one patch's ops changed so far.
 pub(super) struct Changes {
     pub(super) generation: u64,
-    /// Nodes whose own props or children changed, for `propagate`.
+    /// Nodes whose own props changed, for `propagate`.
     pub(super) changed: Vec<NodeId>,
+    /// Nodes whose children changed, or whose props make them another kind
+    /// of subtree (`retain::Subtree`), for `propagate_reshaped`.
+    pub(super) reshaped: Vec<NodeId>,
     pub(super) applied: Applied,
     /// How to take back each op applied, should a later one fail.
     pub(super) undo: Vec<Undo>,
@@ -57,7 +61,6 @@ pub(super) fn apply_op(
     changes: &mut Changes,
 ) -> Result<(), PatchError> {
     let generation = changes.generation;
-    let changed = &mut changes.changed;
     match op {
         PatchOp::Insert {
             parent,
@@ -67,18 +70,17 @@ pub(super) fn apply_op(
             if near_scroll(root, index, &parent)? {
                 changes.applied.touched |= Touched::LISTS;
             }
-            changes.applied.touched |= Touched::of_subtree(&node);
             let parent_slot = slot(root, index, &parent)?;
             let children = children_of(root, index, &parent)?;
             let at = position(children, index, &parent, before.as_deref())?;
-            add_subtree(index, &node, Some(&parent), generation, at)?;
+            changes.applied.touched |= add_subtree(index, &node, Some(&parent), generation, at)?;
             children.insert(at, *node);
             changes.undo.push(Undo::Take {
                 parent: parent_slot,
                 at,
             });
             touch(index, &parent, generation);
-            changed.push(parent);
+            changes.reshaped.push(parent);
         }
         PatchOp::Remove { id } => {
             let parent = index
@@ -94,15 +96,15 @@ pub(super) fn apply_op(
             let children = children_of(root, index, &parent)?;
             let at = position(children, index, &parent, Some(&id))?;
             let removed = children.remove(at);
-            changes.applied.touched |= Touched::of_subtree(&removed);
-            remove_entries(index, &removed);
+            changes.applied.left = true;
+            changes.applied.touched |= remove_entries(index, &removed);
             changes.undo.push(Undo::Put {
                 parent: parent_slot,
                 at,
                 node: removed,
             });
             touch(index, &parent, generation);
-            changed.push(parent);
+            changes.reshaped.push(parent);
         }
         PatchOp::Move { id, parent, before } => {
             let from = index
@@ -151,8 +153,8 @@ pub(super) fn apply_op(
             }
             touch(index, &from, generation);
             touch(index, &parent, generation);
-            changed.push(from);
-            changed.push(parent);
+            changes.reshaped.push(from);
+            changes.reshaped.push(parent);
         }
         PatchOp::Set { id, node } => {
             if node.key() != Some(id.as_str()) {
@@ -178,6 +180,12 @@ pub(super) fn apply_op(
             } else {
                 changes.applied.touched |= Touched::of_node(target) | Touched::of_node(&node);
             }
+            let same_kind = match (&*target, &*node) {
+                (NodeSpec::View { props, children }, NodeSpec::View { props: new, .. }) => {
+                    Subtree::own_view(props, children) == Subtree::own_view(new, children)
+                }
+                _ => true,
+            };
             let old = match (target, *node) {
                 (NodeSpec::View { props, .. }, NodeSpec::View { props: new, .. }) => {
                     NodeSpec::View {
@@ -192,7 +200,11 @@ pub(super) fn apply_op(
                 old,
             });
             touch(index, &id, generation);
-            changed.push(id);
+            if same_kind {
+                changes.changed.push(id);
+            } else {
+                changes.reshaped.push(id);
+            }
         }
     }
     Ok(())

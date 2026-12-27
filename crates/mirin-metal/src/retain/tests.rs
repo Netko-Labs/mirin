@@ -170,7 +170,7 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
     };
     cx.update(|cx| {
         let mut boundaries = Boundaries::default();
-        boundaries.sync(None, &Document::new(tree("x")), false, cx);
+        boundaries.sync(None, &Document::new(tree("x")), cx);
         // Fields and scroll views have their own state. Both a direct
         // embed and one nested inside a view receive new pictures from
         // the producer. The root holds all of them. The small view is
@@ -183,9 +183,9 @@ fn only_subtrees_that_render_from_their_content_alone_are_kept(cx: &mut TestAppC
         .collect();
         assert_eq!(kept, ["card"]);
         let version = boundaries.get("card").map(|card| card.version);
-        boundaries.sync(Some(&tree("x")), &Document::new(tree("x")), false, cx);
+        boundaries.sync(Some(&tree("x")), &Document::new(tree("x")), cx);
         assert_eq!(boundaries.get("card").map(|card| card.version), version);
-        boundaries.sync(Some(&tree("x")), &Document::new(tree("y")), false, cx);
+        boundaries.sync(Some(&tree("x")), &Document::new(tree("y")), cx);
         assert_ne!(boundaries.get("card").map(|card| card.version), version);
     });
 }
@@ -229,7 +229,7 @@ fn a_subtree_whose_id_is_not_unique_is_not_kept(cx: &mut TestAppContext) {
     .expect("test tree must parse");
     cx.update(|cx| {
         let mut boundaries = Boundaries::default();
-        boundaries.sync(None, &Document::new(tree), false, cx);
+        boundaries.sync(None, &Document::new(tree), cx);
         assert!(boundaries.get("card").is_none());
     });
 }
@@ -289,8 +289,8 @@ fn views_that_left_the_tree_are_not_remembered_for_good(cx: &mut TestAppContext)
         draw(window);
         last = format!("r{round}");
     }
-    let walks = window.update(|_, cx| view.read(cx).boundaries.walks.len());
-    assert!(walks <= 2 * super::WALKS_PRUNED_PAST, "{walks} walks kept");
+    let kept = window.update(|_, cx| view.read(cx).boundaries.len());
+    assert!(kept <= 40, "{kept} entries kept");
     // What is left is still what the tree is: the last row is kept and drawn.
     let laid_out = layout(&view, window);
     assert!(laid_out.iter().any(|node| node.id == "c19905"));

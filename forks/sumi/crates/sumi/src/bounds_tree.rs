@@ -10,6 +10,10 @@ use std::{
 /// Higher values = shorter tree = fewer cache misses, but more work per node.
 const MAX_CHILDREN: usize = 12;
 
+mod cells; // mirin: small bounds, by where they are.
+
+use cells::Cells;
+
 /// A spatial tree optimized for finding maximum ordering among intersecting bounds.
 ///
 /// This is an R-tree variant specifically designed for the use case of assigning
@@ -28,8 +32,11 @@ where
     nodes: Vec<Node<U>>,
     /// Index of the root node, if any.
     root: Option<usize>,
-    /// Index of the leaf with the highest key (for fast-path lookups).
-    max_leaf: Option<usize>,
+    /// The last bounds with the highest key (for fast-path lookups).
+    // mirin: itself, not its node's index: a small one has no node.
+    max_leaf: Option<(Bounds<U>, Key)>,
+    /// mirin: small bounds, which are most of a frame's (`cells.rs`).
+    cells: Cells<U>,
     /// Reusable stack for tree traversal during insertion.
     insert_path: Vec<usize>,
     /// Reusable stack for search operations.
@@ -109,6 +116,8 @@ where
         + Add<U, Output = U>
         + Sub<Output = U>
         + Half
+        + Copy
+        + Into<f32>
         + Default,
 {
     /// Clears all nodes from the tree.
@@ -116,6 +125,7 @@ where
         self.nodes.clear();
         self.root = None;
         self.max_leaf = None;
+        self.cells.clear();
         self.insert_path.clear();
         self.search_stack.clear();
     }
@@ -140,16 +150,7 @@ where
         };
         let key = Key { ordering, kind };
 
-        // Insert the new leaf
-        let new_leaf_idx = self.insert_leaf(new_bounds, key);
-
-        // Update max_leaf tracking
-        self.max_leaf = match self.max_leaf {
-            None => Some(new_leaf_idx),
-            Some(old_idx) if self.nodes[old_idx].max_key < key => Some(new_leaf_idx),
-            some => some,
-        };
-
+        self.keep(new_bounds, key);
         ordering
     }
 
@@ -179,33 +180,38 @@ where
             ordering: first + span,
             kind,
         };
-        let new_leaf_idx = self.insert_leaf(new_bounds, key);
-        self.max_leaf = match self.max_leaf {
-            None => Some(new_leaf_idx),
-            Some(old_idx) if self.nodes[old_idx].max_key < key => Some(new_leaf_idx),
-            some => some,
-        };
+        self.keep(new_bounds, key);
         first
+    }
+
+    /// mirin: put bounds where later ones find them.
+    fn keep(&mut self, bounds: Bounds<U>, key: Key) {
+        if !self.cells.insert(bounds, key) {
+            self.insert_leaf(bounds, key);
+        }
+        if self.max_leaf.is_none_or(|(_, highest)| highest <= key) {
+            self.max_leaf = Some((bounds, key));
+        }
     }
 
     /// Finds the maximum key among all bounds that intersect with the query.
     fn find_max_key(&mut self, query: &Bounds<U>) -> Option<Key> {
-        let root_idx = self.root?;
-
         // Fast path: check if the max-key leaf intersects
-        if let Some(max_idx) = self.max_leaf {
-            let max_node = &self.nodes[max_idx];
-            if query.intersects(&max_node.bounds) {
-                return Some(max_node.max_key);
+        if let Some((bounds, key)) = &self.max_leaf {
+            if query.intersects(bounds) {
+                return Some(*key);
             }
         }
+
+        // `None` compares below every key.
+        let mut max_found = self.cells.max_key(query);
+        let Some(root_idx) = self.root else {
+            return max_found;
+        };
 
         // Slow path: search the tree
         self.search_stack.clear();
         self.search_stack.push(NonNull::from(&self.nodes[root_idx]));
-
-        // `None` compares below every key.
-        let mut max_found = None;
 
         while let Some(node) = self.search_stack.pop() {
             // SAFETY: `node` is guaranteed to be valid as the `nodes` stack is unmodified in this function
@@ -245,8 +251,7 @@ where
     }
 
     /// Inserts a leaf node with the given bounds and key.
-    /// Returns the index of the new leaf.
-    fn insert_leaf(&mut self, bounds: Bounds<U>, key: Key) -> usize {
+    fn insert_leaf(&mut self, bounds: Bounds<U>, key: Key) {
         let new_leaf_idx = self.nodes.len();
         self.nodes.push(Node {
             bounds: bounds.clone(),
@@ -257,7 +262,7 @@ where
         let Some(root_idx) = self.root else {
             // Tree is empty, new leaf becomes root
             self.root = Some(new_leaf_idx);
-            return new_leaf_idx;
+            return;
         };
 
         // If root is a leaf, create internal node with both
@@ -282,7 +287,7 @@ where
                 kind: NodeKind::Internal { children },
             });
             self.root = Some(new_root_idx);
-            return new_leaf_idx;
+            return;
         }
 
         // Descend to find the best internal node to insert into
@@ -403,8 +408,6 @@ where
 
             updated_child_idx = Some(node_idx);
         }
-
-        new_leaf_idx
     }
 }
 
@@ -419,6 +422,7 @@ where
             max_leaf: None,
             insert_path: Vec::new(),
             search_stack: Vec::new(),
+            cells: Cells::default(),
         }
     }
 }
@@ -529,6 +533,61 @@ mod tests {
 
                 let actual_ordering = tree.insert(bounds, kind, max_shared_kind);
                 assert_eq!(actual_ordering, expected_ordering);
+            }
+        }
+    }
+
+    // mirin: a page of small bounds, some heaped on one spot, some wide, some
+    // out of the window, in one tree cleared for each frame.
+    #[test]
+    fn a_page_of_bounds_is_ordered_as_by_looking_at_each() {
+        let mut tree = BoundsTree::default();
+        let kinds = [
+            PrimitiveKind::Shadow,
+            PrimitiveKind::Quad,
+            PrimitiveKind::MonochromeSprite,
+        ];
+        for seed in 0..12 {
+            tree.clear();
+            let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+            let mut placed: Vec<(Bounds<f32>, u32, PrimitiveKind)> = Vec::new();
+            for _ in 0..2500 {
+                let (span_x, span_y, widest) = match rng.random_range(0..20) {
+                    0 => (-300.0..9000.0, -300.0..5000.0, 3000.0),
+                    1..=4 => (640.0..660.0, 320.0..340.0, 20.0),
+                    _ => (0.0..1800.0, 0.0..1200.0, 60.0),
+                };
+                // On whole pixels, where edges and cells meet.
+                let mut at = |range: std::ops::Range<f32>| rng.random_range(range).floor();
+                let bounds = Bounds {
+                    origin: Point {
+                        x: at(span_x),
+                        y: at(span_y),
+                    },
+                    size: Size {
+                        width: at(-1.0..widest),
+                        height: at(-1.0..60.0),
+                    },
+                };
+                let kind = kinds[rng.random_range(0..kinds.len())];
+                let shared = kinds[rng.random_range(0..kinds.len())];
+                let expected = match placed
+                    .iter()
+                    .filter(|other| other.0.intersects(&bounds))
+                    .map(|other| (other.1, other.2))
+                    .max()
+                {
+                    None => 1,
+                    Some((order, highest)) if highest <= shared => order,
+                    Some((order, _)) => order + 1,
+                };
+                let span = rng.random_range(0..3);
+                let order = match span {
+                    0 => tree.insert(bounds, kind, shared),
+                    _ => tree.insert_spanning(bounds, span, kind, shared),
+                };
+                assert_eq!(order, expected);
+                placed.push((bounds, order + span, kind));
             }
         }
     }

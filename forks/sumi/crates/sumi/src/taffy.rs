@@ -3,14 +3,18 @@ use crate::{
     Style, Window, size, util::round_to_device_pixel,
 };
 use collections::{FxHashMap, FxHashSet};
-use std::{fmt::Debug, ops::Range};
+use std::{fmt::Debug, ops::Range, rc::Rc};
 use taffy::{
-    TaffyTree, TraversePartialTree as _,
+    SharedStyle, TaffyTree, TraversePartialTree as _,
     geometry::{Point as TaffyPoint, Rect as TaffyRect, Size as TaffySize},
     prelude::{max_content, min_content},
     style::AvailableSpace as TaffyAvailableSpace,
     tree::NodeId,
 };
+
+mod styles;
+
+use styles::Styles;
 
 #[cfg(feature = "stacker")]
 type StackSafe<T> = stacksafe::StackSafe<T>;
@@ -77,6 +81,8 @@ pub struct TaffyLayoutEngine {
     /// retained subtree being built again onto its kept nodes, if one is.
     epoch: u64,
     bind: Option<Bind>,
+    /// mirin: the styles nodes were last made with (`styles.rs`).
+    styles: Styles,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -101,21 +107,21 @@ impl TaffyLayoutEngine {
             exact_origins: FxHashMap::default(),
             epoch: 0,
             bind: None,
+            styles: Styles::default(),
         }
     }
 
     pub fn clear(&mut self) {
         // mirin: keep the nodes retained subtrees own; free the frame's own
-        // and the ones let go, children before their parents.
+        // and the ones let go.
         let released = std::mem::take(&mut *self.released.borrow_mut());
         self.owned_count = self.owned_count.saturating_sub(released.len());
         if self.owned_count == 0 && self.owning.is_empty() {
             self.taffy.clear();
             self.owned_count = 0;
         } else {
-            for id in self.frame_nodes.iter().chain(&released) {
-                let _ = self.taffy.remove(id.0);
-            }
+            self.taffy
+                .remove_all(self.frame_nodes.iter().chain(&released).map(|id| id.0));
         }
         self.frame_nodes.clear();
         self.absolute_layout_bounds.clear();
@@ -134,9 +140,8 @@ impl TaffyLayoutEngine {
         self.owning.push(Vec::new());
     }
 
-    /// mirin: free the nodes retained subtrees have let go of so far,
-    /// children before their parents, so the nodes made next take their
-    /// places. A subtree made anew lets its old nodes go once the new ones
+    /// mirin: free the nodes retained subtrees have let go of so far, so the
+    /// nodes made next take their places. A subtree made anew lets its old nodes go once the new ones
     /// are made; left until the frame's end, a frame that makes every
     /// subtree anew (a window's second frame at a scale factor other than
     /// the one it opened with, a theme change) held the whole tree twice,
@@ -146,9 +151,7 @@ impl TaffyLayoutEngine {
     fn free_released(&mut self) {
         let released = std::mem::take(&mut *self.released.borrow_mut());
         self.owned_count = self.owned_count.saturating_sub(released.len());
-        for id in &released {
-            let _ = self.taffy.remove(id.0);
-        }
+        self.taffy.remove_all(released.iter().map(|id| id.0));
     }
 
     /// mirin: the nodes made since `begin_owned`, in the order they were made.
@@ -374,17 +377,42 @@ impl TaffyLayoutEngine {
         if let Some(id) = self.bound(Some(children)) {
             return id;
         }
-        let taffy_style = style.to_taffy(rem_size, scale_factor);
+        let taffy_style = self.shared_style(&style, rem_size, scale_factor);
+        self.make_shared(taffy_style, children)
+    }
 
+    /// mirin: what `style` comes to, shared with the nodes that have it.
+    pub(crate) fn shared_style(
+        &mut self,
+        style: &Style,
+        rem_size: Pixels,
+        scale_factor: f32,
+    ) -> Rc<SharedStyle> {
+        self.styles.share(style.to_taffy(rem_size, scale_factor))
+    }
+
+    /// mirin: `request_layout` for a style already shared (`PlainBox`).
+    pub(crate) fn request_shared_layout(
+        &mut self,
+        style: Rc<SharedStyle>,
+        children: &[LayoutId],
+    ) -> LayoutId {
+        if let Some(id) = self.bound(Some(children)) {
+            return id;
+        }
+        self.make_shared(style, children)
+    }
+
+    fn make_shared(&mut self, style: Rc<SharedStyle>, children: &[LayoutId]) -> LayoutId {
         let id = if children.is_empty() {
             self.taffy
-                .new_leaf(taffy_style)
+                .new_leaf_shared(style)
                 .expect(EXPECT_MESSAGE)
                 .into()
         } else {
             self.taffy
                 // This is safe because LayoutId is repr(transparent) to taffy::tree::NodeId.
-                .new_with_children(taffy_style, LayoutId::to_taffy_slice(children))
+                .new_with_children_shared(style, LayoutId::to_taffy_slice(children))
                 .expect(EXPECT_MESSAGE)
                 .into()
         };
@@ -419,11 +447,11 @@ impl TaffyLayoutEngine {
             }
             return id;
         }
-        let taffy_style = style.to_taffy(rem_size, scale_factor);
+        let taffy_style = self.shared_style(&style, rem_size, scale_factor);
 
         let id = self
             .taffy
-            .new_leaf_with_context(
+            .new_leaf_with_context_shared(
                 taffy_style,
                 NodeContext {
                     measure,

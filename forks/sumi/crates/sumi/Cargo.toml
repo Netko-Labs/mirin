@@ -90,6 +90,7 @@ taffy = { workspace = true, features = [
     "block_layout",
     "float_layout",
     "content_size",
+    "plain",
 ] }
 thiserror.workspace = true
 unicode-segmentation.workspace = true
