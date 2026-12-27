@@ -463,10 +463,12 @@ fn is_drawn(line: &str, scale: f32) -> bool {
     };
     let is_hitbox = line.starts_with("Hitbox");
     let scale = if is_hitbox { 1.0 } else { scale };
-    let rects = [
-        line.find("bounds: Bounds").or(line.find("Bounds")),
-        line.find("ContentMask {"),
-    ];
+    let own = if is_hitbox {
+        "Bounds"
+    } else {
+        "bounds: Bounds"
+    };
+    let rects = [line.find(own), line.find("ContentMask {")];
     let (mut left, mut top, mut right, mut bottom) = (0f32, 0f32, f32::MAX, f32::MAX);
     for at in rects.into_iter().flatten() {
         let [x, y, width, height] = numbers(&line[at..])[..] else {
