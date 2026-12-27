@@ -340,6 +340,7 @@ impl RootView {
     /// Replace the tree and reconcile input state with it.
     pub(crate) fn set_tree(&mut self, tree: NodeSpec, cx: &mut App) {
         // A whole tree: retained subtrees are compared with the old one (retain.rs).
+        self.boundaries.settle(&self.tree);
         let old = Rc::clone(self.tree.tree());
         self.tree.replace(tree);
         self.boundaries.sync(Some(&old), &self.tree, cx);

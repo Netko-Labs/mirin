@@ -75,6 +75,17 @@ impl Boundaries {
         }
     }
 
+    /// Before a whole tree takes `doc`'s place and is compared with it: an
+    /// entry no frame brought in line since a patch changed its subtree is of
+    /// what was drawn before that patch, whatever the new tree says.
+    pub(crate) fn settle(&mut self, doc: &Document) {
+        for (id, boundary) in &mut self.map {
+            if boundary.synced < doc.subtree_generation(id) {
+                boundary.version = next(&self.last);
+            }
+        }
+    }
+
     /// After a patch only what left the tree goes, so that a node that comes
     /// back under its id is a new one.
     pub(crate) fn sync_patch(&mut self, doc: &Document, applied: Option<&Applied>, cx: &mut App) {

@@ -150,6 +150,8 @@ fn build(
 }
 
 #[cfg(test)]
+mod churn_tests;
+#[cfg(test)]
 mod gpui_tests;
 #[cfg(test)]
 mod scene_tests;
