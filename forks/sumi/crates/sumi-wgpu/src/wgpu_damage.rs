@@ -7,6 +7,9 @@
 //! swapchain take turns, so each is painted where any frame since its own
 //! last one was damaged (`Images`).
 
+mod changed;
+
+use changed::Changed;
 use smallvec::SmallVec;
 use std::ops::Range;
 use sumi::{
@@ -59,6 +62,10 @@ impl Extent {
             right: self.right.max(other.right),
             bottom: self.bottom.max(other.bottom),
         }
+    }
+
+    fn area(&self) -> f32 {
+        (self.right - self.left).max(0.0) * (self.bottom - self.top).max(0.0)
     }
 
     fn shows(&self) -> bool {
@@ -150,6 +157,10 @@ impl Images {
 pub(crate) trait Drawn: Sized {
     /// Where its pixels are.
     fn extent(&self) -> Extent;
+    /// What its pixels are in, cheaper to tell.
+    fn within(&self) -> Extent {
+        self.extent()
+    }
     fn is_same(&self, other: &Self) -> bool;
 
     /// How many the two begin with alike.
@@ -172,6 +183,11 @@ macro_rules! drawn_from_bytes {
             fn extent(&self) -> Extent {
                 let $drawn = self;
                 Extent::of(&$bounds).intersection(Extent::of(&self.content_mask.bounds))
+            }
+
+            #[inline]
+            fn within(&self) -> Extent {
+                Extent::of(&self.content_mask.bounds)
             }
 
             #[inline]
@@ -235,14 +251,15 @@ pub(crate) fn bytes_of<T>(primitives: &[T]) -> &[u8] {
 /// end with alike has changed.
 pub(crate) fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) -> Range<usize> {
     let start = T::count_alike(old, new);
+    let mut changed = Changed::new(damage);
     if old.len() == new.len() {
         let mut end = start;
         let mut next = start;
         while next < new.len() {
             // Neighbours mostly change together.
             while next < new.len() && !old[next].is_same(&new[next]) {
-                damage.add_drawn(&old[next]);
-                damage.add_drawn(&new[next]);
+                changed.add(&old[next]);
+                changed.add(&new[next]);
                 next += 1;
             }
             end = next;
@@ -256,7 +273,7 @@ pub(crate) fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) -> Ra
         .iter()
         .chain(&new[start..new.len() - alike])
     {
-        damage.add_drawn(drawn);
+        changed.add(drawn);
     }
     // What follows has moved to other indices.
     start..new.len()

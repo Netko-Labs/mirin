@@ -1,9 +1,10 @@
 //! mirin: compare grouped rows with the existing individual sprite path,
 //! including layer order, clip changes and retained replay.
+use super::super::{GridGlyph, MonochromeSprite, SceneReach};
 use super::*;
 use crate::{
     AtlasTextureId, AtlasTextureKind, AtlasTile, ContentMask, Quad, SpriteAnimationId,
-    TestAppContext, TileId, TransformationMatrix, point, size,
+    TestAppContext, TileId, TransformationMatrix, point, size, window::cover_device,
 };
 
 fn rect(x: f32, width: f32) -> Bounds<ScaledPixels> {
@@ -23,11 +24,19 @@ fn quad() -> Quad {
     }
 }
 
-fn fresh(group: bool, width: f32, nested: bool) -> Scene {
-    with_mask(group, width, nested, Some(rect(1., 43.)))
+/// How a layer's glyphs are put in the scene.
+#[derive(Clone, Copy, PartialEq)]
+enum As {
+    Sprites,
+    GridRow,
+    Line,
 }
 
-fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPixels>>) -> Scene {
+fn fresh(glyphs: As, width: f32, nested: bool) -> Scene {
+    with_mask(glyphs, width, nested, Some(rect(1., 43.)))
+}
+
+fn with_mask(how: As, width: f32, nested: bool, own: Option<Bounds<ScaledPixels>>) -> Scene {
     let mut scene = Scene::default();
     let clip = ContentMask {
         bounds: rect(2., width),
@@ -60,8 +69,8 @@ fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPix
             transformation: TransformationMatrix::unit(),
         });
     }
-    if group {
-        scene.insert_grid_glyphs(
+    match how {
+        As::GridRow => scene.insert_grid_glyphs(
             clip,
             glyphs
                 .iter()
@@ -73,10 +82,17 @@ fn with_mask(group: bool, width: f32, nested: bool, own: Option<Bounds<ScaledPix
                     variant: (index % 4) as u8,
                 })
                 .collect(),
-        );
-    } else {
-        for glyph in glyphs {
-            scene.insert_primitive(glyph);
+        ),
+        As::Line => {
+            for (index, glyph) in glyphs.iter().enumerate() {
+                let variant = (index % 4) as u8;
+                scene.insert_glyph(glyph.bounds, clip, glyph.tile, glyph.color, variant);
+            }
+        }
+        As::Sprites => {
+            for glyph in glyphs {
+                scene.insert_primitive(glyph);
+            }
         }
     }
     if nested {
@@ -126,31 +142,23 @@ fn rows_share_only_the_clip_order_and_identity_transform() {
         Some(rect(6.5, 25.)),
     ] {
         for width in [0., 34., 40., 40.5, 45., 90.] {
-            let scalar = with_mask(false, width, false, own);
-            let batch = with_mask(true, width, false, own);
+            let scalar = with_mask(As::Sprites, width, false, own);
+            let batch = with_mask(As::GridRow, width, false, own);
             same(&scalar, &batch);
-            // The last glyph starts at x=42. A clip ending exactly there
-            // must keep the individual placement path for hidden ink.
-            let grouped = batch
-                .paint_operations
-                .iter()
-                .any(|op| matches!(op, PaintOperation::Glyphs(..)));
-            assert_eq!(grouped, width > 40.);
+            let line = with_mask(As::Line, width, false, own);
+            same(&scalar, &line);
+            // Glyphs in a row are one operation, whichever of them show.
+            assert!(line.len() <= 4 && batch.len() <= 4);
         }
     }
 }
 
 #[test]
 fn parking_counts_sprites_even_when_a_grid_uses_fewer_operations() {
-    let grouped = fresh(true, 45., true);
-    let individual = fresh(false, 45., true);
-    assert!(grouped.len() < individual.len());
-    let cost: usize = grouped
-        .paint_operations
-        .iter()
-        .map(PaintOperation::parking_cost)
-        .sum();
-    assert!(cost >= individual.len());
+    let grouped = fresh(As::GridRow, 45., true);
+    let glyphs = grouped.monochrome_sprites.len();
+    assert!(grouped.len() < glyphs);
+    assert!(grouped.parking_cost(0..grouped.len()) >= glyphs);
 }
 
 #[sumi::test]
@@ -160,56 +168,49 @@ fn visible_and_hidden_runs_keep_their_ink_on_copy_and_move(cx: &mut TestAppConte
         size(crate::px(80.), crate::px(30.)),
         |window, _| {
             let map = window.copy_masks(0..0, None);
-            for nested in [false, true] {
-                for width in [45., 12.] {
-                    let single = fresh(false, width, nested);
-                    let grouped = fresh(true, width, nested);
-                    let has_run = grouped
-                        .paint_operations
-                        .iter()
-                        .any(|op| matches!(op, PaintOperation::Glyphs(..)));
-                    assert_eq!(has_run, width == 45.);
+            let window_cover = ContentMask {
+                bounds: cover_device(window.content_mask().bounds, window.scale_factor()),
+            };
+            for how in [As::GridRow, As::Line] {
+                for (nested, width) in [(false, 45.), (false, 12.), (true, 45.), (true, 12.)] {
+                    let single = fresh(As::Sprites, width, nested);
+                    let grouped = fresh(how, width, nested);
                     same(&single, &grouped);
-                    for together in [false, true] {
-                        for by in [
-                            None,
-                            Some(point(ScaledPixels(-14.), ScaledPixels(3.))),
-                            Some(point(ScaledPixels(-100.), ScaledPixels(0.))),
-                        ] {
-                            let copy = |source: &Scene, offset| {
-                                let mut scene = Scene::default();
-                                let outer = ContentMask {
-                                    bounds: rect(0., 40.),
-                                };
-                                scene.reach = Some(SceneReach::new(outer, rect(0., 44.)));
-                                scene.insert_primitive(quad());
-                                scene.replay_placed(
-                                    0..source.len(),
-                                    source,
-                                    Placing {
-                                        map: &map,
-                                        by: offset,
-                                        absorbed: false,
-                                    },
-                                    together,
-                                );
-                                scene.insert_primitive(quad());
-                                scene.finish();
-                                scene
+                    for by in [
+                        None,
+                        Some(point(ScaledPixels(-14.), ScaledPixels(3.))),
+                        Some(point(ScaledPixels(1.), ScaledPixels(0.))),
+                        Some(point(ScaledPixels(-100.), ScaledPixels(0.))),
+                    ] {
+                        let copy = |source: &Scene, offset| {
+                            let mut scene = Scene::default();
+                            let outer = ContentMask {
+                                bounds: rect(0., 40.),
                             };
-                            let replayed = copy(&grouped, by);
-                            // Siblings' retained ranges must remain at their original offsets.
-                            assert_eq!(replayed.len(), grouped.len() + 2);
-                            let scalar = copy(&single, by);
-                            same(&scalar, &replayed);
-                            // Hidden glyphs stay in the recording. A stationary
-                            // copy, a second move and the move back all keep
-                            // the same mask, colour and order as the scalar path.
-                            for offset in [None, by, by.map(|d| point(-d.x, -d.y))] {
-                                let next = copy(&replayed, offset);
-                                assert_eq!(next.len(), replayed.len() + 2);
-                                same(&copy(&scalar, offset), &next);
-                            }
+                            scene.set_window_cover(window_cover);
+                            scene.reach = Some(SceneReach::new(outer, rect(0., 44.)));
+                            scene.insert_primitive(quad());
+                            scene.replay_placed(
+                                0..source.len(),
+                                source,
+                                map.placing(offset, false),
+                            );
+                            scene.insert_primitive(quad());
+                            scene.finish();
+                            scene
+                        };
+                        let replayed = copy(&grouped, by);
+                        // Siblings' retained ranges must remain at their original offsets.
+                        assert_eq!(replayed.len(), grouped.len() + 2);
+                        let scalar = copy(&single, by);
+                        same(&scalar, &replayed);
+                        // Hidden glyphs stay in the recording. A stationary
+                        // copy, a second move and the move back all keep
+                        // the same mask, colour and order as the scalar path.
+                        for offset in [None, by, by.map(|d| point(-d.x, -d.y))] {
+                            let next = copy(&replayed, offset);
+                            assert_eq!(next.len(), replayed.len() + 2);
+                            same(&copy(&scalar, offset), &next);
                         }
                     }
                 }

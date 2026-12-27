@@ -1487,6 +1487,7 @@ impl Element for InteractiveText {
             |interactive_state, window| {
                 let interactive_state = interactive_state.unwrap_or_default();
                 if let Some(click_listener) = self.click_listener.take() {
+                    window.point_recordings(); // mirin:
                     let mouse_position = window.mouse_position();
                     if let Ok(ix) = text_layout.index_for_position(mouse_position)
                         && self

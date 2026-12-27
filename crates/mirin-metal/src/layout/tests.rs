@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sumi::{point, px, size, Bounds, Pixels};
 
+use super::state::PRUNE_EVERY;
 use super::{Frame, LayoutMap, Placed};
 use old::OldMap;
 
@@ -280,7 +281,7 @@ fn any_run_of_frames_paints_what_the_old_map_did() {
     };
     let mut rng = Rng(11);
     let mut quiet = 0;
-    for frame in 0..3000 {
+    for frame in 0..10 * PRUNE_EVERY {
         for _ in 0..rng.below(3) {
             let (group, node) = (rng.below(model.groups.len()), rng.below(model.nodes.len()));
             match rng.below(6) {

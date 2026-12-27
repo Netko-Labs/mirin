@@ -24,6 +24,7 @@ use std::ops::Range;
 
 use crate::{
     Bounds, ContentMask, Pixels, Point, ScaledPixels, Window,
+    scene::Placing,
     window::{MaskId, MaskNode, cover_device},
 };
 
@@ -38,13 +39,10 @@ pub(crate) struct MaskMap {
     new_start: usize,
     /// The mask around the drawing in this frame.
     outer: MaskId,
-    /// For a drawing moved: per mask of `old`, what it clips to here and
-    /// what that covers in device pixels, and the same of the mask around
-    /// the drawing.
+    /// Per mask of `old`, what it clips to here, and the same of the mask
+    /// around the drawing.
     clips: Vec<ContentMask<Pixels>>,
-    covers: Vec<ContentMask<ScaledPixels>>,
     outer_clip: ContentMask<Pixels>,
-    outer_cover: ContentMask<ScaledPixels>,
 }
 
 impl MaskMap {
@@ -62,15 +60,18 @@ impl MaskMap {
         }
     }
 
-    /// For a drawing moved: what the mask at `id` in last frame's list
-    /// covers here.
-    pub(crate) fn cover(&self, id: MaskId) -> &ContentMask<ScaledPixels> {
-        self.inner(id)
-            .and_then(|index| self.covers.get(index))
-            .unwrap_or(&self.outer_cover)
+    /// How the scene copies the drawing (`Scene::replay_placed`).
+    pub(crate) fn placing(&self, by: Option<Point<ScaledPixels>>, absorbed: bool) -> Placing {
+        Placing {
+            old_masks: self.old.clone(),
+            new_masks: self.new_start,
+            outer: self.outer,
+            by,
+            absorbed,
+        }
     }
 
-    /// For a drawing moved: what the mask at `id` in last frame's list clips
+    /// What the mask at `id` in last frame's list clips
     /// to here (a hitbox's content mask).
     pub(crate) fn clip(&self, id: MaskId) -> &ContentMask<Pixels> {
         self.inner(id)
@@ -106,6 +107,9 @@ impl Window {
         self.mask_ids.push(id);
         self.mask_free.push(free);
         self.next_frame.scene.mask_id = id;
+        // `with_content_mask` has intersected it with the ones around it.
+        let bounds = cover_device(self.content_mask().bounds, self.scale_factor());
+        self.next_frame.scene.push_cover(ContentMask { bounds });
         self.sync_own_mask();
     }
 
@@ -149,12 +153,13 @@ impl Window {
             new_start: self.next_frame.content_masks.len(),
             outer: self.mask_id(),
             clips: Vec::new(),
-            covers: Vec::new(),
-            outer_cover: ContentMask {
-                bounds: cover_device(outer_mask.bounds, scale),
-            },
             outer_clip: outer_mask,
         };
+        if map.outer == 0 {
+            self.next_frame.scene.set_window_cover(ContentMask {
+                bounds: cover_device(outer_mask.bounds, scale),
+            });
+        }
         let grid = Grid::new(scale);
         // In the order they were pushed: the one around each is in already.
         for index in range {
@@ -169,14 +174,12 @@ impl Window {
             self.next_frame
                 .content_masks
                 .push(MaskNode { given, parent });
-            if by.is_some() {
-                // As `with_content_mask` intersects it there.
-                let clip = ContentMask { bounds: given }.intersect(map.clip(node.parent));
-                map.covers.push(ContentMask {
-                    bounds: cover_device(clip.bounds, scale),
-                });
-                map.clips.push(clip);
-            }
+            // As `with_content_mask` intersects it there.
+            let clip = ContentMask { bounds: given }.intersect(map.clip(node.parent));
+            self.next_frame.scene.push_cover(ContentMask {
+                bounds: cover_device(clip.bounds, scale),
+            });
+            map.clips.push(clip);
         }
         map
     }

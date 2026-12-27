@@ -196,6 +196,11 @@ impl WindowInvalidator {
         }
     }
 
+    /// mirin: whether the next draw is to hear of a view `is` holds for.
+    pub(crate) fn awaits(&self, is: impl FnMut(&EntityId) -> bool) -> bool {
+        self.inner.borrow().dirty_views.iter().any(is)
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.inner.borrow().dirty
     }
@@ -742,8 +747,13 @@ pub struct DismissEvent;
 
 type FrameCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 
-pub(crate) type AnyMouseListener =
-    Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
+// mirin: with the event it listens to. An event calls only its own
+// listeners: they are boxed, a few for each view in the window, and one
+// called for another's event only found that out.
+pub(crate) struct AnyMouseListener {
+    event: TypeId,
+    call: Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>,
+}
 
 #[derive(Clone)]
 pub(crate) struct CursorStyleRequest {
@@ -1422,6 +1432,7 @@ pub struct Window {
     // kept nodes the frame is.
     pub(crate) retained_binding: usize,
     pub(crate) retained_parking: crate::elements::Parking,
+    pub(crate) retained_aside: crate::elements::Aside,
     pub(crate) retained_nested: Vec<Vec<Rc<RefCell<crate::elements::Drawn>>>>,
     // mirin: the retained subtrees being drawn anew, innermost last, and
     // what their painting rounds (`elements::retained`, step 2).
@@ -2668,6 +2679,7 @@ impl Window {
             retained_detached: 0,
             retained_binding: 0,
             retained_parking: Default::default(),
+            retained_aside: Default::default(),
             retained_nested: Vec::new(),
             retained_recordings: Vec::new(),
             retained_paint_steadiness: Cell::new(None),
@@ -4345,6 +4357,7 @@ impl Window {
                 );
             }
         }
+        self.set_aside_retained(cx); // mirin: rows a list scrolled out.
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();
 
@@ -5096,10 +5109,8 @@ impl Window {
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
-        // mirin: through `reuse_paint_moved`, which can move it; a cached
-        // view or a deferred draw is replayed primitive by primitive, as
-        // upstream does.
-        self.reuse_paint_moved(range, None, false, false);
+        // mirin: through `reuse_paint_moved`, which can move it.
+        self.reuse_paint_moved(range, None, false);
     }
 
     /// mirin: `reuse_prepaint` for a retained subtree's drawing moved `by`
@@ -5116,15 +5127,12 @@ impl Window {
     /// ones) for a retained subtree's drawing copied to where it moved: the
     /// masks pushed inside are copied (`MaskMap`), and every primitive moves
     /// with it, clipped by its mask as that clips here
-    /// (`Scene::replay_placed`). `as_one`: placed in the bounds tree as one
-    /// where it can be (`Scene::replay_as_one`), for a retained subtree;
-    /// `absorbed`: the caller takes in how far the drawing reaches itself
-    /// (`Placing::absorbed`).
+    /// (`Scene::replay_placed`). `absorbed`: the caller takes in how far the
+    /// drawing reaches itself (`Placing::absorbed`).
     pub(crate) fn reuse_paint_moved(
         &mut self,
         range: Range<PaintIndex>,
         moved: Option<Point<f32>>,
-        as_one: bool,
         absorbed: bool,
     ) {
         // Cached elements still exist in the frame even when their paint methods don't run.
@@ -5175,14 +5183,11 @@ impl Window {
             range.start.content_masks_index..range.end.content_masks_index,
             moved,
         );
-        let placing = crate::scene::Placing {
-            map: &map,
-            by: moved.map(|by| point(ScaledPixels(by.x), ScaledPixels(by.y))),
-            absorbed,
-        };
+        let by = moved.map(|by| point(ScaledPixels(by.x), ScaledPixels(by.y)));
+        let placing = map.placing(by, absorbed);
         self.next_frame
             .scene
-            .replay_placed(scenes, &self.rendered_frame.scene, placing, as_one);
+            .replay_placed(scenes, &self.rendered_frame.scene, placing);
     }
 
     /// Push a text style onto the stack, and call a function with that style active.
@@ -6964,13 +6969,16 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        self.next_frame.mouse_listeners.push(Some(Box::new(
-            move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
-                    listener(event, phase, window, cx)
-                }
-            },
-        )));
+        self.next_frame.mouse_listeners.push(Some(AnyMouseListener {
+            event: TypeId::of::<Event>(),
+            call: Box::new(
+                move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
+                    if let Some(event) = event.downcast_ref() {
+                        listener(event, phase, window, cx)
+                    }
+                },
+            ),
+        }));
     }
 
     /// Register a key event listener on this node for the next frame. The type of event
@@ -7475,6 +7483,14 @@ impl Window {
     }
 
     /// What is under the pointer in `frame`: nothing while the pointer is outside the window.
+    /// mirin: whether a hitbox is hovered when the pointer is over it: not
+    /// for keys, a touch, a pointer outside or one a hitbox captured.
+    pub(crate) fn hovers_by_pointer(&self) -> bool {
+        self.last_input_modality == InputModality::Mouse
+            && !self.pointer_outside
+            && self.captured_hitbox.is_none()
+    }
+
     fn hit_test_at_pointer(&self, frame: &Frame) -> HitTest {
         if self.pointer_outside {
             HitTest::default()
@@ -7487,12 +7503,18 @@ impl Window {
         self.mouse_hit_test = self.hit_test_at_pointer(&self.rendered_frame);
 
         let mut mouse_listeners = mem::take(&mut self.rendered_frame.mouse_listeners);
+        // mirin: `AnyMouseListener`.
+        let kind = event.type_id();
+        let hears = |listener: &&mut Option<AnyMouseListener>| {
+            listener
+                .as_ref()
+                .is_some_and(|listener| listener.event == kind)
+        };
 
         // Capture phase, events bubble from back to front. Handlers for this phase are used for
         // special purposes, such as detecting events outside of a given Bounds.
-        for listener in &mut mouse_listeners {
-            let listener = listener.as_mut().unwrap();
-            listener(event, DispatchPhase::Capture, self, cx);
+        for listener in mouse_listeners.iter_mut().filter(hears).flatten() {
+            (listener.call)(event, DispatchPhase::Capture, self, cx);
             if !cx.propagate_event {
                 break;
             }
@@ -7500,9 +7522,8 @@ impl Window {
 
         // Bubble phase, where most normal handlers do their work.
         if cx.propagate_event {
-            for listener in mouse_listeners.iter_mut().rev() {
-                let listener = listener.as_mut().unwrap();
-                listener(event, DispatchPhase::Bubble, self, cx);
+            for listener in mouse_listeners.iter_mut().rev().filter(hears).flatten() {
+                (listener.call)(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     break;
                 }
@@ -7827,7 +7848,7 @@ impl Window {
         for node_id in dispatch_path {
             let node = self.rendered_frame.dispatch_tree.node(*node_id);
 
-            for key_listener in node.key_listeners.clone() {
+            for key_listener in node.key_listeners().to_vec() {
                 key_listener(event, DispatchPhase::Capture, self, cx);
                 if !cx.propagate_event {
                     return;
@@ -7839,7 +7860,7 @@ impl Window {
         for node_id in dispatch_path.iter().rev() {
             // Handle low level key events
             let node = self.rendered_frame.dispatch_tree.node(*node_id);
-            for key_listener in node.key_listeners.clone() {
+            for key_listener in node.key_listeners().to_vec() {
                 key_listener(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     return;
@@ -7859,7 +7880,7 @@ impl Window {
         };
         for node_id in dispatch_path.iter().rev() {
             let node = self.rendered_frame.dispatch_tree.node(*node_id);
-            for listener in node.modifiers_changed_listeners.clone() {
+            for listener in node.modifiers_changed_listeners().to_vec() {
                 listener(event, self, cx);
                 if !cx.propagate_event {
                     return;
@@ -8092,7 +8113,7 @@ impl Window {
             for DispatchActionListener {
                 action_type,
                 listener,
-            } in node.action_listeners.clone()
+            } in node.action_listeners().to_vec()
             {
                 let any_action = action.as_any();
                 if action_type == any_action.type_id() {
@@ -8115,7 +8136,7 @@ impl Window {
             for DispatchActionListener {
                 action_type,
                 listener,
-            } in node.action_listeners.clone()
+            } in node.action_listeners().to_vec()
             {
                 let any_action = action.as_any();
                 if action_type == any_action.type_id() {
@@ -8294,7 +8315,7 @@ impl Window {
         dispatch_tree
             .dispatch_path(node_id)
             .iter()
-            .filter_map(move |&node_id| dispatch_tree.node(node_id).context.clone())
+            .filter_map(move |&node_id| dispatch_tree.node(node_id).context().cloned())
             .collect()
     }
 
@@ -8397,7 +8418,7 @@ impl Window {
         let context_stack: Vec<_> = dispatch_tree
             .dispatch_path(node_id)
             .into_iter()
-            .filter_map(|node_id| dispatch_tree.node(node_id).context.clone())
+            .filter_map(|node_id| dispatch_tree.node(node_id).context().cloned())
             .collect();
         Some(context_stack)
     }

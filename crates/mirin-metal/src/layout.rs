@@ -115,6 +115,11 @@ impl LayoutMap {
         self.0.borrow_mut().touch(group, parent, origin, drew);
     }
 
+    /// Whether what `group` drew last is still kept, drawn or not.
+    pub(crate) fn keeps(&self, group: u64) -> bool {
+        self.0.borrow().groups.contains_key(&group)
+    }
+
     /// Bounds painted in the latest frame.
     fn painted(&self) -> Vec<(String, Bounds<Pixels>)> {
         let state = self.0.borrow();

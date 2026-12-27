@@ -32,6 +32,7 @@ mod patch;
 
 pub(crate) use counts::take_counts;
 
+use crate::layout::LayoutMap;
 use crate::patch::Document;
 use crate::render::render_view;
 use crate::tree::{Look, NodeSpec, ViewProps};
@@ -54,6 +55,8 @@ struct Boundary {
     version: u64,
     /// Its group in the layout map (`sim::LayoutMap::touch_group`).
     group: u64,
+    /// It was rendered before (as it now is or not).
+    rendered: bool,
     entity: Entity<Notified>,
     /// Child indices from the root to it in the current tree.
     path: Vec<u32>,
@@ -307,6 +310,7 @@ impl Boundaries {
         let boundary = Boundary {
             version: self.next,
             group: self.next,
+            rendered: false,
             entity: cx.new(|_| Notified),
             path: path.to_vec(),
             seen: true,
@@ -317,6 +321,18 @@ impl Boundaries {
 
     fn get(&self, id: &str) -> Option<&Boundary> {
         self.map.get(id)
+    }
+
+    /// The subtree to render for view `id`. One the layout map has dropped
+    /// the nodes of, out of the frame too long, is drawn anew, which records
+    /// them: a drawing sumi still has does not.
+    fn rendered(&mut self, id: &str, layout: &LayoutMap) -> Option<&Boundary> {
+        let boundary = self.map.get_mut(id)?;
+        if std::mem::replace(&mut boundary.rendered, true) && !layout.keeps(boundary.group) {
+            self.next += 1;
+            boundary.version = self.next;
+        }
+        Some(boundary)
     }
 
     /// The layout group of the retained subtree view `id` is the root of,
@@ -375,7 +391,7 @@ pub(crate) fn boundary(
     cx: &mut Context<RootView>,
 ) -> Option<AnyElement> {
     let id = props.id.as_deref()?;
-    let boundary = view.boundaries.get(id)?;
+    let boundary = view.boundaries.rendered(id, &view.layout)?;
     // Whether it keeps its length in a scroll view is the one thing its
     // parent decides about how it renders (render.rs); it is part of its version.
     let keeps_length = std::mem::take(&mut view.keeps_length);

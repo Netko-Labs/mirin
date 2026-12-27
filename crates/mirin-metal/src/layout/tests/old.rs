@@ -4,6 +4,7 @@
 //! every node on every frame: correct, and slow.
 #![allow(dead_code)]
 
+use super::super::state::PRUNE_EVERY;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -59,10 +60,6 @@ struct Group {
     /// one has moved with it since, if it was not visited again.
     parent_origin: Point<Pixels>,
 }
-
-/// How often grouped entries no longer painted are dropped (they are never
-/// reported meanwhile).
-const PRUNE_EVERY: u64 = 64;
 
 impl LayoutState {
     /// Whether retained subtree `group` was drawn in `frame`: drawn itself,

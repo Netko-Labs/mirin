@@ -2,11 +2,13 @@
 //! Keep its paint operation and sorted quad in sync while presenting the same
 //! scene. The host sets the timing and asks for a new draw at each hold.
 
-use super::{Background, Primitive, Scene};
+use super::{Background, Primitive, Scene, insert::Pending};
 use scheduler::Instant;
+use std::rc::Rc;
 
 pub(super) struct CaretFade {
-    pub(super) operation: usize,
+    /// Its operation in the sheet of the frame that drew it.
+    pub(super) operation: u32,
     // A layer does not put its quads in the batch until the layer closes.
     pub(super) quad: Option<usize>,
     ink: Background,
@@ -21,20 +23,36 @@ impl Scene {
         alpha: f32,
         opacity: impl Fn(Instant) -> (f32, bool) + Send + Sync + 'static,
     ) {
-        let Some(Primitive::Quad(quad)) = self
-            .paint_operations
-            .get_mut(operation)
-            .and_then(|op| op.primitive_mut())
-        else {
+        if operation < self.fresh_start {
+            return;
+        }
+        let operation = self.fresh_from + (operation - self.fresh_start) as u32;
+        // In the open layer, or painted already.
+        let pending = self
+            .pending
+            .last_mut()
+            .and_then(|(_, pending)| match pending {
+                Pending::Primitive {
+                    primitive: Primitive::Quad(quad),
+                    under,
+                    ..
+                } if under.op == operation => Some(quad),
+                _ => None,
+            });
+        let is_pending = pending.is_some();
+        let Some(quad) = pending.or_else(|| {
+            let last = self.fresh.quads.last_mut()?;
+            (last.under.op == operation).then_some(&mut last.primitive)
+        }) else {
             return; // clipped away or transparent
         };
         let ink = quad.background;
         let faded = ink.opacity(alpha);
-        let index = if let Some(batch) = self.quads.get_mut(first_quad) {
+        let index = if is_pending {
+            None
+        } else if let Some(batch) = self.quads.get_mut(first_quad) {
             batch.background = faded;
             Some(first_quad)
-        } else if !self.layer_stack.is_empty() {
-            None
         } else {
             return;
         };
@@ -77,8 +95,13 @@ impl Scene {
         if let Some(index) = fade.quad {
             self.quads[index].background = background;
         }
-        if let Some(Primitive::Quad(quad)) = self.paint_operations[fade.operation].primitive_mut() {
-            quad.background = background;
+        // What a later frame would copy: this frame's sheet is its last.
+        if let Some(sheet) = self.sheets.last_mut() {
+            let quads = &mut Rc::make_mut(sheet).quads;
+            let mut last_first = quads.iter_mut().rev();
+            if let Some(quad) = last_first.find(|quad| quad.under.op == fade.operation) {
+                quad.primitive.background = background;
+            }
         }
         if !active {
             self.caret = None;
@@ -212,10 +235,14 @@ mod tests {
             assert_eq!(quad.background, ink.opacity(alpha));
         }
         assert_eq!(scene.quads.len(), 3);
-        let Some(Primitive::Quad(op)) = scene.paint_operations[3].primitive() else {
-            panic!("the caret operation was lost");
+        let kept = |scene: &Scene| {
+            scene.sheets[0]
+                .quads
+                .iter()
+                .map(|quad| quad.primitive.background)
+                .collect::<Vec<_>>()
         };
-        assert_eq!(op.background, ink.opacity(0.25));
+        assert_eq!(kept(&scene), [ink, ink, ink.opacity(0.25)]);
         scene.clear();
         assert!(scene.animation_frame_interval().is_none());
         assert!(!scene.advance_caret(now));
@@ -229,10 +256,7 @@ mod tests {
         scene.start_caret_fade(0, 1, 0., |_| (0., true));
         assert!(scene.caret.is_none());
         assert_eq!(colors(&scene), [ink]);
-        let Some(Primitive::Quad(quad)) = scene.paint_operations[0].primitive() else {
-            panic!("missing caret operation");
-        };
-        assert_eq!(quad.background, ink);
+        assert_eq!(scene.fresh.quads[0].primitive.background, ink);
     }
 
     #[test]

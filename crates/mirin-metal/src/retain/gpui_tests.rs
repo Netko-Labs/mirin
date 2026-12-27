@@ -6,6 +6,8 @@
 //! `Window::scene_drawn` (every primitive and hittable hitbox, sorted) and
 //! what each frame paints over what (`Window::last_scene_stacking`).
 
+// conventions: >300 lines — one window and its scenes; new tests go in files of their own; split when next touched
+
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -62,7 +64,16 @@ struct Scene {
     opacity: f32,
     /// The rows' text size and line height.
     text: Option<(f32, f32)>,
+    /// The rows rendered at all: a virtual list renders the ones in view.
+    rendered: std::ops::Range<usize>,
+    /// Something over the rows, from the top, this tall: it takes the
+    /// pointer from what is behind it.
+    cover: f32,
 }
+
+mod any_steps;
+mod kept;
+mod pointed;
 
 struct Rows {
     scene: Rc<RefCell<Scene>>,
@@ -143,6 +154,7 @@ impl Render for Rows {
             .iter()
             .cloned()
             .enumerate()
+            .filter(|(index, _)| scene.rendered.contains(index))
             .map(|(index, spec)| {
                 if !self.retain {
                     let tint = scene.tint.get();
@@ -229,6 +241,10 @@ impl Render for Rows {
             .p(px(3.3))
             .child(div().h(px(scene.above)).flex_shrink_0())
             .child(list)
+            .when(scene.cover > 0.0, |view| {
+                let cover = div().absolute().top_0().left_0().w_full();
+                view.child(cover.h(px(scene.cover)).bg(rgb(0x777777)).occlude())
+            })
     }
 }
 
@@ -258,6 +274,8 @@ fn plain(rows: Vec<Row>) -> Scene {
         reads: false,
         opacity: 1.0,
         text: None,
+        rendered: 0..usize::MAX,
+        cover: 0.0,
     }
 }
 
@@ -284,6 +302,8 @@ fn scrolled(count: usize, cells: usize) -> Scene {
         reads: false,
         opacity: 1.0,
         text: None,
+        rendered: 0..usize::MAX,
+        cover: 0.0,
     }
 }
 
@@ -292,6 +312,7 @@ type Draws = Rc<RefCell<HashMap<RetainedDraw, usize>>>;
 struct Opened<'a> {
     view: Entity<Rows>,
     scene: Rc<RefCell<Scene>>,
+    markers: Vec<Entity<Marker>>,
     cell_markers: Vec<Entity<Marker>>,
     scroll: ScrollHandle,
     draws: Draws,
@@ -327,7 +348,10 @@ fn open_at(cx: &mut TestAppContext, scene: Scene, retain: bool, scale: f32) -> O
             draws,
         }
     });
-    let cell_markers = cx.update(|_, cx| view.read(cx).cell_markers.clone());
+    let (markers, cell_markers) = cx.update(|_, cx| {
+        let rows = view.read(cx);
+        (rows.markers.clone(), rows.cell_markers.clone())
+    });
     if scale != 2.0 {
         cx.simulate_scale_factor_change(scale);
     }
@@ -337,6 +361,7 @@ fn open_at(cx: &mut TestAppContext, scene: Scene, retain: bool, scale: f32) -> O
     Opened {
         view,
         scene: shared,
+        markers,
         cell_markers,
         scroll,
         draws,
