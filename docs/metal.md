@@ -3034,6 +3034,30 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   tree's; now it keeps a hash of each row's id and the generation it was
   brought in line with, and reads the rows from the tree (`list/sync.rs`).
   That is 19 M of a switch, and the memory.
+- A page that comes back, built with less (2026-12-27; release hosts, the
+  same wall and list, memoised, one or two runs of each host; instructions of the
+  app and the host together, of which the app's own React is about 79 M):
+
+  | per step, instructions | before | after |
+  | --- | --- | --- |
+  | a tab switch | 160.9 M | 122.3 M |
+  | a resize step | 23.8 M | 13.8 M |
+  | a scrolled step, wall and list | 12.8, 3.1 M | 10.8, 2.7 M |
+  | a hover | 6.5 M | 5.9 M |
+
+  - Taffy solves a plain box (lengths, one line, in flow) with a solver of
+    its own that answers to the bit what the general one does, and nodes of
+    one style share it (`forks/taffy-next/MIRIN.md`).
+  - A view or text that only draws is a `sumi::plain_box`, not a `Div`: no
+    listeners, no element state, and a look worked out once for all nodes
+    that share their props (`render/boxes.rs`). `render/boxes_tests.rs`
+    compares the two on random trees. Whatever makes a view more than a box
+    has to be told to `only_draws`.
+  - The bounds tree keeps small bounds in a grid of 64 px cells, and in its
+    tree only what is large or crowded (`bounds_tree/cells.rs`).
+  - A patch is walked once for what it adds and what the pointer may hover
+    in it, and the retained subtrees it touched are brought in line without
+    a walk of the tree (`retain/table.rs`).
 - A glyph placed from its line, down as across (2026-12-23; release hosts,
   a wall of 2,500 cards scrolled 15 px a step by a real pointer in a nested
   session, 500 steps, two runs of each host in turns). A card's subtitle
