@@ -326,7 +326,7 @@ impl Window {
     /// Build and prepaint the spot into the next frame. Whether it could be:
     /// its elements are laid out as the ones it was last drawn with.
     pub(crate) fn prepaint_spot(&mut self, spot: &mut Spot, cx: &mut App) -> bool {
-        let laid_out_under = spot.state.statics.opacity;
+        let laid_out_under = spot.state.opacity;
         let element = self.within_spot(spot, laid_out_under, |spot, window| {
             if window.text_style() != spot.state.statics.text_style {
                 return None;

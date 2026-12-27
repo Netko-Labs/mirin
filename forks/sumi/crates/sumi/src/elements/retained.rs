@@ -235,13 +235,14 @@ impl Retained {
 }
 
 /// What a subtree is laid out and drawn under, apart from where: a change
-/// builds it again.
+/// builds it again. Not the opacity (`RetainedState::opacity`): layout knows
+/// none, and a subtree built again as it is drawn is asked for its layout
+/// under the real one.
 #[derive(PartialEq)]
 struct Statics {
     text_style: TextStyle,
     scale_factor: f32,
     rem_size: Pixels,
-    opacity: u32,
     image_caches: usize,
 }
 
@@ -251,7 +252,6 @@ impl Statics {
             text_style: window.text_style(),
             scale_factor: window.scale_factor(),
             rem_size: window.rem_size(),
-            opacity: window.element_opacity().to_bits(),
             image_caches: window.image_cache_stack.len(),
         }
     }
@@ -306,10 +306,9 @@ struct RetainedState {
     statics: Statics,
     // mirin: the opacity its drawing was made under (`f32::to_bits`).
     // Opacity is set around an element's prepaint and paint, not its
-    // layout, so `Statics`, read as it is laid out, always sees 1: a
-    // subtree first drawn inside a view at opacity 0 (an overlay measuring
-    // itself before it shows) kept that invisible drawing when the view
-    // became opaque.
+    // layout, so it is no part of `Statics`: a subtree first drawn inside
+    // a view at opacity 0 (an overlay measuring itself before it shows)
+    // kept that invisible drawing when the view became opaque.
     opacity: u32,
     /// Its last drawing, and with it the retained subtrees right inside
     /// (`Drawn::nested`).

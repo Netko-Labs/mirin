@@ -161,6 +161,8 @@ fn build(
 }
 
 #[cfg(test)]
+mod apart_tests;
+#[cfg(test)]
 mod churn_tests;
 #[cfg(test)]
 mod gpui_tests;

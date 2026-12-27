@@ -101,8 +101,8 @@ pub struct TaffyLayoutEngine {
     /// The unrounded absolute origin (device pixels) a parentless node is
     /// laid out at: a retained subtree's copy laid out apart, placed where its
     /// twin sits so its edges round as the twin's do (`place_detached`).
-    /// With it, the rounded origin it is laid out at: the twin's.
-    detached_origins: FxHashMap<LayoutId, (Point<f32>, Point<f32>)>,
+    /// With it, the rounded origin it is laid out at and its size: the twin's.
+    detached_origins: FxHashMap<LayoutId, (Point<f32>, Point<f32>, Size<f32>)>,
     /// mirin: each node's rounded absolute origin (device pixels), as
     /// `layout_bounds` rounds it.
     rounded_origins: FxHashMap<LayoutId, Point<f32>>,
@@ -511,7 +511,10 @@ impl TaffyLayoutEngine {
             self.absolute_outer_origins.get(&twin).copied(),
             self.rounded_origins.get(&twin).copied(),
         ) {
-            self.detached_origins.insert(root, (origin, rounded));
+            // Its size too: a box squeezed under what its border and padding
+            // take is not laid out so small on its own.
+            let size = Size::from(twin_layout.size);
+            self.detached_origins.insert(root, (origin, rounded, size));
         }
         Size {
             width: Pixels(twin_layout.size.width),
@@ -564,6 +567,11 @@ impl TaffyLayoutEngine {
     }
 
     fn make_shared(&mut self, style: Rc<SharedStyle>, children: &[LayoutId]) -> LayoutId {
+        // mirin: what is asked for once a bind failed is thrown away. A kept
+        // node put under it would lose its parent in the tree with it, and
+        // sit at the window's corner the next time it is drawn.
+        let is_thrown_away = self.bind.as_ref().is_some_and(|bind| bind.failed);
+        let children = if is_thrown_away { &[] } else { children };
         let id = if children.is_empty() {
             self.taffy
                 .new_leaf_shared(style)
@@ -911,7 +919,7 @@ impl TaffyLayoutEngine {
 
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
         let layout_location = layout.location;
-        let layout_size = layout.size;
+        let mut layout_size = Size::from(layout.size);
         let parent = self.taffy.parent(id.0);
 
         // mirin: rounded as mirin's default build rounds (taffy 0.9's
@@ -936,15 +944,18 @@ impl TaffyLayoutEngine {
                 (parent_origin + location, parent_rounded)
             }
             // mirin: a retained subtree's copy laid out apart sits where its twin does.
-            None => {
-                let (origin, rounded) = self.detached_origins.get(&id).copied().unwrap_or_default();
-                (origin + location, rounded)
-            }
+            None => match self.detached_origins.get(&id).copied() {
+                Some((origin, rounded, size)) => {
+                    layout_size = size;
+                    (origin + location, rounded)
+                }
+                None => (location, Point::default()),
+            },
         };
         self.absolute_outer_origins
             .insert(id, absolute_outer_origin);
 
-        let absolute_far = absolute_outer_origin + Point::from(Size::from(layout_size));
+        let absolute_far = absolute_outer_origin + Point::from(layout_size);
         // mirin: what a retained subtree being drawn anew rounds.
         if self.steadiness.is_some() {
             self.note_rounded(id, parent, absolute_outer_origin, absolute_far);

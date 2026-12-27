@@ -1,7 +1,8 @@
 //! A window whose tree changes at random (patches, whole trees, several
 //! between two frames) shows what a window opened with the tree it ends with
-//! shows: scene, stacking and layout map. Without borders, absolute views and
-//! fractional scales, with which kept subtrees had flaws before this test.
+//! shows: scene, stacking and layout map.
+
+// conventions: >300 lines — the generator and the windows it compares; split when next touched
 
 use sumi::{point, px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 
@@ -50,12 +51,20 @@ const PROPS: &[&[&str]] = &[
         r##""background":"#602020""##,
     ],
     &[
+        r##""borderWidth":1,"borderColor":"#404040""##,
+        r##""borderTop":1,"borderColor":"#505050""##,
+    ],
+    &[
         r#""clip":true"#,
         r#""opacity":0.75"#,
+        r#""opacity":0"#,
         r#""cornerRadius":6"#,
         r#""shadow":"sm""#,
     ],
-    &[r#""relative":true,"top":300"#],
+    &[
+        r#""relative":true,"top":300"#,
+        r#""absolute":true,"top":3,"left":5.5"#,
+    ],
     &[
         r##""onPress":true,"hoverBackground":"#303030""##,
         r#""onHover":true"#,
@@ -163,9 +172,9 @@ fn op(random: &mut Random, ids: &mut Ids, tree: &NodeSpec) -> String {
     }
 }
 
-type Shown = (Vec<String>, Vec<String>, Vec<LayoutNode>);
+pub(super) type Shown = (Vec<String>, Vec<String>, Vec<LayoutNode>);
 
-fn open(
+pub(super) fn open(
     cx: &mut TestAppContext,
     tree: NodeSpec,
     scale: f32,
@@ -182,7 +191,7 @@ fn open(
     (view, cx)
 }
 
-fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext, at: (f32, f32)) -> Shown {
+pub(super) fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext, at: (f32, f32)) -> Shown {
     for frame in 0..2 {
         if frame == 1 {
             cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::default());
@@ -264,8 +273,8 @@ fn churn(cx: &mut TestAppContext, seed: u64, scale: f32) {
 
 #[sumi::test]
 fn a_tree_that_changed_at_random_shows_what_a_new_one_does(cx: &mut TestAppContext) {
-    for seed in 0..20 {
-        churn(cx, seed, [1.0, 2.0][seed as usize % 2]);
+    for seed in 0..40 {
+        churn(cx, seed, [1.0, 1.25, 1.5, 2.0][seed as usize % 4]);
     }
 }
 
