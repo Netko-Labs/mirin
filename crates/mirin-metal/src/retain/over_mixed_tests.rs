@@ -7,7 +7,7 @@
 // conventions: >300 lines — a page, what may happen to it and the three windows; split when next touched
 
 use serde_json::{json, Map, Value};
-use sumi::{px, Keystroke, Point, TestAppContext};
+use sumi::{px, Keystroke, Point, TestAppContext, WindowVisibility};
 
 use super::over;
 use super::over_field_tests::{without_fade, Act, KEYS};
@@ -25,9 +25,9 @@ struct Node {
 }
 
 /// The driver's tree; a node that left keeps its place, without a parent.
-struct Doc {
+pub(super) struct Doc {
     nodes: Vec<Node>,
-    root: usize,
+    pub(super) root: usize,
     list: usize,
     revision: usize,
 }
@@ -54,7 +54,7 @@ impl Doc {
         index
     }
 
-    fn json(&self, index: usize, whole: bool) -> Value {
+    pub(super) fn json(&self, index: usize, whole: bool) -> Value {
         let node = &self.nodes[index];
         let mut json = json!({"type": node.kind, "props": node.props});
         if node.kind == "text" {
@@ -138,7 +138,7 @@ impl Doc {
         self.add("view", props, children)
     }
 
-    fn page(random: &mut Random) -> Self {
+    pub(super) fn page(random: &mut Random) -> Self {
         let mut doc = Self {
             nodes: Vec::new(),
             root: 0,
@@ -355,6 +355,8 @@ pub(super) enum Turn {
     One(Act),
     /// Letters, and patches among them, with no frame between.
     Hurry(Vec<Result<&'static str, String>>),
+    /// The same while the window is hidden; then it shows.
+    Away(Vec<Result<&'static str, String>>),
     Scale(f32),
     Active(bool),
 }
@@ -363,32 +365,42 @@ impl Page<'_> {
     fn turn(&mut self, turn: &Turn) {
         match turn {
             Turn::One(act) => return self.act(act),
-            Turn::Hurry(all) => {
-                let view = self.view.clone();
-                self.cx.update(|window, cx| {
-                    for one in all {
-                        match one {
-                            Ok(key) => {
-                                let key = Keystroke::parse(key).expect("a key");
-                                window.dispatch_keystroke(key, cx);
-                            }
-                            Err(ops) => {
-                                let line = format!(r#"{{"patch":[{ops}]}}"#);
-                                let ops = crate::patch::parse_patch(&line).expect("a patch");
-                                view.update(cx, |view, cx| {
-                                    let held = view.apply_patch(ops, cx).expect("it applies");
-                                    view.notify_changed(held, window, cx);
-                                });
-                            }
-                        }
-                    }
-                });
+            Turn::Away(all) => {
+                self.cx.simulate_visibility_change(WindowVisibility::Hidden);
+                self.cx.run_until_parked();
+                self.hurry(all);
+                self.act(&Act::Wait(400));
+                self.cx
+                    .simulate_visibility_change(WindowVisibility::Visible);
             }
+            Turn::Hurry(all) => self.hurry(all),
             Turn::Scale(scale) => self.cx.simulate_scale_factor_change(*scale),
             Turn::Active(true) => self.cx.update(|window, _| window.activate_window()),
             Turn::Active(false) => self.cx.deactivate_window(),
         }
         self.act(&Act::Wait(0));
+    }
+
+    fn hurry(&mut self, all: &[Result<&'static str, String>]) {
+        let view = self.view.clone();
+        self.cx.update(|window, cx| {
+            for one in all {
+                match one {
+                    Ok(key) => {
+                        let key = Keystroke::parse(key).expect("a key");
+                        window.dispatch_keystroke(key, cx);
+                    }
+                    Err(ops) => {
+                        let line = format!(r#"{{"patch":[{ops}]}}"#);
+                        let ops = crate::patch::parse_patch(&line).expect("a patch");
+                        view.update(cx, |view, cx| {
+                            let held = view.apply_patch(ops, cx).expect("it applies");
+                            view.notify_changed(held, window, cx);
+                        });
+                    }
+                }
+            }
+        });
     }
 
     fn field_under(&mut self, random: &mut Random) -> Option<(String, Point<sumi::Pixels>)> {
@@ -509,7 +521,7 @@ fn is_drawn(line: &str) -> bool {
     right - left > 0.001 && bottom - top > 0.001 && !is_thumb && !is_bar
 }
 
-fn any_turn(kept: &mut Page, doc: &mut Doc, random: &mut Random) -> Turn {
+pub(super) fn any_turn(kept: &mut Page, doc: &mut Doc, random: &mut Random) -> Turn {
     let mut patch = |kept: &mut Page, random: &mut Random, structure: bool| {
         let mut ops = Vec::new();
         for _ in 0..1 + random.below(4) / 2 {
@@ -590,7 +602,10 @@ fn any_turn(kept: &mut Page, doc: &mut Doc, random: &mut Random) -> Turn {
                     },
                 });
             }
-            return Turn::Hurry(all);
+            return match random.below(4) {
+                0 => Turn::Away(all),
+                _ => Turn::Hurry(all),
+            };
         }
         _ => Act::Keys(KEYS[random.below(KEYS.len())]),
     };
@@ -624,7 +639,7 @@ pub(super) enum Flaw {
 }
 
 pub(super) struct Windows<'a> {
-    kept: Page<'a>,
+    pub(super) kept: Page<'a>,
     plain: Page<'a>,
     whole: Page<'a>,
     read: KeptAcross,
