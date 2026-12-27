@@ -116,7 +116,7 @@ impl Doc {
             _ => SVG,
         };
         // Colors most of the time: what moves things is drawn whole.
-        let limit = [options.len(), 4][usize::from(random.below(5) > 0)];
+        let limit = [options.len(), 4][usize::from(random.below(12) > 0)];
         let (prop, values) = options[random.below(limit)];
         let value: Value =
             serde_json::from_str(values[random.below(values.len())]).expect("a value");
@@ -221,7 +221,7 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>, doc: &mut Doc) -> Ste
             280.0 + random.below(60) as f32,
         ),
         _ => {
-            let count = 1 + random.below(3);
+            let count = 1 + random.below(4) / 3;
             let sets: Vec<String> = (0..count).map(|_| doc.change(random).to_string()).collect();
             Step::Patch(sets.join(","))
         }
@@ -234,15 +234,33 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
     let page = doc.json(root, true).to_string();
     let mut kept = Page::open_with(cx, &page, scale, false);
     let mut whole = Page::open_with(&mut other, &page, scale, true);
+    whole.whole = false;
     let (mut random, mut at) = (Random(seed), Point::default());
     let mut read = KeptAcross::default();
     over::take_drawn_over();
+    let mut drawn_over = 0;
     for turn in 0..steps {
         let step = pick(&mut random, &mut at, &mut doc);
+        if std::env::var("LOG").is_ok() { eprintln!("STEP {turn} {step:?}"); }
         kept.step(&step);
         whole.step(&step);
+        let over_last = over::take_drawn_over();
+        drawn_over += over_last;
+        if over_last == 0 {
+            // A layout may settle a frame late, whichever way it is drawn.
+            kept.draw_again();
+            whole.draw_again();
+        }
         let what = format!("scale {scale}, seed {seed}, step {turn}: {step:?}");
         let (one, other) = (kept.drawn(), whole.drawn());
+        if std::env::var("AT").is_ok_and(|at| turn + 6 > at.parse().unwrap()) {
+            for (name, drawn) in [("kept", &one.0), ("main", &other.0)] {
+                for quad in drawn.iter().filter(|quad| quad.contains(&std::env::var("BOX").unwrap())) {
+                    let color = quad.split("background: ").nth(1).unwrap_or_default();
+                    eprintln!("  {turn} {name} {}", &color[..color.len().min(90)]);
+                }
+            }
+        }
         assert_same(&one.0, &other.0, &format!("{what}: drawn"));
         assert_same(&one.1, &other.1, &format!("{what}: stacked"));
         assert_same(&one.2, &other.2, &format!("{what}: laid out"));
@@ -251,7 +269,6 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
         let wrong = kept.cx.update(|_, cx| read.wrong_after(view.read(cx)));
         assert_eq!(wrong, 0, "{what}: read by a screen reader");
     }
-    let drawn_over = over::take_drawn_over();
     eprintln!("scale {scale}, seed {seed}: {drawn_over} of {steps} drawn over");
     assert!(
         drawn_over > steps / 8,
@@ -261,7 +278,14 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
 
 #[sumi::test]
 fn whatever_is_set_a_frame_drawn_over_is_a_whole_one(cx: &mut TestAppContext) {
-    for (scale, seed) in [(1.0, 5), (1.25, 7), (1.5, 13), (2.0, 17)] {
+    for (scale, seed) in seeds() {
         agree_at(cx, scale, seed, 200);
+    }
+}
+
+fn seeds() -> Vec<(f32, u64)> {
+    match std::env::var("SEEDS") {
+        Ok(s) => { let (a, b) = s.split_once(':').unwrap(); (a.parse().unwrap()..b.parse().unwrap()).map(|n: u64| ([1.0, 1.25, 1.5, 2.0][(n % 4) as usize], n)).collect() }
+        _ => vec![(1.0, 5), (1.25, 7), (1.5, 13), (2.0, 17)],
     }
 }

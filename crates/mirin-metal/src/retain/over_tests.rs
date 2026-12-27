@@ -91,7 +91,7 @@ pub(super) struct Page<'a> {
     pub(super) view: Entity<RootView>,
     pub(super) cx: &'a mut VisualTestContext,
     events: Receiver<NativeUiEvent>,
-    whole: bool,
+    pub(super) whole: bool,
 }
 
 impl<'a> Page<'a> {
@@ -144,6 +144,13 @@ impl<'a> Page<'a> {
                 window.draw(cx).clear(cx);
             });
         }
+    }
+
+    /// A frame from the root, which copies what is kept.
+    pub(super) fn draw_again(&mut self) {
+        let view = self.view.clone();
+        self.cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+        self.settle();
     }
 
     fn patch(&mut self, ops: &str) {
