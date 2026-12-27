@@ -202,6 +202,8 @@ pub(crate) struct RootView {
     /// While a view's children are rendered: the group its texts' hover
     /// color follows, when it is theirs (`render/looks.rs`).
     pub(crate) text_group: Option<sumi::SharedString>,
+    /// The styles of the views and texts that only draw (`render/boxes.rs`).
+    pub(crate) boxes: crate::render::Boxes,
     /// Font and shape lookups shared by fixed-cell rows built in this frame.
     pub(crate) grid: crate::text_grid::Frame,
     /// Virtualized long lists, by id (`list.rs`).
@@ -290,6 +292,7 @@ impl RootView {
             embeds: crate::embed::Embeds::default(),
             keeps_length: false,
             text_group: None,
+            boxes: Default::default(),
             grid: Default::default(),
             lists: HashMap::new(),
             key_targets: HashMap::new(),
@@ -387,6 +390,7 @@ impl RootView {
         if touched.contains(Touched::KEYS) {
             self.sync_key_targets(cx);
         }
+        self.keep_hover_target(touched);
         self.image_errors.prune(|id| self.tree.contains(id));
         // A list forgets the heights of rows that changed inside (its generation).
         let generation = self.tree.generation();

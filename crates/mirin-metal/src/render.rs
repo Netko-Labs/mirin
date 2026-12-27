@@ -35,8 +35,10 @@ pub(crate) fn hitbox_behavior(props: &ViewProps) -> HitboxBehavior {
     }
 }
 
+mod boxes;
 mod looks;
 
+pub(crate) use boxes::Boxes;
 pub use looks::STATE_LOOKS_MARKER;
 
 /// Render one node (and its subtree) into a GPUI element.
@@ -76,9 +78,10 @@ pub(crate) fn render_node(
                 None => render_view(props, children, view, window, cx),
             }
         }
-        NodeSpec::Text { props, words } => {
-            looks::text_hover(render_text(props, words), props, view.text_group.as_ref())
-        }
+        NodeSpec::Text { props, words } => match boxes::text(props, words, view) {
+            Some(element) => element,
+            None => looks::text_hover(render_text(props, words), props, view.text_group.as_ref()),
+        },
         NodeSpec::Input { props } => render_input(props, view, window, cx),
         NodeSpec::Svg { props } => render_svg(props),
         NodeSpec::Image { props } => render_image(props, view),
@@ -276,6 +279,9 @@ fn render_view_content(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> AnyElement {
+    if let Some(element) = boxes::view(props, children, view, window, cx) {
+        return element;
+    }
     let mut element = styled_view(props, crate::glass::background_alpha(props, window, view));
     // Where a moving view is drawn this frame: its eased offsets and opacity
     // take the place of its props' (`motion.rs`).
@@ -307,8 +313,6 @@ fn render_view_content(
     if has_list && crate::list::virtualizes(props, children) {
         return crate::list::render_list(element, props, view, cx);
     }
-    let child_ids: Vec<Option<String>> = children.iter().map(node_id).collect();
-    let child_watch: Vec<bool> = children.iter().map(watches_layout).collect();
     let scrolls_along = scrolls_along_its_direction(props);
     // A scroll view's content is a group of the layout map: what is drawn in
     // it is placed in it, and a scroll moves the group alone (`layout/scroll.rs`).
@@ -353,15 +357,13 @@ fn render_view_content(
     }));
     view.text_group = texts_around;
     view.group = around;
-    if child_ids.iter().any(Option::is_some) {
+    if let Some(places) = boxes::Places::of(children) {
         let layout = view.layout.clone();
         let events = view.events.clone();
         element = element.on_children_prepainted(move |bounds, _window, _cx| {
-            let bounds = bounds.into_iter().skip(markers);
-            for ((id, watch), bounds) in child_ids.iter().zip(&child_watch).zip(bounds) {
-                if let Some(id) = id {
-                    record_child_bounds(&layout, &events, id, *watch, bounds, content);
-                }
+            for (at, id, watch) in &places.0 {
+                let bounds = bounds[markers + at];
+                record_child_bounds(&layout, &events, id, *watch, bounds, content);
             }
         });
     }
@@ -752,11 +754,16 @@ pub(crate) fn node_id(node: &NodeSpec) -> Option<String> {
 
 fn render_text(props: &TextProps, words: &str) -> Div {
     let text = SharedString::from(words.to_owned());
-    let mut element = match props.tab_size {
+    let element = match props.tab_size {
         // Its own tab stops (a text that mirrors a field's: docs/metal.md, "Tab stops").
         Some(tab_size) => div().child(StyledText::new(text).with_tab_size(tab_size)),
         None => div().child(text),
     };
+    styled_text(element, props)
+}
+
+/// The look of a text, on the box that holds its words.
+fn styled_text(mut element: Div, props: &TextProps) -> Div {
     if let Some(color) = props.color.as_deref().and_then(parse_color) {
         element = element.text_color(rgba(color));
     }

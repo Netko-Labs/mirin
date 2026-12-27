@@ -2273,6 +2273,9 @@ pub struct Interactivity {
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
     pub base_style: Box<StyleRefinement>,
+    // mirin: what `base_style` came to in prepaint, for paint, when no state
+    // of the element's changes it (`has_one_style`).
+    pub(crate) settled_style: Option<Box<Style>>,
     pub(crate) focus_style: Option<Box<StyleRefinement>>,
     pub(crate) in_focus_style: Option<Box<StyleRefinement>>,
     pub(crate) focus_visible_style: Option<Box<StyleRefinement>>,
@@ -2474,7 +2477,7 @@ impl Interactivity {
                     }
                 }
 
-                window.with_text_style(style.text_style().cloned(), |window| {
+                let result = window.with_text_style(style.text_style().cloned(), |window| {
                     window.with_content_mask(
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
@@ -2492,9 +2495,23 @@ impl Interactivity {
                             (result, element_state)
                         },
                     )
-                })
+                });
+                // mirin: paint would work out the same.
+                if self.has_one_style() {
+                    self.settled_style = Some(Box::new(style));
+                }
+                result
             },
         )
+    }
+
+    /// mirin: whether its style is its `base_style` whatever the pointer,
+    /// the keyboard and a press do; a drag alone changes it, over a hitbox.
+    fn has_one_style(&self) -> bool {
+        self.element_id.is_none()
+            && self.tracked_focus_handle.is_none()
+            && self.hover_style.is_none()
+            && self.group_hover_style.is_none()
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
@@ -2613,7 +2630,12 @@ impl Interactivity {
                 let mut element_state =
                     element_state.map(|element_state| element_state.unwrap_or_default());
 
-                let style = self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
+                // mirin: as prepaint worked it out, where it is the same.
+                let settled = self.settled_style.take();
+                let style = match settled {
+                    Some(style) if hitbox.is_none() || !cx.has_active_drag() => *style,
+                    _ => self.compute_style_internal(hitbox, element_state.as_mut(), window, cx),
+                };
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(debug_selector) = &self.debug_selector {
