@@ -467,8 +467,9 @@ patches change it in place, in order (section "Patches").
   caret; `textAlign` on the TextInput). A one-line text longer than its field
   is drawn shifted to keep the caret in view, the least move, never past
   either end of the text (`src/follow.rs`); one that fits is never shifted. The
-  shift is checked after each paint, so a caret that leaves the view comes
-  back one frame later. The renderer owns the
+  shift is found as the text is placed, so the letter that moves the caret out
+  of view is drawn with it in view; a text at the right is checked after its
+  paint, and shifts one frame later. The renderer owns the
   editing buffer, caret, selection, and focus (`window::InputState`); a
   different `value` in a later tree resets the buffer (controlled-input
   semantics), and so does a new `revision`: the caret goes to the end, or to

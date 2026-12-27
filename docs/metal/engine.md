@@ -51,6 +51,12 @@ on both macOS and Linux ARM64. The timings here come from the Mac.
   `RenderGlyphParams`. A hit reuses only the raster offset and atlas tile.
   Clearing at the start of every draw prevents carrying those handles
   across frames or device recreation.
+- [Glyph outlines](../../forks/sumi/crates/sumi-wgpu/src/cosmic_text_system/outlines.rs)
+  keep at most 256 outlines as the font's hinting left them, by face, glyph
+  and device size. A glyph is drawn at up to four places in a pixel, and
+  hinting it is most of what each takes and gives the same outline. Faces
+  with bitmaps, and emoji, take the regular path. A test compares all
+  printable ASCII at every place with the rasterizer's own.
 - [Apple sized fonts](../../forks/sumi/crates/sumi-apple/src/text_system/sizes.rs)
   reuse up to 128 Core Text faces and metrics by face ID, size and the
   alternate size used between adjacent equal runs. Registering fonts

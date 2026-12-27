@@ -36,6 +36,43 @@ where it is and replaces only what changed in it.
    raised and masked as they were. A retained subtree the spot only copied
    keeps its pieces. The next whole frame copies these as any others.
 
+## A field
+
+A field takes the keyboard and draws another number of glyphs with each
+letter, so neither step 2 nor step 5 can hold for it. The view around one, of
+64 nodes at most, is a **live** retained subtree (`sumi::Retained::live`,
+`crates/mirin-metal/src/retain/subtree.rs`): a whole frame always builds it
+and never copies it, and it is recorded only to be drawn over later. A letter,
+an edit by an input method, a text the driver sets and the caret's blink
+notify that view alone (`draw_field`, `draw_live`).
+
+- **Layout** (`TaffyLayoutEngine::lay_out_as`). The elements get new nodes.
+  In the last whole frame taffy noted what the subtree's root, and each node
+  around it, was asked and answered. The new root is put in the old one's
+  place and asked the same: if it answers the same (how far its content
+  overflows apart), it lies where that did and nothing around it moves. If
+  not, the node around it is asked, a few outward: a text whose width changes
+  inside a box that keeps its size ends there.
+- **Splice.** As above, and the new drawing's focus, tab stops and input
+  handler must match the old ones in number and place; the platform is given
+  the new input handler. A drawing keeps 16 spare operations at its end, so
+  that the next may have more.
+- **Scene** (`scene/pieces/refit.rs`). The old primitives are taken out of
+  the sorted lists and the new ones put in, whatever their number. They keep
+  their draw orders among themselves and are raised as one: as high as the
+  old ones were if everything they overlap that is painted before is then
+  under them and everything painted after over them, by the rule the
+  scene's own orders are made by, else above all that is under them. If
+  neither holds, the frame is whole. One such drawing a frame.
+- **Caret.** Its fade is the old drawing's or the new one's, never both; a
+  frame that draws the field without a caret ends the blink.
+
+A field shifts its text to its caret as it is placed (`follow.rs`), so a
+letter is one frame, and the driver's answer to it (the count beside it, the
+text as it saw it) another, or the same when it comes before that is drawn.
+
+## When it does not fit
+
 Anything that does not fit gives up: the scratch is dropped and the same
 `draw` goes on as a whole frame, with the spot still dirty.
 
@@ -44,14 +81,16 @@ Anything that does not fit gives up: the scratch is dropped and the same
 | Case | Why |
 | --- | --- |
 | `window.refresh()`; focus, activation, viewport, scale, rem size or input modality differ from the last whole frame | anything may read them |
-| a notified view that is not a patchable spot (the root view, a field, a scroll view) | what it draws is not known apart |
-| a spot inside another notified spot | the outer one would be built over it |
+| a notified view that is not a patchable spot (the root view, a scroll view, a field in a view of more than 64 nodes) | what it draws is not known apart |
+| a spot inside another notified spot, unless that is live and builds it | the outer one would be built over it |
 | deferred draws, tooltips, prompts, drags | drawn from the root, after everything |
 | accessibility tree built by sumi, the profiler's overlay | made from a whole frame |
-| a spot that is pinned (tooltip, drag, group style, path, surface), takes keys or focus, or holds a scroll offset | it depends on what is around it |
+| a spot that is pinned (tooltip, drag, group style, path, surface), takes keys or focus and is not live, or holds a scroll offset | it depends on what is around it |
 | another style, measure or child list | the layout may change around it |
-| another number of hitboxes, masks, nodes, listeners or operations | the slots do not match |
-| a primitive that moved, changed kind, mask or atlas texture; an animated sprite; the caret | its draw order may differ |
+| another number of hitboxes, masks, nodes or listeners (a placeholder in the place of a text) | the slots do not match |
+| more than 16 operations more than the last whole frame's; two live spots that both need a refit; a path, a surface or an animated sprite in one | no room, or it belongs to its frame |
+| a press or a drag in a field | the window hears of it |
+| in a spot that is not live, another number of operations, or a primitive that moved, changed kind, mask or atlas texture; an animated sprite; the caret | its draw order may differ |
 | a mask pushed inside the spot that lets something else through | what was only copied in there is clipped by it |
 | what is under the pointer outside the spots changed | those elements must hear of it |
 | a text asked more than 12 different sizes since it was built (a fluid layout after a resize) | its answers are no longer all kept |
@@ -61,8 +100,8 @@ Anything that does not fit gives up: the scratch is dropped and the same
 - A hover, and a press with a pressed style, notify the retained subtree they
   are in. A press that shows nothing asks for no frame
   (`Window::refresh_pressed`); elsewhere it is `window.refresh()`, as upstream.
-- A patch that only sets nodes inside retained subtrees, and touches no field,
-  key, focus or scroll state, notifies the innermost subtree around each
+- A patch that only sets nodes inside retained subtrees, a field's text among
+  them, and touches no key, focus or scroll state, notifies the innermost subtree around each
   (`RootView::notify_changed`, `crates/mirin-metal/src/retain/over.rs`). The
   versions of those around it move along (`Window::patch_retained`): the path
   from each node set is brought in line as the patch comes
@@ -77,6 +116,9 @@ it paints over what, layout and events with a window that draws all whole.
 `retain/over_wide_tests.rs` does the same on a page with scroll views, shadows,
 icons and clips, any prop of any node set, against a host with patch frames
 off, and checks the accessibility tree kept across them.
+`retain/over_field_tests.rs` types, selects, composes, waits for the caret and
+sets the texts of three fields in 250 random steps, against a window that
+draws all whole.
 `retain/gpui_tests/over_steps.rs` mixes them with scrolls, moves, resizes and
 rows set aside, so that frames are drawn over sheets that moved and are shared,
 and drawings made over the last frame are copied, moved and put back.
@@ -88,8 +130,13 @@ with rows moved and set aside and layouts kept (`engine.md`) in both:
 
 | | Whole frames | Patch frames |
 | --- | --- | --- |
-| hover | 3.52 M | 0.94 M |
-| pick | 4.52 M | 1.94 M |
+| hover | 3.52 M | 0.78 M |
+| pick | 4.52 M | 1.75 M |
+| a typed letter | 6.27 M | 1.93 M |
 
-A typed letter still draws two whole frames (the field takes keys, and the
-count beside it changes width).
+A letter's two frames (its own, and the driver's answer) are both drawn over
+the last. Of it, a quarter is shaping the field's text, which is one word that
+grows to 150 letters there. Three things outside patch frames are in these
+numbers: a glyph is hinted once for its four places in a pixel
+(`sumi-wgpu`, `outlines.rs`), hitboxes far from the pointer are not clipped to
+be left out, and a scene's batches are searched for (`scene/batches.rs`).
