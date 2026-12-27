@@ -114,8 +114,8 @@ impl Page<'_> {
     pub(super) fn act(&mut self, act: &Act) {
         match act {
             Act::Step(step) => {
-                // A press comes where the pointer is.
-                if let Step::Down(at) | Step::Up(at) = step {
+                // A press, or a wheel, comes where the pointer is.
+                if let Step::Down(at) | Step::Up(at) | Step::Wheel(at, _) = step {
                     self.step(&Step::Move(*at));
                 }
                 self.step(step);

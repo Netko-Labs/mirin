@@ -476,7 +476,13 @@ fn is_drawn(line: &str, scale: f32) -> bool {
         (right, bottom) = (right.min(x + width), bottom.min(y + height));
     }
     let is_thumb = line.contains("background: Solid(Hsla { h: 0.0, s: 0.0, l: 0.5019608");
-    let is_bar = is_hitbox && line.contains("size: Size { 14px × ");
+    // As wide as a bar's, or narrower.
+    let is_bar = is_hitbox
+        && rects[0].is_some_and(|at| {
+            numbers(&line[at..])
+                .get(2)
+                .is_some_and(|width| *width < 15.0)
+        });
     right - left > 0.001 && bottom - top > 0.001 && !is_thumb && !is_bar
 }
 
