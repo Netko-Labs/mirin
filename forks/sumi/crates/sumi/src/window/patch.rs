@@ -208,7 +208,9 @@ impl Window {
             drawn
         };
         let count = spots.len();
-        for spot in spots {
+        // The last taken out goes back first: one found inside another
+        // belongs in that one's state.
+        for spot in spots.into_iter().rev() {
             self.settle_spot(spot, drawn);
         }
         self.layout_engine_mut().clear();

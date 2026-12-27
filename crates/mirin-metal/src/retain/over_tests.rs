@@ -44,9 +44,7 @@ fn name(index: usize, words: &str, color: &str) -> String {
 }
 
 fn row_props(row: usize, background: &str) -> String {
-    format!(
-        r#""props":{{"id":"row{row}","direction":"row","gap":3,"background":"{background}"}}"#
-    )
+    format!(r#""props":{{"id":"row{row}","direction":"row","gap":3,"background":"{background}"}}"#)
 }
 
 fn page() -> String {
@@ -60,7 +58,9 @@ fn page() -> String {
             if index % 4 == 3 {
                 String::new()
             } else {
-                format!(r##",{{"type":"view","props":{{"id":"tag{index}","width":9,"height":2,"background":"#3f3f46"}}}}"##)
+                format!(
+                    r##",{{"type":"view","props":{{"id":"tag{index}","width":9,"height":2,"background":"#3f3f46"}}}}"##
+                )
             },
         )
     };
@@ -112,6 +112,15 @@ impl<'a> Page<'a> {
         };
         page.settle();
         page
+    }
+
+    /// A point in node `id`, `along` further right.
+    fn on(&mut self, id: &str, along: f32) -> Point<sumi::Pixels> {
+        let view = self.view.clone();
+        let bounds = self
+            .cx
+            .update(|_, cx| view.read(cx).layout.bounds(id).expect("drawn"));
+        bounds.origin + sumi::point(px(5.0 + along), px(5.0))
     }
 
     /// Drawn whole where every frame is to be.
@@ -286,10 +295,6 @@ fn what_is_redrawn_inside_a_spot_stays_laid_out(cx: &mut TestAppContext) {
         Page::open(cx, 1.0, false),
         Page::open(&mut other, 1.0, true),
     ];
-    let on_card = |cx: &mut VisualTestContext, view: &Entity<RootView>, by: f32| {
-        let bounds = cx.update(|_, cx| view.read(cx).layout.bounds("card1").expect("drawn"));
-        bounds.origin + sumi::point(px(5.0 + by), px(5.0))
-    };
     let row = |color| {
         format!(
             r#"{{"op":"set","id":"row0","node":{{"type":"view",{}}}}}"#,
@@ -303,7 +308,7 @@ fn what_is_redrawn_inside_a_spot_stays_laid_out(cx: &mut TestAppContext) {
     let mut drawn = Vec::new();
     for page in &mut pages {
         for by in [0.0, 3.0] {
-            let at = on_card(page.cx, &page.view, by);
+            let at = page.on("card1", by);
             page.step(&Step::Move(at));
         }
         over::take_drawn_over();
@@ -314,4 +319,32 @@ fn what_is_redrawn_inside_a_spot_stays_laid_out(cx: &mut TestAppContext) {
     }
     assert_same(&drawn[0].2, &drawn[1].2, "laid out");
     assert_same(&drawn[0].0, &drawn[1].0, "drawn");
+}
+
+/// A pressed card and the row around it are notified at once (the pointer
+/// went to a card the row itself draws): neither is drawn over, and the card
+/// is still pressed.
+#[sumi::test]
+fn a_press_outlives_a_spot_given_up(cx: &mut TestAppContext) {
+    let mut other = cx.clone();
+    let mut pages = [
+        Page::open(cx, 1.0, false),
+        Page::open(&mut other, 1.0, true),
+    ];
+    // In each row: which of the two is found first differs.
+    for (kept, of_the_row) in [(0, 3), (6, 11), (12, 15), (18, 23), (24, 27)] {
+        let drawn = pages.each_mut().map(|page| {
+            let kept = page.on(&format!("card{kept}"), 0.0);
+            let of_the_row = page.on(&format!("card{of_the_row}"), 0.0);
+            page.step(&Step::Move(kept));
+            page.step(&Step::Down(kept));
+            over::take_drawn_over();
+            page.step(&Step::Move(of_the_row));
+            assert_eq!(over::take_drawn_over(), 0);
+            let drawn = page.drawn();
+            page.step(&Step::Up(of_the_row));
+            drawn
+        });
+        assert_same(&drawn[0].0, &drawn[1].0, &format!("card{kept}: drawn"));
+    }
 }
