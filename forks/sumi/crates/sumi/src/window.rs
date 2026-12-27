@@ -1279,6 +1279,10 @@ impl Frame {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for hitbox in self.hitboxes.iter().rev() {
+            // mirin: most are far from the pointer, and need no clipping.
+            if is_far(&hitbox.bounds, position) {
+                continue;
+            }
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
             if bounds.contains(&position) {
                 hit_test.ids.push(hitbox.id);
@@ -1316,6 +1320,17 @@ impl Frame {
 
         self.scene.finish();
     }
+}
+
+/// mirin: whether no part of `bounds`, clipped or not, has `position`. A little
+/// past its end is left to the clipping, whose rounding decides there.
+fn is_far(bounds: &Bounds<Pixels>, position: Point<Pixels>) -> bool {
+    let is_past = |at: Pixels, start: Pixels, length: Pixels| {
+        let rounding = 1.0 + (start.0.abs() + length.0) * 1e-6;
+        at.0 < start.0 || at.0 > start.0 + length.0 + rounding
+    };
+    is_past(position.x, bounds.origin.x, bounds.size.width)
+        || is_past(position.y, bounds.origin.y, bounds.size.height)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
@@ -9387,6 +9402,46 @@ mod tests {
         // Halves toward zero, as `paint_glyph` rounds them.
         assert_eq!(place_glyph_y(10.0, 0.5), ScaledPixels(10.0));
         assert_eq!(place_glyph_y(10.5, 0.25), ScaledPixels(11.0));
+    }
+
+    // mirin: `Frame::hit_test` leaves far hitboxes out before clipping them.
+    #[test]
+    fn a_hitbox_left_out_as_far_is_one_the_clipping_leaves_out() {
+        let mut state = 7u64;
+        let mut random = |scale: f32| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            px(((state >> 40) as f32 / (1u64 << 24) as f32 - 0.3) * scale)
+        };
+        let (mut far, mut near) = (0, 0);
+        for turn in 0..200_000 {
+            let scale = [3.0, 700.0, 1e5, 1e9][turn % 4];
+            let mut any = |scale| Bounds {
+                origin: point(random(scale), random(scale)),
+                size: size(random(scale), random(scale)),
+            };
+            let (mut bounds, mut mask) = (any(scale), any(700.0));
+            if turn % 8 > 3 {
+                std::mem::swap(&mut bounds, &mut mask);
+            }
+            // At the ends, where rounding decides, as well as anywhere.
+            let end = bounds.intersect(&mask).bottom_right();
+            for at in [
+                end,
+                bounds.origin,
+                bounds.bottom_right(),
+                mask.origin,
+                any(700.0).origin,
+            ] {
+                let is_in = bounds.intersect(&mask).contains(&at);
+                let is_far = super::is_far(&bounds, at);
+                assert!(!(is_in && is_far), "{bounds:?} in {mask:?} at {at:?}");
+                far += usize::from(is_far);
+                near += usize::from(is_in);
+            }
+        }
+        assert!(far > 100_000 && near > 3_000, "{far} far, {near} in");
     }
 
     use crate::{
