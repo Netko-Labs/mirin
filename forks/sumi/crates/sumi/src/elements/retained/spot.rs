@@ -357,6 +357,10 @@ impl Window {
         }
         let recorded = spot.state.drawn.borrow().recorded;
         let accessed = over.then(|| spot.state.accessed_entities.clone());
+        if over {
+            spot.state.version = self.patching.version(spot.view, spot.state.version);
+        }
+        let patching = &self.patching;
         let states = states_around(
             &mut self.rendered_frame.element_states,
             &spot.path,
@@ -364,6 +368,7 @@ impl Window {
                 let Some(accessed) = &accessed else {
                     return;
                 };
+                around.version = patching.version(around.view, around.version);
                 around.accessed_entities.extend(accessed.iter().copied());
                 let mut drawn = around.drawn.borrow_mut();
                 // What it draws is what it would with the pointer here.

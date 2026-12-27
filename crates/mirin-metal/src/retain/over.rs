@@ -1,18 +1,27 @@
-//! Frames that draw only what was notified, over the last one
-//! (`docs/metal/patch-frame.md`): a hover or a press on a retained subtree.
-//! The root view does not render in them, so what its render does for every
-//! frame that they need is done here.
+//! Frames that draw only what changed, over the last one
+//! (`docs/metal/patch-frame.md`): a hover or a press on a retained subtree,
+//! or a patch that only sets nodes inside some. The root view does not
+//! render in them, so what its render does for every frame that they need
+//! is done here.
 
 use std::time::Instant;
 
 use sumi::{Context, PatchFrame, RetainedDraw, Window};
 
+use super::patch::Bumped;
+use crate::patch::{Applied, Touched};
 use crate::window::RootView;
 
-/// A frame being drawn over the last one: when it began, for the trace.
 #[derive(Default)]
 pub(crate) struct Over {
+    /// When the frame being drawn over the last one began, for the trace.
     began: Option<(Instant, Option<crate::counters::Counted>)>,
+    /// What the patches since the last render changed.
+    changed: Vec<Bumped>,
+    /// Where the nodes they set are. A row that changed is laid out as it
+    /// was if it can be drawn over the last frame, so the lists hear of it
+    /// only when a whole frame is drawn (`settle_rows`).
+    rows: Vec<Vec<usize>>,
 }
 
 /// Whether such frames are drawn (`MIRIN_METAL_PATCH=0` draws each whole,
@@ -36,6 +45,64 @@ pub(crate) fn begin(window: &mut Window, cx: &mut Context<RootView>) {
 }
 
 impl RootView {
+    /// A patch changed nothing but what is drawn of a few nodes inside kept
+    /// subtrees: held until it is known whether those can be drawn alone
+    /// (`notify_changed`). Whether it is held.
+    pub(crate) fn hold_changed(&mut self, applied: &Applied, bumped: Option<Bumped>) -> bool {
+        let Some(bumped) = bumped.filter(|bumped| {
+            enabled()
+                && bumped.innermost.is_some()
+                && applied.touched == Touched::NONE
+                && applied.fields.is_empty()
+        }) else {
+            return false;
+        };
+        self.over.changed.push(bumped);
+        self.over.rows.extend(applied.set_slots.iter().cloned());
+        true
+    }
+
+    /// Have the window draw what the turn's trees changed: the subtrees
+    /// alone, when all of it was held and the last frame drew them.
+    /// `held`: whether all of it was.
+    pub(crate) fn notify_changed(
+        &mut self,
+        held: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = std::mem::take(&mut self.over.changed);
+        let views = || {
+            changed
+                .iter()
+                .flat_map(|bumped| bumped.innermost.iter().flatten().copied())
+        };
+        let alone = held
+            && self.reveals.is_empty()
+            && views().next().is_some()
+            && views().all(|view| window.draws_retained(view));
+        if !alone {
+            self.settle_rows();
+            cx.notify();
+            return;
+        }
+        for (view, version) in changed.iter().flat_map(|bumped| &bumped.versions) {
+            window.patch_retained(*view, *version);
+        }
+        for view in views() {
+            sumi::App::notify(cx, view);
+        }
+    }
+
+    /// The lists forget the heights of the rows held: a whole frame lays
+    /// them out, or the tree is about to change around them.
+    pub(crate) fn settle_rows(&mut self) {
+        let rows = std::mem::take(&mut self.over.rows);
+        if !rows.is_empty() {
+            crate::list::sync_set(&mut self.lists, &self.tree, &rows);
+        }
+    }
+
     fn drawn_over(&mut self, frame: PatchFrame, window: &mut Window, cx: &mut Context<Self>) {
         match frame {
             PatchFrame::Begun => {
@@ -51,6 +118,8 @@ impl RootView {
             }
             PatchFrame::Drawn(subtrees) => {
                 self.layout.hold(false);
+                self.over.rows.clear();
+                self.drawn_generation = self.tree.generation();
                 for _ in 0..subtrees {
                     super::counts::count(RetainedDraw::Built);
                 }

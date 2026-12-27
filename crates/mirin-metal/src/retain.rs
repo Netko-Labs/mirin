@@ -61,6 +61,16 @@ struct Boundary {
     /// Found in the latest sync (and only once).
     seen: bool,
     traits: Traits,
+    /// Whether it was last rendered to keep its length in a scroll view:
+    /// the one thing its parent decides about how it renders (render.rs).
+    keeps_length: bool,
+}
+
+impl Boundary {
+    /// Its version as GPUI is given it.
+    fn drawn_version(&self) -> u64 {
+        self.version * 2 + u64::from(self.keeps_length)
+    }
 }
 
 /// What a subtree holds that decides how its kept drawing may be used.
@@ -312,6 +322,7 @@ impl Boundaries {
             path: path.to_vec(),
             seen: true,
             traits,
+            keeps_length: false,
         };
         self.map.insert(id.to_owned(), boundary);
     }
@@ -376,11 +387,10 @@ pub(crate) fn boundary(
     cx: &mut Context<RootView>,
 ) -> Option<AnyElement> {
     let id = props.id.as_deref()?;
-    let boundary = view.boundaries.get(id)?;
-    // Whether it keeps its length in a scroll view is the one thing its
-    // parent decides about how it renders (render.rs); it is part of its version.
+    let boundary = view.boundaries.map.get_mut(id)?;
     let keeps_length = std::mem::take(&mut view.keeps_length);
-    let version = boundary.version * 2 + u64::from(keeps_length);
+    boundary.keeps_length = keeps_length;
+    let version = boundary.drawn_version();
     let (group, parent) = (boundary.group, view.group);
     let traits = boundary.traits;
     let notified: EntityId = boundary.entity.entity_id();

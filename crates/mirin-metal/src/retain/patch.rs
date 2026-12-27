@@ -3,27 +3,44 @@
 use super::{Boundaries, Traits};
 use crate::patch::{Applied, Document};
 use crate::tree::NodeSpec;
-use sumi::App;
+use sumi::{App, EntityId};
+
+/// The kept subtrees a patch of sets changed.
+#[derive(Default)]
+pub(crate) struct Bumped {
+    /// Each with the version it is of now, as `boundary` gives it.
+    pub(super) versions: Vec<(EntityId, u64)>,
+    /// The innermost around each changed node: drawn anew, they are all that
+    /// is. `None`: a changed node is in none.
+    pub(super) innermost: Option<Vec<EntityId>>,
+}
 
 impl Boundaries {
-    pub(crate) fn sync_patch(&mut self, doc: &Document, applied: Option<&Applied>, cx: &mut App) {
+    /// The subtrees changed, when nothing but their versions did.
+    pub(crate) fn sync_patch(
+        &mut self,
+        doc: &Document,
+        applied: Option<&Applied>,
+        cx: &mut App,
+    ) -> Option<Bumped> {
         if !super::enabled() {
-            return;
+            return None;
         }
         if let Some(applied) = applied {
-            if self.bump_paths(doc, &applied.set_slots).is_some() {
+            if let Some(bumped) = self.bump_paths(doc, &applied.set_slots) {
                 self.synced = doc.generation();
-                return;
+                return Some(bumped);
             }
         }
         // Structural edits, changed traits, a missing path or a rollback.
         self.sync(None, doc, applied.is_some(), cx);
+        None
     }
 
     /// Document only provides paths for sets with stable ids, types, child
     /// lists and list membership. The node counts are consequently unchanged.
     /// Check every changed view's local traits before changing any version.
-    fn bump_paths(&mut self, doc: &Document, slots: &[Vec<usize>]) -> Option<()> {
+    fn bump_paths(&mut self, doc: &Document, slots: &[Vec<usize>]) -> Option<Bumped> {
         if slots.is_empty() || self.synced.checked_add(1) != Some(doc.generation()) {
             return None;
         }
@@ -45,24 +62,37 @@ impl Boundaries {
         }
 
         let previous = self.next;
+        let mut bumped = Bumped {
+            versions: Vec::new(),
+            innermost: Some(Vec::new()),
+        };
         for path in slots {
             let mut node = root;
             let mut remaining = path.iter();
+            let mut innermost = None;
             while let NodeSpec::View { props, children } = node {
                 if let Some(boundary) = props.id.as_deref().and_then(|id| self.map.get_mut(id)) {
                     // Several sets can share ancestors. Change each only once.
+                    let view = boundary.entity.entity_id();
                     if boundary.version <= previous {
                         self.next += 1;
                         boundary.version = self.next;
+                        bumped.versions.push((view, boundary.drawn_version()));
                     }
+                    innermost = Some(view);
                 }
                 let Some(&index) = remaining.next() else {
                     break;
                 };
                 node = &children[index];
             }
+            match (innermost, &mut bumped.innermost) {
+                (Some(view), Some(views)) if !views.contains(&view) => views.push(view),
+                (Some(_), _) => {}
+                (None, _) => bumped.innermost = None,
+            }
         }
-        Some(())
+        Some(bumped)
     }
 }
 

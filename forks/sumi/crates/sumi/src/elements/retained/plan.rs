@@ -136,6 +136,10 @@ impl Drawn {
         (told.prepaint.is_some() || told.paint.is_some() || told.pointer.is_some()).then_some(told)
     }
 
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.prepaint.is_some() && self.paint.is_some()
+    }
+
     /// Nothing is owed to the records inside (their drawings are gone, or
     /// were just put where they are).
     pub(super) fn forget_carried(&mut self) {

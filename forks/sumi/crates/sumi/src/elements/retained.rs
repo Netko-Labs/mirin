@@ -302,6 +302,7 @@ fn each_told_drawn<F: FnMut(&mut Drawn)>(drawn: &mut Drawn, f: &mut F) {
 }
 
 struct RetainedState {
+    view: EntityId,
     version: u64,
     /// Its taffy subtree's root, kept across frames.
     root: LayoutId,
@@ -515,6 +516,7 @@ impl Element for Retained {
                     // The state before goes, and its nodes with it (`Drop`).
                     drop(state);
                     let state = RetainedState {
+                        view,
                         version,
                         root,
                         owned,

@@ -49,6 +49,8 @@ pub(crate) struct Patching {
     known_kept: usize,
     /// The views notified since the last frame.
     notified: Vec<EntityId>,
+    /// The versions their content is now of (`Window::patch_retained`).
+    versions: Vec<(EntityId, u64)>,
     whole: Option<Surroundings>,
     in_a_row: u32,
 }
@@ -71,6 +73,12 @@ impl Patching {
     pub(super) fn hear(&mut self, views: impl Iterator<Item = EntityId>) {
         self.notified.clear();
         self.notified.extend(views);
+    }
+
+    /// The version `view`'s subtree is of once what was notified is drawn.
+    pub(crate) fn version(&self, view: EntityId, drawn: u64) -> u64 {
+        let told = self.versions.iter().rev().find(|(told, _)| *told == view);
+        told.map_or(drawn, |(_, version)| *version)
     }
 
     /// The one drawn subtree `view` names.
@@ -103,6 +111,24 @@ impl Window {
         self.patching.hook = Some(Rc::new(hook));
     }
 
+    /// Whether `view` names a patchable retained subtree the last frame
+    /// drew.
+    pub fn draws_retained(&self, view: EntityId) -> bool {
+        self.patching.hook.is_some()
+            && self
+                .patching
+                .record(view)
+                .is_some_and(|record| record.borrow().is_drawn())
+    }
+
+    /// The content of the retained subtree `view` is now `version`, and all
+    /// that changed since the last frame is in subtrees notified, in it or
+    /// itself: when those are drawn over the last frame, it is of that
+    /// version, and the next whole frame does not build it again.
+    pub fn patch_retained(&mut self, view: EntityId, version: u64) {
+        self.patching.versions.push((view, version));
+    }
+
     fn surroundings(&self) -> Surroundings {
         Surroundings {
             focus: self.focus,
@@ -117,6 +143,7 @@ impl Window {
 
     /// A whole frame was drawn: what the next may be drawn over.
     pub(super) fn note_whole_frame(&mut self) {
+        self.patching.versions.clear();
         if self.patching.hook.is_some() {
             self.patching.whole = Some(self.surroundings());
             self.patching.in_a_row = 0;
@@ -180,6 +207,7 @@ impl Window {
             return false;
         }
 
+        self.patching.versions.clear();
         self.patching.in_a_row += 1;
         self.dirty_views.clear();
         let entities = cx.entities.take_accessed();

@@ -339,6 +339,7 @@ impl RootView {
 
     /// Replace the tree and reconcile input state with it.
     pub(crate) fn set_tree(&mut self, tree: NodeSpec, cx: &mut App) {
+        self.settle_rows();
         // A whole tree: retained subtrees are compared with the old one (retain.rs).
         let old = Rc::clone(self.tree.tree());
         self.tree.replace(tree);
@@ -349,17 +350,23 @@ impl RootView {
 
     /// Change the tree in place (`patch/`) and reconcile input state with
     /// it. On an error the document rolls back and the driver resends the tree.
+    /// Whether it changed only what `notify_changed` may have drawn alone.
     pub(crate) fn apply_patch(
         &mut self,
         ops: Vec<PatchOp>,
         cx: &mut App,
-    ) -> Result<(), PatchError> {
+    ) -> Result<bool, PatchError> {
+        if !ops.iter().all(|op| matches!(op, PatchOp::Set { .. })) {
+            self.settle_rows();
+        }
         let applied = self.tree.apply(ops);
         // A patch: the generations say which retained subtrees changed (retain.rs).
-        self.boundaries
+        let bumped = self
+            .boundaries
             .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
+            Ok(applied) if self.hold_changed(applied, bumped) => return Ok(true),
             Ok(applied) => self.tree_changed(applied, None, cx),
             Err(_) => {
                 // Rolled back: every generation is new, no node is.
@@ -367,7 +374,7 @@ impl RootView {
                 self.tree_changed(&Applied::everything(), Some(&old), cx)
             }
         }
-        applied.map(|_| ())
+        applied.map(|_| false)
     }
 
     /// Bring the renderer's own state (focus, fields, key views, lists,
@@ -577,6 +584,7 @@ impl Render for RootView {
         self.idle.frame_drawn(cx);
         // By where the last frame painted them, before this one moves anything.
         self.reveal_pending(window);
+        self.settle_rows();
         self.layout.begin_frame();
         self.layout.set_scale(window.scale_factor());
         self.say_scale(window.scale_factor());
