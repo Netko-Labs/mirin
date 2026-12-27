@@ -109,19 +109,12 @@ impl WgpuAtlas {
         rewritten
     }
 
-    /// mirin: whether the next frame has something to upload.
+    /// mirin: whether nothing is to be uploaded for the next frame, and no
+    /// other process draws into a texture.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    pub(crate) fn has_uploads(&self) -> bool {
-        !self.0.lock().backend.pending_uploads.is_empty()
-    }
-
-    /// mirin: `before_frame`'s, of a frame that uploads nothing.
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    pub(crate) fn shown_anew(&self) -> Rewritten {
-        Rewritten {
-            external: self.0.lock().backend.external().collect(),
-            ..Default::default()
-        }
+    pub(crate) fn is_still(&self) -> bool {
+        let backend = &self.0.lock().backend;
+        backend.pending_uploads.is_empty() && backend.external().next().is_none()
     }
 
     /// mirin: `get_texture_info`'s, without its view.

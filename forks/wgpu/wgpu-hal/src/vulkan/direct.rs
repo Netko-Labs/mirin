@@ -106,6 +106,8 @@ pub struct DirectFrames {
     sent: u64,
     finished: u64,
     targets: Vec<Target>,
+    /// The depth view known to be in the layout it is drawn with.
+    settled_depth: vk::ImageView,
     /// Nothing says what wgpu-core wrote last, so the first frame after its
     /// own waits for all of it.
     follows_core: bool,
@@ -138,6 +140,7 @@ impl DirectFrames {
             sent: 0,
             finished: 0,
             targets: Vec::new(),
+            settled_depth: vk::ImageView::null(),
             follows_core: true,
             has_updates: false,
         };
@@ -177,13 +180,24 @@ impl DirectFrames {
         if frame <= self.finished {
             return Ok(true);
         }
+        // Mostly all is done long since, and one question says so for every
+        // frame sent.
+        let extension = self.device.extension_fns.timeline_semaphore.as_ref();
+        self.finished = self.fence.get_latest(&self.device.raw, extension)?;
+        if frame <= self.finished {
+            return Ok(true);
+        }
         let timeout = timeout.as_nanos() as u64;
         let is_done = self.device.wait_for_fence(&self.fence, frame, timeout)?;
         if is_done {
-            let extension = self.device.extension_fns.timeline_semaphore.as_ref();
-            self.finished = self.fence.get_latest(&self.device.raw, extension)?;
+            self.finished = self.finished.max(frame);
         }
         Ok(is_done)
+    }
+
+    /// Whether the GPU is known to be done with every frame sent.
+    pub fn is_idle(&self) -> bool {
+        self.finished == self.sent
     }
 
     /// Wait until the GPU is done with every frame sent. wgpu-core's come
@@ -200,6 +214,7 @@ impl DirectFrames {
     ///
     /// - `finish` was called after the last `submit`, and gave `true` or an error.
     pub unsafe fn forget_targets(&mut self) {
+        self.settled_depth = vk::ImageView::null();
         for target in self.targets.drain(..) {
             unsafe {
                 self.device
@@ -310,12 +325,18 @@ impl DirectFrames {
             stages.0 |= TESTS_DEPTH;
             stages.1 |= TESTS_DEPTH;
             let depth_write = vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE;
+            let layout = depth_layout(depth);
+            let is_settled = self.settled_depth == depth.raw;
+            self.settled_depth = depth.raw;
             images.push(
                 image_barrier(depth.raw_texture, vk::ImageAspectFlags::DEPTH)
                     .src_access_mask(depth_write)
                     .dst_access_mask(depth_write | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ)
-                    .old_layout(vk::ImageLayout::UNDEFINED)
-                    .new_layout(depth_layout(depth)),
+                    .old_layout(match is_settled {
+                        true => layout,
+                        false => vk::ImageLayout::UNDEFINED,
+                    })
+                    .new_layout(layout),
             );
         }
         self.barrier(stages, &memory, &images);

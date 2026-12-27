@@ -1,7 +1,8 @@
 //! mirin: frames that need nothing new go round wgpu.
 //!
 //! Most frames change a few primitives: no texture, buffer, pipeline or bind
-//! group is made for them and nothing is uploaded to the atlas. wgpu then
+//! group is made for them, nothing is uploaded to the atlas and no embed's
+//! buffer is shown. wgpu then
 //! spends several times what the driver does on tracking and a second
 //! submission. Such a frame is written and drawn as any other
 //! (`write_scene`, `draw_scene`) but recorded into the fork's `DirectFrames`,
@@ -13,6 +14,7 @@
 //! each finds the resources in the state it left them in.
 
 use super::WgpuRendererCore;
+use crate::wgpu_atlas::Rewritten;
 use crate::wgpu_damage::{Area, Damage};
 use anyhow::{Context as _, Result};
 use ash::vk::{self, Handle as _};
@@ -177,6 +179,10 @@ impl WgpuRendererCore {
         if !frames.ready(PATIENCE)? {
             return Ok(false);
         }
+        if frames.is_idle() {
+            // SAFETY: just asked, which spares `acquire_texture` a wait.
+            unsafe { raw_surface.forget_submissions() };
+        }
         // SAFETY: the surface is configured, and no image of it is acquired.
         let acquired = match unsafe { raw_surface.acquire_texture(Some(PATIENCE), frames.fence()) }
         {
@@ -247,6 +253,7 @@ impl WgpuRendererCore {
     fn is_settled(&mut self, scene: &Scene, [width, height]: [u32; 2]) -> bool {
         if self.direct.frames.is_none()
             || self.lacked_texture
+            || !self.atlas.is_still()
             || width.max(height) > self.max_texture_size
             || !self.resources.instances.fit(scene)
         {
@@ -276,7 +283,7 @@ impl WgpuRendererCore {
                 return false;
             }
         }
-        drawn.len() == known.len() && !self.atlas.has_uploads()
+        drawn.len() == known.len()
     }
 
     /// Write, draw and submit `scene`. What of the image was kept, if any.
@@ -304,10 +311,9 @@ impl WgpuRendererCore {
     ) -> Result<Option<KeptImage>> {
         let [width, height] = target.size;
         recorder.frames.begin()?;
-        let rewritten = self.atlas.shown_anew();
         let depth = self.depth(scene);
         let (mut damage, looks_other) =
-            self.write_scene(scene, &rewritten, target.size, depth, recorder)?;
+            self.write_scene(scene, &Rewritten::default(), target.size, depth, recorder)?;
         if looks_other {
             damage = Damage::Whole;
         }

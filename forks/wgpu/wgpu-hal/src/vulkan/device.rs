@@ -3110,6 +3110,8 @@ impl super::DeviceShared {
     ) -> Result<bool, crate::DeviceError> {
         profiling::scope!("Device::wait");
         match *fence {
+            // mirin: where every timeline begins.
+            super::Fence::TimelineSemaphore(_) if wait_value == 0 => Ok(true),
             super::Fence::TimelineSemaphore(raw) => {
                 let semaphores = [raw];
                 let values = [wait_value];
