@@ -79,7 +79,10 @@ Anything that does not fit gives up: the scratch is dropped and the same
 `draw` goes on as a whole frame, with the spot still dirty. What the host was
 told meanwhile goes too: the layout map takes back where the nodes were
 recorded, and an `onLayout` is sent only once the drawing is in the frame
-(`LayoutMap::hold`, `release`).
+(`LayoutMap::hold`, `release`). A frame drawn over is
+part of the whole one under it, so a subtree one of them visited may still
+move with what it is in when a later one moves that
+(`LayoutState::moved_since`).
 
 ## What takes the old way
 
