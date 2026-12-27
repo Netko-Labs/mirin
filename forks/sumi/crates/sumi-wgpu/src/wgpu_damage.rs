@@ -259,38 +259,53 @@ pub(crate) fn bytes_of<T>(primitives: &[T]) -> &[u8] {
     }
 }
 
+/// Changed primitives, added to a frame's damage.
+///
+/// Where most of what a run of them is clipped to has changed (a list that
+/// scrolled), all of it is taken as damaged and where each one is no longer
+/// asked.
+struct Changed<'a> {
+    damage: &'a mut Damage,
+    count: usize,
+    filled: Option<Extent>,
+}
+
+impl Changed<'_> {
+    #[inline]
+    fn add(&mut self, drawn: &impl Drawn) {
+        let within = drawn.within();
+        if self.filled == Some(within) {
+            return;
+        }
+        self.damage.add_drawn(drawn);
+        self.count += 1;
+        if self.count.is_multiple_of(MANY) && self.damage.fills(within) {
+            self.filled = Some(within);
+        }
+    }
+}
+
 /// Where `new` differs from `old`, in `new`'s indices (empty when nothing
 /// does), adding both frames' pixels there to `damage`.
 ///
 /// Of as many primitives the ones at the same index are compared. When some
 /// came or went, everything between what the frames begin with and what they
 /// end with alike has changed.
-///
-/// Where most of what a run of them is clipped to has changed (a list that
-/// scrolled), all of it is taken as damaged and where each one is no longer
-/// asked.
 pub(crate) fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) -> Range<usize> {
     let start = T::count_alike(old, new);
+    let mut changed = Changed {
+        damage,
+        count: 0,
+        filled: None,
+    };
     if old.len() == new.len() {
         let mut end = start;
         let mut next = start;
-        let mut changed = 0;
-        let mut filled = None;
         while next < new.len() {
             // Neighbours mostly change together.
             while next < new.len() && !old[next].is_same(&new[next]) {
-                changed += 1;
-                if changed % MANY == 0 {
-                    let within = new[next].within();
-                    if filled != Some(within) && damage.fills(within) {
-                        filled = Some(within);
-                    }
-                }
-                for drawn in [&old[next], &new[next]] {
-                    if filled.is_none_or(|filled| filled != drawn.within()) {
-                        damage.add_drawn(drawn);
-                    }
-                }
+                changed.add(&old[next]);
+                changed.add(&new[next]);
                 next += 1;
             }
             end = next;
@@ -304,7 +319,7 @@ pub(crate) fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) -> Ra
         .iter()
         .chain(&new[start..new.len() - alike])
     {
-        damage.add_drawn(drawn);
+        changed.add(drawn);
     }
     // What follows has moved to other indices.
     start..new.len()
