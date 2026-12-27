@@ -98,7 +98,7 @@ The host can save work at three different points.
   Each row supplies its own baseline, glyph substitutions and colours.
 - Sumi verifies the complete raster key on every tile hit. One draw
   holds at most 512 entries. Visible monochrome glyphs in a layer can
-  share a [paint operation](../../forks/sumi/crates/sumi/src/scene/grid.rs).
+  share a [paint operation](../../forks/sumi/crates/sumi/src/scene/sheet.rs).
   Each entry stores bounds, atlas tile, colour and subpixel variant.
   The clip and order belong to the run. Sumi builds the platform sprite
   layout when it batches the run. If every glyph intersects the clip, the
@@ -653,6 +653,59 @@ Each command buffer that samples a page holds its own reference to the
 lease until completion. Dropping a scene during a tab switch or a resize
 therefore cannot let the producer write into a texture still in use.
 The host handles import failure through the [embed protocol](../metal.md#embedded-surfaces-macos).
+
+### Moving what was drawn (2026-12-27)
+
+Scrolling a wall of 2,500 cards ran 13 M instructions a frame, most of them
+to copy last frame's drawing a few pixels on. What a frame repeats is now
+shared or put off:
+
+- **A scene is a list of pieces.** What a frame draws anew goes into its
+  sheet ([sheet.rs](../../forks/sumi/crates/sumi/src/scene/sheet.rs)), which
+  no later frame changes. A retained subtree copied is its
+  [pieces](../../forks/sumi/crates/sumi/src/scene/pieces.rs) copied: which
+  stretch of which sheet, how far it moved, what its draw orders are raised
+  by, which masks it is under. Its primitives are touched once, to write what
+  the renderer reads. A sheet little is left of is let go of, and that little
+  copied. Draw orders inside a subtree are given by how far each primitive or
+  copy may show wherever the subtree goes, not by what shows of it now.
+- **A row that left a virtual list is set aside**
+  ([aside.rs](../../forks/sumi/crates/sumi/src/elements/retained/aside.rs)),
+  under the terms and the budget of one a plain scroll view leaves out, at
+  most 512 in a window. It goes when anything it read is notified, or when
+  its version or what it is laid out under changed. The host's layout map
+  keeps its nodes as long (`PRUNE_EVERY`); a row whose nodes were dropped is
+  drawn anew, which records them.
+- **A drawing under a resting pointer moves**
+  ([pointed.rs](../../forks/sumi/crates/sumi/src/elements/retained/pointed.rs))
+  while the pointer is over the hitboxes in it that were hovered when it was
+  painted. When it comes to others the subtree is drawn anew, as every frame
+  of a scroll did before with the row and the card under the pointer. Never
+  during a drag or a capture, after keys or a touch, or for text with
+  clickable ranges, which reads where the pointer is.
+- **Records inside a moved drawing hear of the move when they are next looked
+  at** (`plan::Carried`), as of where their ranges are. Whole moves at exact
+  scaling add up; before any other, what is owed is told.
+- A dispatch node that takes nothing is a few words to copy, and where most of
+  what changed primitives are clipped to has changed, the renderer takes all
+  of it as damaged.
+
+User-space instructions a step, whole process tree, in millions (a wall of
+2,500 cards, React rows memoised):
+
+| | before | after |
+|---|---|---|
+| Scroll the wall | 12.8 | 4.9 |
+| Scroll a long list | 3.1 | 2.1 |
+| Resize the window | 23.8 | 10.8 |
+
+What is left of the wall's: rows drawn anew because the pointer came to
+another card (a fifth), rows seen for the first time, and writing the
+renderer's lists. Two thirds of a resize is layout.
+
+Mirin-metal's `retain::gpui_tests` compare each of these with drawing
+everything, stacking included, and sumi's `scene::pieces` tests compare what
+a copy writes with what its primitives, copied one by one, do.
 
 ## 4. Order of work
 
