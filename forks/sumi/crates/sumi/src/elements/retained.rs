@@ -76,6 +76,7 @@ use crate::{
     window::{ElementStateScope, ElementStates},
 };
 
+mod aside; // mirin: subtrees that left and may come back.
 mod clip; // mirin: per-recording content mask.
 mod grid;
 mod masks;
@@ -84,6 +85,7 @@ mod plan;
 mod recording;
 mod steady;
 
+pub(crate) use aside::{Aside, Notices};
 pub(crate) use grid::{Grid, is_exact_scale};
 pub(crate) use parked::Parking;
 pub(crate) use plan::Drawn;
@@ -309,6 +311,9 @@ struct RetainedState {
     /// Its nodes can't be built onto again (`rebuild`): made anew the next
     /// time it is laid out.
     remake: bool,
+    /// The entity that names it, where nothing of it needs it in the frame:
+    /// it is set aside when it leaves (`aside`).
+    may_return: Option<EntityId>,
     /// Its elements' states (and with them the retained subtrees' inside)
     /// as last drawn: they stay here while it is copied or left out
     /// (`ElementStateScope`).
@@ -430,6 +435,10 @@ impl Element for Retained {
                 state.settle_states();
             }
             let statics = Statics::of(window);
+            // mirin: it left the frame and is back (`aside`).
+            if state.is_none() {
+                state = window.take_retained_back(global_id, view, version, &statics);
+            }
             let unchanged = state.as_ref().is_some_and(|state| {
                 state.version == version
                     && !state.remake
@@ -500,6 +509,7 @@ impl Element for Retained {
                         states: ElementStates::default(),
                         drawing: Some(drawing),
                         remake: false,
+                        may_return: None,
                     };
                     let layout = RetainedLayout {
                         element: Some(element),
@@ -534,6 +544,7 @@ impl Element for Retained {
             window.with_element_state::<RetainedState, _>(global_id, |state, window| {
                 let mut state =
                     state.expect("a retained subtree is laid out before it is prepainted");
+                state.may_return = (movable && skippable).then_some(view);
                 let mask = window.content_mask();
                 let place = Place::of(root, window);
                 // A view inside it that was notified must be drawn: one left

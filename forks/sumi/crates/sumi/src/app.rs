@@ -932,6 +932,8 @@ pub struct App {
     pub(crate) window_invalidators_by_entity:
         FxHashMap<EntityId, FxHashMap<WindowId, WindowInvalidator>>,
     pub(crate) tracked_entities: FxHashMap<WindowId, FxHashSet<EntityId>>,
+    // mirin: the retained subtrees set aside that read an entity.
+    pub(crate) aside_notices: Rc<RefCell<crate::elements::Notices>>,
     pub(crate) current_window_by_entity: FxHashMap<EntityId, WindowId>,
     #[cfg(any(test, feature = "test-support", debug_assertions))]
     pub(crate) name: Option<&'static str>,
@@ -1026,6 +1028,7 @@ impl App {
                 pending_global_notifications: Default::default(),
                 observers: SubscriberSet::new(),
                 tracked_entities: FxHashMap::default(),
+                aside_notices: Default::default(),
                 window_invalidators_by_entity: FxHashMap::default(),
                 current_window_by_entity: FxHashMap::default(),
                 event_listeners: SubscriberSet::new(),
@@ -3288,6 +3291,7 @@ impl App {
 
     /// Tell GPUI that an entity has changed and observers of it should be notified.
     pub fn notify(&mut self, entity_id: EntityId) {
+        self.aside_notices.borrow_mut().notified(entity_id); // mirin:
         let window_invalidators = mem::take(
             self.window_invalidators_by_entity
                 .entry(entity_id)

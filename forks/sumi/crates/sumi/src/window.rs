@@ -196,6 +196,11 @@ impl WindowInvalidator {
         }
     }
 
+    /// mirin: whether the next draw is to hear of a view `is` holds for.
+    pub(crate) fn awaits(&self, is: impl FnMut(&EntityId) -> bool) -> bool {
+        self.inner.borrow().dirty_views.iter().any(is)
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.inner.borrow().dirty
     }
@@ -1427,6 +1432,7 @@ pub struct Window {
     // kept nodes the frame is.
     pub(crate) retained_binding: usize,
     pub(crate) retained_parking: crate::elements::Parking,
+    pub(crate) retained_aside: crate::elements::Aside,
     pub(crate) retained_nested: Vec<Vec<Rc<RefCell<crate::elements::Drawn>>>>,
     // mirin: the retained subtrees being drawn anew, innermost last, and
     // what their painting rounds (`elements::retained`, step 2).
@@ -2673,6 +2679,7 @@ impl Window {
             retained_detached: 0,
             retained_binding: 0,
             retained_parking: Default::default(),
+            retained_aside: Default::default(),
             retained_nested: Vec::new(),
             retained_recordings: Vec::new(),
             retained_paint_steadiness: Cell::new(None),
@@ -4350,6 +4357,7 @@ impl Window {
                 );
             }
         }
+        self.set_aside_retained(cx); // mirin: rows a list scrolled out.
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();
 
