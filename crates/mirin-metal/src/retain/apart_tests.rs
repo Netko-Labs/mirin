@@ -47,3 +47,38 @@ fn a_box_with_no_room_for_its_border_does_not_draw_it(cx: &mut TestAppContext) {
         {"type":"view","props":{"id":"around","height":9.5}}}]}"#;
     assert_as_opened(cx, tree, &[squeezed]);
 }
+
+/// Opacity is set around drawing, not around layout: a subtree drawn again
+/// under one finds the subtrees inside it as they were laid out.
+#[sumi::test]
+fn what_is_drawn_again_under_an_opacity_is_built_onto_its_nodes(cx: &mut TestAppContext) {
+    let dot = |id: &str| {
+        format!(
+            r##"{{"type":"view","props":{{"id":"{id}","height":9,"background":"#22c55e"}}}}"##
+        )
+    };
+    let tree = format!(
+        r#"{{"type":"view","props":{{"id":"root"}},"children":[
+        {{"type":"view","props":{{"id":"faded","opacity":0.5,"padding":4}},"children":[
+          {{"type":"view","props":{{"id":"row","padding":4}},"children":[
+            {{"type":"view","props":{{"id":"card","padding":4}},"children":[{},{},{}]}}]}}]}}]}}"#,
+        dot("a"),
+        dot("b"),
+        dot("c"),
+    );
+    let (view, window) = open(cx, parse_tree(&tree).expect("the tree parses"), 1.0);
+    shown(&view, window, FAR);
+    let taller = r##"{"patch":[{"op":"set","id":"a","node":{"type":"view","props":
+        {"id":"a","height":12,"background":"#22c55e"}}}]}"##;
+    window.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            let ops = parse_patch(taller).expect("the patch parses");
+            view.apply_patch(ops, cx).expect("the patch applies");
+        })
+    });
+    let away = shown(&view, window, FAR);
+    sumi::take_built_apart();
+    // Over a drawing, the pointer has it drawn again.
+    assert!(away == shown(&view, window, (20.0, 20.0)));
+    assert_eq!(sumi::take_built_apart(), 0);
+}
