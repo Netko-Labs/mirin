@@ -68,8 +68,8 @@ notify that view alone (`draw_field`, `draw_live`).
   frame that draws the field without a caret ends the blink.
 
 A field shifts its text to its caret as it is placed (`follow.rs`), so a
-letter is one frame, and the driver's answer to it (the count beside it, the
-text as it saw it) another, or the same when it comes before that is drawn.
+letter is one frame, with the driver's answer to it (the count beside it, the
+text as it saw it) in it when that comes in time (`answer.rs`), else after it.
 
 ## When it does not fit
 
@@ -134,9 +134,8 @@ with rows moved and set aside and layouts kept (`engine.md`) in both:
 | pick | 4.52 M | 1.75 M |
 | a typed letter | 6.27 M | 1.93 M |
 
-A letter's two frames (its own, and the driver's answer) are both drawn over
-the last. Of it, a quarter is shaping the field's text, which is one word that
-grows to 150 letters there. Three things outside patch frames are in these
+A letter and the driver's answer to it are one frame there. A quarter of it is
+shaping the field's text, one word that grows to 150 letters. Three things outside patch frames are in these
 numbers: a glyph is hinted once for its four places in a pixel
 (`sumi-wgpu`, `outlines.rs`), hitboxes far from the pointer are not clipped to
 be left out, and a scene's batches are searched for (`scene/batches.rs`).
