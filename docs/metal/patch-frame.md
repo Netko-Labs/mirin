@@ -61,6 +61,9 @@ Anything that does not fit gives up: the scratch is dropped and the same
 `retain/over_tests.rs` takes 250 random steps (moves, presses, sets, texts of
 another width) at 1, 1.25, 1.5 and 2, and compares each frame's drawing, what
 it paints over what, layout and events with a window that draws all whole.
+`retain/over_wide_tests.rs` does the same on a page with scroll views, shadows,
+icons and clips, any prop of any node set, against a host with patch frames
+off, and checks the accessibility tree kept across them.
 
 ## What it costs
 

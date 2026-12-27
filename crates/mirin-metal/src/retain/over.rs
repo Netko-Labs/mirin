@@ -4,6 +4,7 @@
 //! render in them, so what its render does for every frame that they need
 //! is done here.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use sumi::{Context, PatchFrame, RetainedDraw, Window};
@@ -21,7 +22,7 @@ pub(crate) struct Over {
     /// Where the nodes they set are. A row that changed is laid out as it
     /// was if it can be drawn over the last frame, so the lists hear of it
     /// only when a whole frame is drawn (`settle_rows`).
-    rows: Vec<Vec<usize>>,
+    pub(super) rows: BTreeSet<Vec<usize>>,
 }
 
 /// Whether such frames are drawn (`MIRIN_METAL_PATCH=0` draws each whole,
@@ -38,7 +39,6 @@ fn enabled() -> bool {
 #[cfg(test)]
 thread_local! {
     static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static NOTHING_KEPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static DRAWN_OVER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -59,20 +59,6 @@ impl Drop for DrawnWhole {
     fn drop(&mut self) {
         WHOLE.set(false);
     }
-}
-
-/// Run `f`, in which windows find no subtree to keep.
-#[cfg(test)]
-pub(super) fn keeping_nothing<R>(f: impl FnOnce() -> R) -> R {
-    NOTHING_KEPT.set(true);
-    let result = f();
-    NOTHING_KEPT.set(false);
-    result
-}
-
-#[cfg(test)]
-pub(super) fn keeps_nothing() -> bool {
-    NOTHING_KEPT.get()
 }
 
 /// The frames drawn over the last one since the last call.
@@ -149,6 +135,7 @@ impl RootView {
     pub(crate) fn settle_rows(&mut self) {
         let rows = std::mem::take(&mut self.over.rows);
         if !rows.is_empty() {
+            let rows: Vec<_> = rows.into_iter().collect();
             crate::list::sync_set(&mut self.lists, &self.tree, &rows);
         }
     }

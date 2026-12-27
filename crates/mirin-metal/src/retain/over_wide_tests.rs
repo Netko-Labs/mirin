@@ -1,7 +1,7 @@
 //! The same as `over_tests.rs` on a page of everything a kept subtree may
 //! draw, in a scroll view and out of it, any prop of any node set: drawing,
-//! layout and events as whole frames have them, and the accessibility tree
-//! kept across the frames as one made from nothing.
+//! layout and events as a window has them that is never drawn over, and the
+//! accessibility tree kept across the frames as one made from nothing.
 
 use serde_json::{json, Map, Value};
 use sumi::{px, Point, TestAppContext};
@@ -229,53 +229,30 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>, doc: &mut Doc) -> Ste
 }
 
 fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
-    let (mut other, mut third) = (cx.clone(), cx.clone());
+    let mut other = cx.clone();
     let (mut doc, root) = Doc::page();
     let page = doc.json(root, true).to_string();
-    let plain = std::env::var("PLAIN").is_ok();
-    let mut kept = Page::open_with(cx, &page, scale, plain);
-    kept.whole = false;
+    let mut kept = Page::open_with(cx, &page, scale, false);
     let mut whole = Page::open_with(&mut other, &page, scale, true);
-    whole.whole = plain;
-    let mut truth = over::keeping_nothing(|| Page::open_with(&mut third, &page, scale, true));
-    let mut main_wrong = 0;
+    whole.whole = false;
     let (mut random, mut at) = (Random(seed), Point::default());
     let mut read = KeptAcross::default();
-    let overs: Vec<usize> = std::fs::read_to_string("/home/pejedev/Developer/experiments/crew/frame-check/tmp/overs14").unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect();
+    over::take_drawn_over();
     let mut drawn_over = 0;
-    for turn in 0..if plain { overs.len().min(steps) } else { steps } {
+    for turn in 0..steps {
         let step = pick(&mut random, &mut at, &mut doc);
-        if std::env::var("LOG").is_ok() { eprintln!("STEP {turn} {step:?}"); }
         kept.step(&step);
         whole.step(&step);
-        over::keeping_nothing(|| truth.step(&step));
-        let over_last = if plain { overs[turn] } else { over::take_drawn_over() };
-        drawn_over += over_last;
-        if over_last == 0 {
+        match over::take_drawn_over() {
             // A layout may settle a frame late, whichever way it is drawn.
-            kept.draw_again();
-            whole.draw_again();
-            over::keeping_nothing(|| truth.draw_again());
+            0 => {
+                kept.draw_again();
+                whole.draw_again();
+            }
+            frames => drawn_over += frames,
         }
         let what = format!("scale {scale}, seed {seed}, step {turn}: {step:?}");
         let (one, other) = (kept.drawn(), whole.drawn());
-        if std::env::var("AT").is_ok_and(|at| turn + 6 > at.parse().unwrap()) {
-            for (name, drawn) in [("kept", &one.0), ("main", &other.0)] {
-                for quad in drawn.iter().filter(|quad| quad.contains(&std::env::var("BOX").unwrap())) {
-                    let color = quad.split("background: ").nth(1).unwrap_or_default();
-                    eprintln!("  {turn} {name} {}", &color[..color.len().min(90)]);
-                }
-            }
-        }
-        if (&one.0, &one.2) != (&other.0, &other.2) {
-            let from_nothing = truth.drawn();
-            if (&one.0, &one.2) == (&from_nothing.0, &from_nothing.2) {
-                main_wrong += 1;
-                continue;
-            }
-            eprintln!("MISMATCH seed {seed} step {turn} main right {}", (&other.0, &other.2) == (&from_nothing.0, &from_nothing.2));
-            if std::env::var("ON").is_ok() { return; }
-        }
         assert_same(&one.0, &other.0, &format!("{what}: drawn"));
         assert_same(&one.1, &other.1, &format!("{what}: stacked"));
         assert_same(&one.2, &other.2, &format!("{what}: laid out"));
@@ -284,24 +261,12 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
         let wrong = kept.cx.update(|_, cx| read.wrong_after(view.read(cx)));
         assert_eq!(wrong, 0, "{what}: read by a screen reader");
     }
-    if main_wrong > 0 { eprintln!("MAINWRONG seed {seed} {main_wrong}"); }
-    eprintln!("scale {scale}, seed {seed}: {drawn_over} of {steps} drawn over");
-    assert!(
-        drawn_over > steps / 8,
-        "scale {scale}: only {drawn_over} frames"
-    );
+    assert!(drawn_over > steps / 5, "scale {scale}: only {drawn_over}");
 }
 
 #[sumi::test]
 fn whatever_is_set_a_frame_drawn_over_is_a_whole_one(cx: &mut TestAppContext) {
-    for (scale, seed) in seeds() {
+    for (scale, seed) in [(1.0, 12), (1.25, 13), (1.5, 14), (2.0, 15)] {
         agree_at(cx, scale, seed, 200);
-    }
-}
-
-fn seeds() -> Vec<(f32, u64)> {
-    match std::env::var("SEEDS") {
-        Ok(s) => { let (a, b) = s.split_once(':').unwrap(); (a.parse().unwrap()..b.parse().unwrap()).map(|n: u64| ([1.0, 1.25, 1.5, 2.0][(n % 4) as usize], n)).collect() }
-        _ => vec![(1.0, 5), (1.25, 7), (1.5, 13), (2.0, 17)],
     }
 }

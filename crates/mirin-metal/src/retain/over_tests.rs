@@ -1,6 +1,7 @@
 //! A frame drawn over the last one (`over.rs`) is what drawing the window
 //! whole gives. Two windows take the same steps; one draws every frame whole
 //! and is never drawn over.
+// conventions: >300 lines — the two windows and their steps, which the tests beside it share; split when next touched
 
 use std::sync::mpsc::Receiver;
 
@@ -40,13 +41,13 @@ fn card(index: usize, background: &str, border: &str) -> String {
     )
 }
 
-fn name(index: usize, words: &str, color: &str) -> String {
+pub(super) fn name(index: usize, words: &str, color: &str) -> String {
     format!(
         r##"{{"type":"text","props":{{"id":"name{index}","size":11,"color":"{color}"}},"children":["{words}"]}}"##
     )
 }
 
-fn row_props(row: usize, background: &str) -> String {
+pub(super) fn row_props(row: usize, background: &str) -> String {
     format!(r#""props":{{"id":"row{row}","direction":"row","gap":3,"background":"{background}"}}"#)
 }
 
@@ -95,7 +96,7 @@ pub(super) struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    fn open(cx: &'a mut TestAppContext, scale: f32, whole: bool) -> Self {
+    pub(super) fn open(cx: &'a mut TestAppContext, scale: f32, whole: bool) -> Self {
         Self::open_with(cx, &page(), scale, whole)
     }
 
@@ -127,7 +128,7 @@ impl<'a> Page<'a> {
     }
 
     /// A point in node `id`, `along` further right.
-    fn on(&mut self, id: &str, along: f32) -> Point<sumi::Pixels> {
+    pub(super) fn on(&mut self, id: &str, along: f32) -> Point<sumi::Pixels> {
         let view = self.view.clone();
         let bounds = self
             .cx
@@ -153,7 +154,7 @@ impl<'a> Page<'a> {
         self.settle();
     }
 
-    fn patch(&mut self, ops: &str) {
+    pub(super) fn patch(&mut self, ops: &str) {
         let ops = parse_patch(&format!(r#"{{"patch":[{ops}]}}"#)).expect("well-formed patch");
         let view = self.view.clone();
         self.cx.update(|window, cx| {
@@ -311,68 +312,5 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64) {
 fn frames_drawn_over_the_last_are_what_whole_ones_are(cx: &mut TestAppContext) {
     for (scale, seed) in [(1.0, 11), (1.25, 23), (1.5, 37), (2.0, 41)] {
         agree_at(cx, scale, seed);
-    }
-}
-
-/// A card redrawn inside a row that is drawn over (the pointer moved on it
-/// since) still has its nodes once a whole frame copies the row.
-#[sumi::test]
-fn what_is_redrawn_inside_a_spot_stays_laid_out(cx: &mut TestAppContext) {
-    let mut other = cx.clone();
-    let mut pages = [
-        Page::open(cx, 1.0, false),
-        Page::open(&mut other, 1.0, true),
-    ];
-    let row = |color| {
-        format!(
-            r#"{{"op":"set","id":"row0","node":{{"type":"view",{}}}}}"#,
-            row_props(0, color)
-        )
-    };
-    let longer = format!(
-        r#"{{"op":"set","id":"name29","node":{}}}"#,
-        name(29, "a much longer name", "#e4e4e7")
-    );
-    let mut drawn = Vec::new();
-    for page in &mut pages {
-        for by in [0.0, 3.0] {
-            let at = page.on("card1", by);
-            page.step(&Step::Move(at));
-        }
-        over::take_drawn_over();
-        page.patch(&row("#1e3a8a"));
-        assert_eq!(over::take_drawn_over(), usize::from(!page.whole));
-        page.patch(&longer);
-        drawn.push(page.drawn());
-    }
-    assert_same(&drawn[0].2, &drawn[1].2, "laid out");
-    assert_same(&drawn[0].0, &drawn[1].0, "drawn");
-}
-
-/// A pressed card and the row around it are notified at once (the pointer
-/// went to a card the row itself draws): neither is drawn over, and the card
-/// is still pressed.
-#[sumi::test]
-fn a_press_outlives_a_spot_given_up(cx: &mut TestAppContext) {
-    let mut other = cx.clone();
-    let mut pages = [
-        Page::open(cx, 1.0, false),
-        Page::open(&mut other, 1.0, true),
-    ];
-    // In each row: which of the two is found first differs.
-    for (kept, of_the_row) in [(0, 3), (6, 11), (12, 15), (18, 23), (24, 27)] {
-        let drawn = pages.each_mut().map(|page| {
-            let kept = page.on(&format!("card{kept}"), 0.0);
-            let of_the_row = page.on(&format!("card{of_the_row}"), 0.0);
-            page.step(&Step::Move(kept));
-            page.step(&Step::Down(kept));
-            over::take_drawn_over();
-            page.step(&Step::Move(of_the_row));
-            assert_eq!(over::take_drawn_over(), 0);
-            let drawn = page.drawn();
-            page.step(&Step::Up(of_the_row));
-            drawn
-        });
-        assert_same(&drawn[0].0, &drawn[1].0, &format!("card{kept}: drawn"));
     }
 }

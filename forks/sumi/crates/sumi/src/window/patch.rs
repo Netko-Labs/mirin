@@ -78,7 +78,7 @@ impl Patching {
 
     /// The version `view`'s subtree is of once what was notified is drawn.
     pub(crate) fn version(&self, view: EntityId, drawn: u64) -> u64 {
-        let told = self.versions.iter().rev().find(|(told, _)| *told == view);
+        let told = self.versions.iter().find(|(told, _)| *told == view);
         told.map_or(drawn, |(_, version)| *version)
     }
 
@@ -127,7 +127,12 @@ impl Window {
     /// itself: when those are drawn over the last frame, it is of that
     /// version, and the next whole frame does not build it again.
     pub fn patch_retained(&mut self, view: EntityId, version: u64) {
-        self.patching.versions.push((view, version));
+        // A window not drawn for long (hidden) is told again and again.
+        let versions = &mut self.patching.versions;
+        match versions.iter_mut().find(|(told, _)| *told == view) {
+            Some(told) => told.1 = version,
+            None => versions.push((view, version)),
+        }
     }
 
     /// An element of `view` was pressed or let go; `styled`: that shows.
