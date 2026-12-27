@@ -7,6 +7,7 @@
 //! after the paint the shift is checked against where the caret landed, and
 //! a change draws again. A text that fits is never shifted: where it sits
 //! (the left, or the right with `textAlign: "right"`) is the layout's.
+// conventions: >300 lines — one shift, how it is found and its tests; split when next touched
 
 use std::cell::Cell;
 use std::rc::Rc;
