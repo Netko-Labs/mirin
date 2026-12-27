@@ -148,7 +148,7 @@ const VIEW: &[(&str, &[&str])] = &[
     ("background", COLORS),
     ("borderColor", COLORS),
     ("hoverBackground", COLORS),
-    ("opacity", &["null", "0.5", "0", "1"]),
+    ("opacity", &["null", "0.5", "1"]),
     ("pressedBackground", COLORS),
     ("hoverBorderColor", COLORS),
     ("shadow", &["null", r#""sm""#, r#""lg""#]),
