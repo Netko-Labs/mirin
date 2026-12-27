@@ -179,7 +179,7 @@ impl RootView {
                 for _ in 0..subtrees {
                     super::counts::count(RetainedDraw::Built);
                 }
-                if self.caret_blink.is_drawn() {
+                if self.caret_blink.is_known() {
                     self.caret_wake.set(self.caret_blink.end(), cx);
                 }
                 self.frame_drawn_over(window, cx);

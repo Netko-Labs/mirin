@@ -88,6 +88,12 @@ impl Scene {
         fade.quad = Some(earlier + later);
     }
 
+    pub(crate) fn fading_caret(&self) -> Option<String> {
+        let quad = &self.quads[self.caret.as_ref()?.quad?];
+        let (at, mask) = (quad.bounds, &quad.content_mask);
+        Some(format!("bounds: {at:?}, content_mask: {mask:?}"))
+    }
+
     /// Only an ending fade needs to reconsider the scene's presentation cadence.
     pub(crate) fn advance_caret(&mut self, now: Instant) -> bool {
         let Some(fade) = &self.caret else {

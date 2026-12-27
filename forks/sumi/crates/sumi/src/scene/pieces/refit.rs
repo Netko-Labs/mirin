@@ -35,6 +35,8 @@ pub(crate) struct Refit {
     polychrome_sprites: Moves<PolychromeSprite>,
     /// Which of the new quads is a caret that fades.
     caret: Option<usize>,
+    /// Whether the caret that fades in the scene goes with the old drawing.
+    ends_fade: bool,
 }
 
 /// What a drawing shows.
@@ -385,6 +387,11 @@ impl Scene {
                 piece.sheet = place as u32;
             }
         }
+        let ends_fade = self.caret.as_ref().is_some_and(|fade| {
+            let is_in = |piece: &Piece| piece.ops.contains(&fade.operation);
+            old.iter()
+                .any(|piece| piece.sheet as usize == fade.sheet && is_in(piece))
+        });
         let fades = drawn.caret.is_some();
         let quads = moves(was.quads, now.quads, &self.quads, fades)?;
         let caret = match drawn.caret.as_ref().and_then(|fade| fade.quad) {
@@ -422,11 +429,13 @@ impl Scene {
                 false,
             )?,
             caret,
+            ends_fade,
         })
     }
 
     /// Put in what `refit` found of `drawn`.
     pub(crate) fn put_refit(&mut self, mut refit: Refit, drawn: &mut Scene) {
+        self.caret.take_if(|_| refit.ends_fade);
         if let Some(fade) = &mut self.caret {
             match fade.quad.and_then(|quad| refit.quads.moved(quad)) {
                 Some(quad) => fade.quad = Some(quad),

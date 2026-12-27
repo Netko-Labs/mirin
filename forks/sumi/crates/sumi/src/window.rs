@@ -4942,6 +4942,13 @@ impl Window {
         self.rendered_frame.scene.stacking()
     }
 
+    /// mirin: the caret that fades in the last frame drawn, as in
+    /// `last_scene_drawn` (for tests).
+    #[doc(hidden)]
+    pub fn last_scene_fading_caret(&self) -> Option<String> {
+        self.rendered_frame.scene.fading_caret()
+    }
+
     fn frame_drawn(frame: &Frame) -> Vec<String> {
         let mut drawn = frame.scene.describe();
         drawn.extend(

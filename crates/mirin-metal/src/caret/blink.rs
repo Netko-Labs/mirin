@@ -210,6 +210,8 @@ pub(crate) struct Blink {
     since: Option<Instant>,
     /// What the caret drawn this frame needs next.
     next: Option<Next>,
+    /// Whether this frame drew the fields around it anew, caret or none.
+    is_known: bool,
 }
 
 impl Blink {
@@ -217,6 +219,7 @@ impl Blink {
     pub(crate) fn begin(&mut self) {
         self.this_frame = None;
         self.next = None;
+        self.is_known = false;
     }
 
     /// A key came in, or a press in a field: steady, and blinking again later.
@@ -231,6 +234,7 @@ impl Blink {
             self.since = Some(now);
         }
         self.this_frame = Some(place);
+        self.is_known = true;
         let since = *self.since.get_or_insert(now);
         let (opacity, next) = opacity(now.saturating_duration_since(since), mode);
         self.next = Some(match next {
@@ -246,9 +250,15 @@ impl Blink {
         }
     }
 
-    /// Whether this frame drew one.
-    pub(crate) fn is_drawn(&self) -> bool {
-        self.this_frame.is_some()
+    /// The fields where it was last drawn are drawn anew.
+    pub(crate) fn look(&mut self) {
+        self.is_known = true;
+    }
+
+    /// Whether this frame says if a caret shows: one that draws other parts
+    /// of the window over the last leaves it as it was.
+    pub(crate) fn is_known(&self) -> bool {
+        self.is_known
     }
 
     /// The frame is built: what the caret needs next (delays from now).

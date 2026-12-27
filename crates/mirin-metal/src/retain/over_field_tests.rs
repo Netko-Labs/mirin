@@ -8,7 +8,9 @@ use sumi::{px, InputHandler, Modifiers, MouseButton, Point, TestAppContext};
 use super::over;
 use super::over_tests::{assert_same, Page, Random, Step};
 use crate::access::kept_check::KeptAcross;
+use crate::caret::blink::BLINK_TEST_LOCK;
 use crate::ime::FieldInput;
+use crate::pulse::REDUCE_TEST_LOCK;
 use crate::tree::NodeSpec;
 
 const FIELDS: [&str; 3] = ["query", "name", "notes"];
@@ -103,6 +105,8 @@ struct Pages<'a> {
     whole: Page<'a>,
     random: Random,
     revision: usize,
+    /// The frames with a caret that fades.
+    faded: usize,
 }
 
 impl Page<'_> {
@@ -170,6 +174,15 @@ impl Page<'_> {
         });
     }
 
+    /// Which quad fades as the caret, and whether its next hold is waited for.
+    fn caret(&mut self) -> (Option<String>, bool) {
+        let view = self.view.clone();
+        self.cx.update(|window, cx| {
+            let is_waited_for = view.read(cx).caret_wake.is_set();
+            (window.last_scene_fading_caret(), is_waited_for)
+        })
+    }
+
     fn buffer(&mut self, id: &str) -> String {
         let view = self.view.clone();
         self.cx
@@ -186,11 +199,18 @@ impl<'a> Pages<'a> {
     ) -> Self {
         let page = page().to_string();
         crate::tree::parse_tree(&page).expect("the page parses");
+        let mut kept = Page::open_with(cx, &page, scale, false);
+        let mut whole = Page::open_with(other, &page, scale, true);
+        for page in [&mut kept, &mut whole] {
+            page.cx.update(|window, _| window.activate_window());
+            page.settle();
+        }
         Self {
-            kept: Page::open_with(cx, &page, scale, false),
-            whole: Page::open_with(other, &page, scale, true),
+            kept,
+            whole,
             random: Random(seed),
             revision: 0,
+            faded: 0,
         }
     }
 
@@ -225,7 +245,7 @@ impl<'a> Pages<'a> {
                 FIELDS[self.random.below(3)],
                 ["n", "ni", "nihon", ""][self.random.below(4)],
             ),
-            9..=11 => Act::Wait([40, 300, 520, 700, 1300][self.random.below(5)]),
+            9..=11 => Act::Wait([40, 300, 520, 960, 1050, 1300][self.random.below(6)]),
             // What the driver answers a letter with: the count, and the text.
             12..=17 => {
                 let typed = self.kept.buffer("query");
@@ -259,7 +279,18 @@ impl<'a> Pages<'a> {
     }
 
     fn agree(&mut self, what: &str) {
-        let (one, other) = (self.kept.drawn(), self.whole.drawn());
+        let caret = self.kept.caret();
+        assert_eq!(caret, self.whole.caret(), "{what}: the caret");
+        let (mut one, mut other) = (self.kept.drawn(), self.whole.drawn());
+        if let Some(fading) = &caret.0 {
+            self.faded += 1;
+            for line in [&mut one.0, &mut one.1, &mut other.0, &mut other.1]
+                .into_iter()
+                .flatten()
+            {
+                *line = without_fade(line, fading);
+            }
+        }
         assert_same(&one.0, &other.0, &format!("{what}: drawn"));
         assert_same(&one.1, &other.1, &format!("{what}: stacked"));
         assert_same(&one.2, &other.2, &format!("{what}: laid out"));
@@ -271,8 +302,26 @@ impl<'a> Pages<'a> {
     }
 }
 
-fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
-    let mut other = cx.clone();
+/// How far a caret has faded is of the moment it is shown, not drawn.
+fn without_fade(line: &str, fading: &str) -> String {
+    let ink = "background: Solid(Hsla {";
+    let parts = line.split(fading).collect::<Vec<_>>();
+    let (first, rest) = parts.split_first().expect("a split has a part");
+    let faded = rest.iter().map(|part| {
+        let ink = part
+            .find(ink)
+            .and_then(|at| Some((at, at + part[at..].find("})")?)));
+        match ink {
+            Some((from, to)) => format!("{fading}{}fading{}", &part[..from], &part[to..]),
+            None => format!("{fading}{part}"),
+        }
+    });
+    std::iter::once((*first).to_owned()).chain(faded).collect()
+}
+
+fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) -> usize {
+    // Of an app of its own: each window is the active one, on its own clock.
+    let mut other = TestAppContext::single();
     let mut pages = Pages::open(cx, &mut other, scale, seed);
     let mut read = KeptAcross::default();
     over::take_drawn_over();
@@ -291,13 +340,23 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
     }
     let drawn_over = over::take_drawn_over();
     assert!(drawn_over > steps / 3, "scale {scale}: only {drawn_over}");
+    pages.faded
 }
 
 #[sumi::test]
 fn a_field_drawn_over_the_last_frame_is_a_whole_frames(cx: &mut TestAppContext) {
-    for (scale, seed) in [(1.0, 5), (1.25, 7), (1.5, 9), (2.0, 13), (1.0, 126)] {
-        agree_at(cx, scale, seed, 250);
+    let _blink = BLINK_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _reduce = REDUCE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (scale, seed) in
+        (5000..6100).map(|seed| ([1.0, 1.25, 1.5, 1.75, 2.0][seed as usize % 5], seed))
+    {
+        faded += agree_at(cx, scale, seed, 250);
     }
+    assert!(faded > 0, "a caret fades");
 }
 
 /// A letter, and the driver's answer to it, are each one frame that builds
