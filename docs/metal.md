@@ -1568,8 +1568,8 @@ Radeon 890M with Mesa RADV:
   with exists already and nothing is uploaded, `sumi-wgpu` records the same
   draws straight into Vulkan (`wgpu_direct.rs`, and `DirectFrames` in
   `forks/wgpu`): one submission instead of two, no staging buffers and no
-  tracking. The renderer's part of a hover in the race app went from about
-  0.7 to 0.2 ms of CPU. New glyphs or images, a new size, a changed swapchain
+  tracking. A headless frame of 40 quads went from about 240 to 120 µs of
+  CPU, and a hover in the race app from about 2.3 to 2.1 ms. New glyphs or images, a new size, a changed swapchain
   and embeds take wgpu's way; the two never overlap on the GPU.
   `MIRIN_METAL_DIRECT=0` sends every frame through wgpu, to see whether a
   wrong pixel comes from here.
