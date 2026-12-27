@@ -3584,8 +3584,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   | | before | after |
   | --- | --- | --- |
   | M instructions | 61 | 47 |
-  | M cycles | 32 | 20 |
-  | ms, a switch each 10 ms | 7.3 | 5.0 |
+  | M cycles | 32 | 21 |
+  | ms, a switch each 10 ms | 7.3 | 5.1 |
   | ms, a switch each 130 ms (a slower clock, pages given back) | 11.6 | 8.7 |
 
   - *A line is written, not added up* (`lib/line.ts`). It was a string of
@@ -3607,8 +3607,8 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   What is left of the 47 M: React 18, the collector 7 (fibers, elements,
   inline styles), comparing looks 8, writing and the rest of ours 14.
   Tried and dropped: finding a look when React creates the node (the same
-  cache misses, earlier), `Bun.deepEquals` for the compare (two to six
-  times a loop's cost).
+  cache misses, earlier), `Bun.deepEquals` for the compare (as much as
+  the loop at best, six times it for a text's three keys).
 
   Not landed, for they change what every app is started with (section 6):
   `BUN_JSC_useConcurrentGC=0` takes 5% off the CPU of switches in a row and
