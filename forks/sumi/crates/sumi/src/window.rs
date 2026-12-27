@@ -4362,6 +4362,7 @@ impl Window {
         }
 
         self.layout_engine_mut().begin_whole(); // mirin
+        self.cover_window(); // mirin
         // Restore the previously-used input handler.
         // Place it back into a None slot (left by a previous .take()) so that
         // cached paint_range indices in reuse_paint find the handler at the

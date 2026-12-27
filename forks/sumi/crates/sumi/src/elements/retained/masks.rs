@@ -142,6 +142,15 @@ impl Window {
         }
     }
 
+    /// What is drawn under no mask shows in the window: for what is copied
+    /// into the next frame, or drawn over it later.
+    pub(crate) fn cover_window(&mut self) {
+        let window = Bounds::new(Point::default(), self.viewport_size);
+        let bounds = cover_device(window, self.scale_factor());
+        let cover = ContentMask { bounds };
+        self.next_frame.scene.set_window_cover(cover);
+    }
+
     /// Push the masks of last frame's `range` again (pushed inside a drawing
     /// being copied), under the mask the frame is drawing under, `by` device
     /// pixels (whole ones) on when it moved.
@@ -156,9 +165,7 @@ impl Window {
             outer_clip: outer_mask,
         };
         if map.outer == 0 {
-            self.next_frame.scene.set_window_cover(ContentMask {
-                bounds: cover_device(outer_mask.bounds, scale),
-            });
+            self.cover_window();
         }
         let grid = Grid::new(scale);
         // In the order they were pushed: the one around each is in already.

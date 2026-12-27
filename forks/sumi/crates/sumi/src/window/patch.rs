@@ -9,6 +9,8 @@ use std::rc::Weak;
 use super::*;
 use crate::elements::{Drawn, Spot, is_in_live};
 
+#[cfg(test)]
+mod live_tests;
 mod splice;
 
 type PatchHook = Rc<dyn Fn(PatchFrame, &mut Window, &mut App)>;
