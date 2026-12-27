@@ -126,6 +126,7 @@ impl DispatchNode {
 
     /// Its listeners, taken, and its context, which stays here too: this
     /// frame is asked for it until the next takes its place.
+    #[inline]
     fn hand_over(&mut self) -> Option<Box<Takes>> {
         let taken = self.takes.take()?;
         if let Some(context) = &taken.context {
@@ -357,48 +358,45 @@ impl DispatchTree {
         let (old_start, new_start) = (old_range.start, new_range.start);
         let mut contains_focus = false;
         self.nodes.reserve(old_range.len());
-        for source_node in source
-            .nodes
-            .iter_mut()
-            .skip(old_range.start)
-            .take(old_range.len())
-        {
-            let node_id = DispatchNodeId(self.nodes.len());
-            let copied = node_id.0 - new_start;
-            let parent = match source_node.parent {
-                Some(parent) if parent.0 >= old_start && parent.0 - old_start < copied => {
-                    Some(DispatchNodeId(parent.0 - old_start + new_start))
-                }
-                _ => base,
+        let source = &mut source.nodes[old_range.clone()];
+        for copied in 0..source.len() {
+            let node_id = DispatchNodeId(new_start + copied);
+            // Its place in the range, when it is in it.
+            let inside = |parent: Option<DispatchNodeId>, below: usize| {
+                let index = parent?.0.wrapping_sub(old_start);
+                (index < below).then_some(index)
             };
-            let view_id = source_node.view_id.filter(|view_id| {
-                let mut above = parent.filter(|parent| parent.0 >= new_start);
+            let parent = inside(source[copied].parent, copied);
+            let view_id = source[copied].view_id.filter(|view_id| {
+                let mut above = parent;
                 let enclosing = loop {
-                    let Some(id) = above else {
+                    let Some(index) = above else {
                         break outer_view;
                     };
-                    let node = &self.nodes[id.0];
+                    let node = &source[index];
                     if node.view_id.is_some() {
                         break node.view_id;
                     }
-                    above = node.parent.filter(|parent| parent.0 >= new_start);
+                    above = inside(node.parent, index);
                 };
                 enclosing != Some(*view_id)
             });
-            if source_node.focus_id.is_some() && source_node.focus_id == focus {
-                contains_focus = true;
-            }
-            if let Some(focus_id) = source_node.focus_id {
+            let node = &mut source[copied];
+            if let Some(focus_id) = node.focus_id {
+                contains_focus |= node.focus_id == focus;
                 self.focusable_node_ids.insert(focus_id, node_id);
             }
             if let Some(view_id) = view_id {
                 self.view_node_ids.insert(view_id, node_id);
             }
             self.nodes.push(DispatchNode {
-                takes: source_node.hand_over(),
-                focus_id: source_node.focus_id,
+                takes: node.hand_over(),
+                focus_id: node.focus_id,
                 view_id,
-                parent,
+                parent: match parent {
+                    Some(index) => Some(DispatchNodeId(new_start + index)),
+                    None => base,
+                },
             });
         }
 
