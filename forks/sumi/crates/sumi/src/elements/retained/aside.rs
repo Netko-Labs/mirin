@@ -91,6 +91,8 @@ pub(crate) struct Aside {
     kept: FxHashMap<GlobalElementId, Kept>,
     queue: VecDeque<(GlobalElementId, u64)>,
     next: u64,
+    /// The whole frames drawn.
+    pub(super) frame: u64,
 }
 
 impl Aside {
@@ -175,6 +177,7 @@ impl Window {
             }
         }
         self.retained_aside.evict();
+        self.retained_aside.frame += 1;
     }
 
     /// Leave `state` out where it was drawn, as `Plan::Skip` does; whether
@@ -182,7 +185,11 @@ impl Window {
     fn set_aside(&mut self, state: &mut RetainedState, view: EntityId) -> bool {
         // Notified for this frame, or for the next one while this was drawn.
         let read = |entity: &EntityId| *entity == view || state.accessed_entities.contains(entity);
-        if state.remake || self.dirty_views.iter().any(read) || self.invalidator.awaits(read) {
+        if state.remake
+            || state.unplaced.is_some()
+            || self.dirty_views.iter().any(read)
+            || self.invalidator.awaits(read)
+        {
             return false;
         }
         let (bounds, place) = {

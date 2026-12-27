@@ -321,6 +321,10 @@ struct RetainedState {
     /// The entity that names it, where nothing of it needs it in the frame:
     /// it is set aside when it leaves (`aside`).
     may_return: Option<EntityId>,
+    /// The frame that laid it out and did not place it (a list measures rows
+    /// it does not draw). Its drawing was in the lists of the one before, so
+    /// what it knows of where that is names something else in the next.
+    unplaced: Option<u64>,
     /// Its elements' states (and with them the retained subtrees' inside)
     /// as last drawn: they stay here while it is copied or left out
     /// (`ElementStateScope`).
@@ -442,8 +446,12 @@ impl Element for Retained {
         let patchable = self.patchable;
         let live = self.live;
         window.with_element_state::<RetainedState, _>(global_id, |mut state, window| {
+            let frame = window.retained_aside.frame;
             if let Some(state) = &mut state {
                 state.settle_states();
+                if state.unplaced.replace(frame).is_some_and(|it| it != frame) {
+                    state.drawn.borrow_mut().lose();
+                }
             }
             let statics = Statics::of(window);
             // mirin: it left the frame and is back (`aside`).
@@ -535,6 +543,7 @@ impl Element for Retained {
                         drawing: Some(drawing),
                         remake: false,
                         may_return: None,
+                        unplaced: Some(frame),
                         patch: patchable.then(|| build.clone()),
                     };
                     let layout = RetainedLayout {
@@ -571,6 +580,7 @@ impl Element for Retained {
                 let mut state =
                     state.expect("a retained subtree is laid out before it is prepainted");
                 state.may_return = (movable && skippable).then_some(view);
+                state.unplaced = None;
                 let mask = window.content_mask();
                 let place = Place::of(root, window);
                 // A view inside it that was notified must be drawn: one left

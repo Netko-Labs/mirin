@@ -14,8 +14,7 @@ use crate::{
 };
 
 use super::{
-    Around, Place, Record, Recorded, RetainedState, each_inside, steady::Steadiness, tell_inside,
-    with_states,
+    Around, Place, Record, Recorded, RetainedState, steady::Steadiness, tell_inside, with_states,
 };
 
 /// The deepest a spot may be in other retained subtrees.
@@ -203,7 +202,7 @@ impl Window {
             &path,
             &mut |state| {
                 outer_root.get_or_insert(state.root);
-                settled &= state.drawing.is_none() && !state.remake;
+                settled &= state.drawing.is_none() && !state.remake && state.unplaced.is_none();
             },
         )?;
         let mut holder = states.remove(&own)?;
@@ -212,6 +211,7 @@ impl Window {
             && state.patch.is_some()
             && Rc::ptr_eq(&state.drawn, record)
             && !state.remake
+            && state.unplaced.is_none()
             && state.drawing.is_none()
             && state.statics.scale_factor == self.scale_factor()
             && state.statics.image_caches == 0;
@@ -424,15 +424,7 @@ impl Window {
             drawn.paint = Some(spot.paint.clone());
             drawn.pointer = pointer;
         } else if spot.begun {
-            let mut drawn = spot.state.drawn.borrow_mut();
-            drawn.prepaint = None;
-            drawn.paint = None;
-            drawn.forget_carried();
-            each_inside(&drawn.nested, &mut |inside| {
-                inside.prepaint = None;
-                inside.paint = None;
-                inside.forget_carried();
-            });
+            spot.state.drawn.borrow_mut().lose();
         }
         let recorded = spot.state.drawn.borrow().recorded;
         let accessed = over.then(|| spot.state.accessed_entities.clone());

@@ -205,6 +205,18 @@ impl Drawn {
         self.prepaint.is_some() && self.paint.is_some()
     }
 
+    /// Its drawing is in no frame's lists, nor are the ones inside.
+    pub(super) fn lose(&mut self) {
+        self.prepaint = None;
+        self.paint = None;
+        self.forget_carried();
+        super::each_inside(&self.nested, &mut |inside| {
+            inside.prepaint = None;
+            inside.paint = None;
+            inside.forget_carried();
+        });
+    }
+
     /// Nothing is owed to the records inside (their drawings are gone, or
     /// were just put where they are).
     pub(super) fn forget_carried(&mut self) {
