@@ -132,8 +132,8 @@ fn pair<T: Listed>(old: &T, new: &T, pairs: &mut Vec<(T, T)>) -> Option<bool> {
     Some(!old.draws_same(new))
 }
 
-/// Find where in the sorted `list` the drawing's primitives are and note
-/// what changes. A drawing's primitives of one key went into the list one
+/// Find where in the sorted `list` the primitives of a stretch are and note
+/// what changes. A stretch's primitives of one key went into the list one
 /// after another and the sort is stable, so they are a block of it; two
 /// blocks in the same places can't be told apart.
 fn locate<T: Listed>(pairs: &mut [(T, T)], list: &[T], writes: &mut Vec<(usize, T)>) -> bool {
@@ -325,6 +325,8 @@ impl Scene {
                     if !is_copy {
                         return None;
                     }
+                    // What it shows is in the lists between the rest.
+                    self.locate(&mut pairs, &mut fitted)?;
                     fitted.pieces.push(old);
                     continue;
                 }
@@ -352,20 +354,29 @@ impl Scene {
             fitted.pieces.clear();
             return Some(fitted);
         }
-        macro_rules! locate_all {
-            ($($list:ident),*) => {
-                $(locate(&mut pairs.$list, &self.$list, &mut fitted.$list))&&*
-            };
+        self.locate(&mut pairs, &mut fitted)?;
+        Some(fitted)
+    }
+
+    /// Note where the primitives of a stretch drawn anew go, and forget them.
+    fn locate(&self, pairs: &mut Pairs, fitted: &mut Fitted) -> Option<()> {
+        macro_rules! locate {
+            ($($list:ident),*) => {$(
+                if !locate(&mut pairs.$list, &self.$list, &mut fitted.$list) {
+                    return None;
+                }
+                pairs.$list.clear();
+            )*};
         }
-        locate_all!(
+        locate!(
             shadows,
             quads,
             underlines,
             monochrome_sprites,
             subpixel_sprites,
             polychrome_sprites
-        )
-        .then_some(fitted)
+        );
+        Some(())
     }
 
     /// Put in what `fit` found of `drawn`.
