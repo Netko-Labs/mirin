@@ -35,6 +35,7 @@ pub(crate) fn render_input(
         // `sync_inputs` always runs before render; reaching here is a bug.
         return div().into_any_element();
     };
+    state.drawn_in = view.live;
     let focused = state.focus.is_focused(window);
     if !focused {
         // A composition belongs to the field with the keyboard; the caret
@@ -473,7 +474,7 @@ pub(crate) fn render_input(
     element = element.on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
         // A key in the field: its caret is shown, steady, whatever the key does.
         view.caret_blink.poke(cx.background_executor().now());
-        cx.notify();
+        view.draw_field(&key_id, cx);
         let outcome = {
             let Some(state) = view.inputs.get_mut(&key_id) else {
                 return;
@@ -512,11 +513,9 @@ pub(crate) fn render_input(
                     view.report_change(&key_id);
                 }
                 view.report_selection(&key_id);
-                cx.notify();
             }
             Edit::Moved => {
                 view.report_selection(&key_id);
-                cx.notify();
             }
             Edit::Handled => {}
             Edit::Submitted => {
@@ -566,6 +565,7 @@ fn caret_opacity(
         composing,
     };
     let mode = blink::mode(composing.is_some());
+    view.caret_in = view.live;
     Some(
         view.caret_blink
             .caret(place, cx.background_executor().now(), mode),

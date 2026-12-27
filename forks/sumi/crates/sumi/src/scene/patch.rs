@@ -43,7 +43,7 @@ struct Pairs {
 }
 
 /// A primitive kept in a list sorted by `key` (`Scene::finish`).
-trait Listed: Placed + Copy {
+pub(super) trait Listed: Placed + Copy {
     fn key(&self) -> (DrawOrder, u32);
     fn area(&self) -> (Bounds<ScaledPixels>, ContentMask<ScaledPixels>);
     /// Whether both draw the same, whatever their draw orders.
@@ -132,10 +132,35 @@ fn pair<T: Listed>(old: &T, new: &T, pairs: &mut Vec<(T, T)>) -> Option<bool> {
     Some(!old.draws_same(new))
 }
 
+/// Where in the sorted `list` the primitives of one key a stretch painted
+/// (`old`, `len` of them) are. They went into the list one after another and
+/// the sort is stable, so they are a block of it; two blocks in the same
+/// places can't be told apart.
+pub(super) fn find_block<'a, T: Listed + 'a>(
+    list: &[T],
+    len: usize,
+    old: impl Fn(usize) -> &'a T,
+) -> Option<usize> {
+    let key = old(0).key();
+    let from = list.partition_point(|listed| listed.key() < key);
+    let same = list[from..].partition_point(|listed| listed.key() == key);
+    let first = old(0).area();
+    let mut found = list[from..from + same]
+        .windows(len)
+        .enumerate()
+        .filter(|(_, listed)| {
+            listed[0].area() == first
+                && listed
+                    .iter()
+                    .enumerate()
+                    .all(|(at, listed)| listed.area() == old(at).area())
+        })
+        .map(|(at, _)| from + at);
+    found.next().filter(|_| found.next().is_none())
+}
+
 /// Find where in the sorted `list` the primitives of a stretch are and note
-/// what changes. A stretch's primitives of one key went into the list one
-/// after another and the sort is stable, so they are a block of it; two
-/// blocks in the same places can't be told apart.
+/// what changes.
 fn locate<T: Listed>(pairs: &mut [(T, T)], list: &[T], writes: &mut Vec<(usize, T)>) -> bool {
     pairs.sort_by_key(|(old, _)| old.key());
     for block in pairs.chunk_by(|(one, _), (next, _)| one.key() == next.key()) {
@@ -143,21 +168,7 @@ fn locate<T: Listed>(pairs: &mut [(T, T)], list: &[T], writes: &mut Vec<(usize, 
             continue;
         }
         let key = block[0].0.key();
-        let from = list.partition_point(|listed| listed.key() < key);
-        let same = list[from..].partition_point(|listed| listed.key() == key);
-        let first = block[0].0.area();
-        let mut found = list[from..from + same]
-            .windows(block.len())
-            .enumerate()
-            .filter(|(_, listed)| {
-                listed[0].area() == first
-                    && listed
-                        .iter()
-                        .zip(block)
-                        .all(|(listed, (old, _))| listed.area() == old.area())
-            })
-            .map(|(at, _)| from + at);
-        let (Some(at), None) = (found.next(), found.next()) else {
+        let Some(at) = find_block(list, block.len(), |at| &block[at].0) else {
             return false;
         };
         for (offset, (old, new)) in block.iter().enumerate() {

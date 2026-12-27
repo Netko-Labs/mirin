@@ -70,7 +70,7 @@ impl FieldInput {
                 }
             }
             view.report_selection(&id);
-            cx.notify();
+            view.draw_field(&id, cx);
         });
     }
 

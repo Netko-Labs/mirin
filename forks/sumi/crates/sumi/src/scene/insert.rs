@@ -137,6 +137,13 @@ impl Scene {
         }
     }
 
+    /// Operations that draw nothing, for a drawing put in the place of the
+    /// one before them to draw more (`Retained::live`).
+    pub(crate) fn leave_room(&mut self, count: usize) {
+        self.fresh.ops += count as u32;
+        self.len += count;
+    }
+
     pub(super) fn next_op(&mut self) -> u32 {
         self.fresh.ops += 1;
         self.len += 1;

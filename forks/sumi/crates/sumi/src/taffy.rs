@@ -91,6 +91,10 @@ pub struct TaffyLayoutEngine {
     // its own (`begin_owned`/`end_owned`) and stay until it lets them go
     // (`released`). With nothing retained the tree is cleared whole, as before.
     frame_nodes: Vec<LayoutId>,
+    /// The ones of the last whole frame, kept until the next where a subtree
+    /// may be laid out alone in it (`watch`).
+    last_nodes: Vec<LayoutId>,
+    is_watching: bool,
     owning: Vec<Vec<LayoutId>>,
     owned_count: usize,
     released: std::rc::Rc<std::cell::RefCell<Vec<LayoutId>>>,
@@ -129,6 +133,8 @@ impl TaffyLayoutEngine {
             computed_layouts: FxHashSet::default(),
             layout_bounds_scratch_space: Vec::new(),
             frame_nodes: Vec::new(),
+            last_nodes: Vec::new(),
+            is_watching: false,
             owning: Vec::new(),
             owned_count: 0,
             released: Default::default(),
@@ -142,7 +148,42 @@ impl TaffyLayoutEngine {
         }
     }
 
+    /// mirin: a whole frame begins: what the last left goes.
+    pub(crate) fn begin_whole(&mut self) {
+        if self.last_nodes.is_empty() {
+            return;
+        }
+        self.frame_nodes.append(&mut self.last_nodes);
+        self.free_nodes();
+    }
+
+    /// mirin: a whole frame is over. Its nodes stay while one is watched.
+    pub(crate) fn end_whole(&mut self) {
+        if std::mem::take(&mut self.is_watching) {
+            self.last_nodes.append(&mut self.frame_nodes);
+        }
+        self.clear();
+    }
+
     pub fn clear(&mut self) {
+        if self.last_nodes.is_empty() {
+            self.free_nodes();
+        } else {
+            // mirin: those of a whole frame stay while others are drawn over it.
+            self.free_released();
+            self.taffy
+                .remove_all(self.frame_nodes.drain(..).map(|id| id.0));
+        }
+        self.absolute_layout_bounds.clear();
+        self.absolute_outer_origins.clear();
+        self.computed_layouts.clear();
+        self.detached_origins.clear();
+        self.rounded_origins.clear();
+        self.exact_origins.clear();
+        self.epoch += 1;
+    }
+
+    fn free_nodes(&mut self) {
         // mirin: keep the nodes retained subtrees own; free the frame's own
         // and the ones let go.
         let released = std::mem::take(&mut *self.released.borrow_mut());
@@ -155,13 +196,30 @@ impl TaffyLayoutEngine {
                 .remove_all(self.frame_nodes.iter().chain(&released).map(|id| id.0));
         }
         self.frame_nodes.clear();
-        self.absolute_layout_bounds.clear();
-        self.absolute_outer_origins.clear();
-        self.computed_layouts.clear();
-        self.detached_origins.clear();
-        self.rounded_origins.clear();
-        self.exact_origins.clear();
-        self.epoch += 1;
+    }
+
+    /// mirin: `id` may be laid out anew in the frames drawn over this one
+    /// (`lay_out_as`).
+    pub(crate) fn watch(&mut self, id: LayoutId) {
+        self.taffy.watch(id.0);
+        self.is_watching = true;
+    }
+
+    /// mirin: lay `id` out in the place of `last`, watched in the last whole
+    /// frame. Whether it is where that was and moves nothing around it.
+    pub(crate) fn lay_out_as(
+        &mut self,
+        id: LayoutId,
+        last: LayoutId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        if !self.contains(last) {
+            return false;
+        }
+        self.taffy.set_layout_epoch(self.epoch);
+        let measure = measure_leaf(self.epoch, window, cx);
+        self.taffy.lay_out_as(id.0, last.0, measure)
     }
 
     /// mirin: nodes made from now until `end_owned` belong to a retained
@@ -709,67 +767,7 @@ impl TaffyLayoutEngine {
             .compute_layout_with_measure(
                 id.into(),
                 available_space.into(),
-                |input, _id, node_context, style| {
-                    // mirin: the leaf's first baseline (`set_first_baseline`).
-                    let first_baseline = node_context
-                        .as_ref()
-                        .and_then(|context| context.first_baseline);
-                    let mut output = taffy::compute_leaf_layout(
-                        input,
-                        style,
-                        |_, _| 0.0,
-                        |known_dimensions, available_space| {
-                            let Some(node_context) = node_context else {
-                                return taffy::geometry::Size::default();
-                            };
-
-                            let known_dimensions = Size {
-                                width: known_dimensions.width.map(|e| Pixels(e / scale_factor)),
-                                height: known_dimensions.height.map(|e| Pixels(e / scale_factor)),
-                            };
-
-                            let available_space: Size<AvailableSpace> = available_space.into();
-                            let untransform = |ev: AvailableSpace| match ev {
-                                AvailableSpace::Definite(pixels) => {
-                                    AvailableSpace::Definite(Pixels(pixels.0 / scale_factor))
-                                }
-                                AvailableSpace::MinContent => AvailableSpace::MinContent,
-                                AvailableSpace::MaxContent => AvailableSpace::MaxContent,
-                            };
-                            let available_space = size(
-                                untransform(available_space.width),
-                                untransform(available_space.height),
-                            );
-
-                            // mirin: kept for `end_bind`.
-                            node_context.last = Some((known_dimensions, available_space));
-                            node_context.asked = epoch;
-                            let measured_size: Size<Pixels> = (node_context.measure)(
-                                known_dimensions,
-                                available_space,
-                                window,
-                                cx,
-                            );
-                            node_context.answered(Answer {
-                                known: known_dimensions,
-                                available: available_space,
-                                size: measured_size,
-                            });
-                            // mirin: as measured, unrounded: mirin's default
-                            // build lays text out at its line height's
-                            // fraction and rounds only edges (`layout_bounds`).
-                            size(
-                                measured_size.width.0.max(0.0) * scale_factor,
-                                measured_size.height.0.max(0.0) * scale_factor,
-                            )
-                            .into()
-                        },
-                    );
-                    if first_baseline.is_some() {
-                        output.baselines.first = first_baseline;
-                    }
-                    output
-                },
+                measure_leaf(epoch, window, cx),
             )
             .expect(EXPECT_MESSAGE);
     }
@@ -959,6 +957,77 @@ impl TaffyLayoutEngine {
         let bounds = (snapped_bounds / scale_factor).map(Pixels);
         self.absolute_layout_bounds.insert(id, bounds);
         bounds
+    }
+}
+
+/// mirin: what taffy asks of the leaves of the layout `epoch`.
+fn measure_leaf(
+    epoch: u64,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl FnMut(
+    taffy::LayoutInput,
+    NodeId,
+    Option<&mut NodeContext>,
+    &taffy::style::Style,
+) -> taffy::LayoutOutput {
+    let scale_factor = window.scale_factor();
+    move |input, _id, node_context, style| {
+        // mirin: the leaf's first baseline (`set_first_baseline`).
+        let first_baseline = node_context
+            .as_ref()
+            .and_then(|context| context.first_baseline);
+        let mut output = taffy::compute_leaf_layout(
+            input,
+            style,
+            |_, _| 0.0,
+            |known_dimensions, available_space| {
+                let Some(node_context) = node_context else {
+                    return taffy::geometry::Size::default();
+                };
+
+                let known_dimensions = Size {
+                    width: known_dimensions.width.map(|e| Pixels(e / scale_factor)),
+                    height: known_dimensions.height.map(|e| Pixels(e / scale_factor)),
+                };
+
+                let available_space: Size<AvailableSpace> = available_space.into();
+                let untransform = |ev: AvailableSpace| match ev {
+                    AvailableSpace::Definite(pixels) => {
+                        AvailableSpace::Definite(Pixels(pixels.0 / scale_factor))
+                    }
+                    AvailableSpace::MinContent => AvailableSpace::MinContent,
+                    AvailableSpace::MaxContent => AvailableSpace::MaxContent,
+                };
+                let available_space = size(
+                    untransform(available_space.width),
+                    untransform(available_space.height),
+                );
+
+                // mirin: kept for `end_bind`.
+                node_context.last = Some((known_dimensions, available_space));
+                node_context.asked = epoch;
+                let measured_size: Size<Pixels> =
+                    (node_context.measure)(known_dimensions, available_space, window, cx);
+                node_context.answered(Answer {
+                    known: known_dimensions,
+                    available: available_space,
+                    size: measured_size,
+                });
+                // mirin: as measured, unrounded: mirin's default
+                // build lays text out at its line height's
+                // fraction and rounds only edges (`layout_bounds`).
+                size(
+                    measured_size.width.0.max(0.0) * scale_factor,
+                    measured_size.height.0.max(0.0) * scale_factor,
+                )
+                .into()
+            },
+        );
+        if first_baseline.is_some() {
+            output.baselines.first = first_baseline;
+        }
+        output
     }
 }
 

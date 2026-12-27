@@ -2,12 +2,14 @@
 //! over the last frame (`docs/metal/patch-frame.md`). `Window::draw` tries
 //! it first; what it can't show to be what a whole frame draws, it leaves
 //! to one.
-// conventions: >300 lines — one frame drawn over the last, from its conditions to its splice; split when next touched
+// conventions: >300 lines — one frame drawn over the last, from its conditions to its end; split when next touched
 
 use std::rc::Weak;
 
 use super::*;
-use crate::elements::{Drawn, Spot};
+use crate::elements::{Drawn, Spot, is_in_live};
+
+mod splice;
 
 type PatchHook = Rc<dyn Fn(PatchFrame, &mut Window, &mut App)>;
 
@@ -241,10 +243,24 @@ impl Window {
     }
 
     fn find_spots(&mut self, spots: &mut SmallVec<[Spot; 2]>) -> bool {
-        for view in self.patching.notified.clone() {
-            let Some(record) = self.patching.record(view) else {
-                return false;
-            };
+        let notified = self.patching.notified.clone();
+        let records: Option<Vec<_>> = notified
+            .iter()
+            .map(|view| self.patching.record(*view))
+            .collect();
+        let Some(records) = records else {
+            return false;
+        };
+        let live: SmallVec<[_; 2]> = records
+            .iter()
+            .filter(|record| record.borrow().is_live())
+            .cloned()
+            .collect();
+        for (view, record) in notified.into_iter().zip(records) {
+            // Drawn with the one around it, which builds it as it is now.
+            if !live.is_empty() && is_in_live(&record, &live) {
+                continue;
+            }
             let Some(spot) = self.find_spot(view, &record) else {
                 return false;
             };
@@ -288,14 +304,25 @@ impl Window {
 
         self.invalidator.set_phase(DrawPhase::Paint);
         let mut fitted: SmallVec<[_; 2]> = SmallVec::new();
+        let mut refit = None;
         for spot in spots.iter_mut() {
-            if !self.paint_spot(spot, cx) {
+            if !self.paint_spot(spot, cx) || !self.paint_fits(spot) {
                 return false;
             }
-            let Some(scene) = self.paint_fits(spot) else {
-                return false;
+            // Where one is found in the finished lists holds until another
+            // takes more or less room there.
+            let fits = if spot.live && refit.is_none() {
+                refit = self.scene_refits(spot);
+                refit.is_some()
+            } else {
+                let fit = self.scene_fits(spot);
+                let fits = fit.is_some();
+                fitted.extend(fit);
+                fits
             };
-            fitted.push(scene);
+            if !fits {
+                return false;
+            }
         }
         // Nothing drawn from the root, and nothing put back into the last
         // frame on the way (`RetainedState::unpark`).
@@ -303,21 +330,27 @@ impl Window {
         let apart = next.window_control_hitboxes.is_empty()
             && next.deferred_draws.is_empty()
             && next.tooltip_requests.is_empty()
-            && next.input_handlers.is_empty()
             && next.accessed_element_states.is_empty()
             && next.scene.glass.is_empty()
-            && next.focus.is_none()
+            && next.focus.is_none_or(|focus| self.focus == Some(focus))
             && !next.cached_views
             && self.requested_autoscroll.is_none()
             && self.rendered_sizes() == sizes;
         if !apart {
             return false;
         }
-        self.rendered_frame
-            .scene
-            .put(fitted, &self.next_frame.scene);
+        let scene = &mut self.rendered_frame.scene;
+        scene.put(fitted, &self.next_frame.scene);
+        if let Some(refit) = refit {
+            scene.put_refit(refit, &mut self.next_frame.scene);
+            self.scene_animation_interval
+                .set(scene.animation_frame_interval());
+        }
         for spot in spots {
             self.put_spot(spot);
+        }
+        if !self.next_frame.input_handlers.is_empty() {
+            self.register_input_handler(cx);
         }
         true
     }
@@ -331,137 +364,5 @@ impl Window {
             last.mouse_listeners.len(),
             last.scene.len(),
         ]
-    }
-
-    /// Whether what the spot prepainted has as much in each list as what it
-    /// is to take the place of.
-    fn prepaint_fits(&self, spot: &Spot) -> bool {
-        let counts = |range: &Range<PrepaintStateIndex>| {
-            [
-                range.end.hitboxes_index - range.start.hitboxes_index,
-                range.end.content_masks_index - range.start.content_masks_index,
-                range.end.dispatch_tree_index - range.start.dispatch_tree_index,
-            ]
-        };
-        counts(&spot.prepaint) == counts(&spot.new_prepaint) && {
-            let old = spot.prepaint.start.hitboxes_index..spot.prepaint.end.hitboxes_index;
-            let new = spot.new_prepaint.start.hitboxes_index..spot.new_prepaint.end.hitboxes_index;
-            let old = &self.rendered_frame.hitbox_masks[old];
-            let new = &self.next_frame.hitbox_masks[new];
-            let same = same_mask(spot);
-            let inside = |range: &Range<PrepaintStateIndex>| {
-                range.start.content_masks_index..range.end.content_masks_index
-            };
-            old.iter().zip(new).all(|(old, new)| same(*old, *new))
-                && self.masks_fit(inside(&spot.prepaint), inside(&spot.new_prepaint), spot)
-        }
-    }
-
-    fn masks_fit(&self, old: Range<usize>, new: Range<usize>, spot: &Spot) -> bool {
-        let same = same_mask(spot);
-        self.rendered_frame.content_masks[old]
-            .iter()
-            .zip(&self.next_frame.content_masks[new])
-            .all(|(old, new)| old.given == new.given && same(old.parent, new.parent))
-    }
-
-    /// Where what the spot painted goes in the last frame's scene, if all it
-    /// painted has a place there.
-    fn paint_fits(&mut self, spot: &Spot) -> Option<crate::scene::Fitted> {
-        let counts = |range: &Range<PaintIndex>| {
-            [
-                range.end.content_masks_index - range.start.content_masks_index,
-                range.end.mouse_listeners_index - range.start.mouse_listeners_index,
-                range.end.cursor_styles_index - range.start.cursor_styles_index,
-                #[cfg(any(test, feature = "test-support"))]
-                {
-                    range.end.debug_bounds_index - range.start.debug_bounds_index
-                },
-            ]
-        };
-        let masks = |range: &Range<PaintIndex>| {
-            range.start.content_masks_index..range.end.content_masks_index
-        };
-        let fits = counts(&spot.paint) == counts(&spot.new_paint)
-            && self.masks_fit(masks(&spot.paint), masks(&spot.new_paint), spot);
-        if !fits {
-            return None;
-        }
-        self.rendered_frame.scene.fit(
-            spot.paint.start.scene_index..spot.paint.end.scene_index,
-            &mut self.next_frame.scene,
-            spot.new_paint.start.scene_index..spot.new_paint.end.scene_index,
-            same_mask(spot),
-        )
-    }
-
-    /// Put what the spot drew, found to fit, in the last frame's lists.
-    fn put_spot(&mut self, spot: &Spot) {
-        fn put<T>(old: &mut [T], at: Range<usize>, new: &mut [T], from: usize) {
-            let len = at.len();
-            old[at].swap_with_slice(&mut new[from..from + len]);
-        }
-        let (last, next) = (&mut self.rendered_frame, &mut self.next_frame);
-        let (old, new) = (&spot.prepaint, &spot.new_prepaint);
-        last.dispatch_tree.patch_nodes(
-            old.start.dispatch_tree_index..old.end.dispatch_tree_index,
-            &mut next.dispatch_tree,
-            new.start.dispatch_tree_index,
-        );
-        let (old, new) = (&spot.paint, &spot.new_paint);
-        put(
-            &mut last.mouse_listeners,
-            old.start.mouse_listeners_index..old.end.mouse_listeners_index,
-            &mut next.mouse_listeners,
-            new.start.mouse_listeners_index,
-        );
-        put(
-            &mut last.cursor_styles,
-            old.start.cursor_styles_index..old.end.cursor_styles_index,
-            &mut next.cursor_styles,
-            new.start.cursor_styles_index,
-        );
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            put(
-                &mut last.debug_bounds_records,
-                old.start.debug_bounds_index..old.end.debug_bounds_index,
-                &mut next.debug_bounds_records,
-                new.start.debug_bounds_index,
-            );
-            last.debug_bounds.extend(next.debug_bounds.drain());
-        }
-    }
-}
-
-/// Whether a mask of the last frame and one of the next, each what the spot
-/// drew something under, are the same: pushed in the same turn inside it, or
-/// the one around it (none, in the next).
-fn same_mask(spot: &Spot) -> impl Fn(MaskId, MaskId) -> bool {
-    let turns = |start: usize, end: usize| {
-        move |id: MaskId| {
-            let index = (id as usize).checked_sub(1)?;
-            (start..end).contains(&index).then(|| index - start)
-        }
-    };
-    let old_prepaint = turns(
-        spot.prepaint.start.content_masks_index,
-        spot.prepaint.end.content_masks_index,
-    );
-    let new_prepaint = turns(
-        spot.new_prepaint.start.content_masks_index,
-        spot.new_prepaint.end.content_masks_index,
-    );
-    let old_paint = turns(
-        spot.paint.start.content_masks_index,
-        spot.paint.end.content_masks_index,
-    );
-    let new_paint = turns(
-        spot.new_paint.start.content_masks_index,
-        spot.new_paint.end.content_masks_index,
-    );
-    move |old, new| {
-        let inside = |id| (old_prepaint(id), old_paint(id));
-        inside(old) == (new_prepaint(new), new_paint(new))
     }
 }

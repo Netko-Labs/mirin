@@ -242,6 +242,16 @@ impl DispatchTree {
         start..self.nodes.len()
     }
 
+    /// mirin: whether the nodes in `range` are focused by what the ones
+    /// `drawn` has from `start` on are, one by one.
+    pub(crate) fn focuses_as(&self, range: Range<usize>, drawn: &Self, start: usize) -> bool {
+        let new = drawn.nodes[start..].iter();
+        self.nodes[range]
+            .iter()
+            .zip(new)
+            .all(|(old, new)| old.focus_id == new.focus_id)
+    }
+
     /// mirin: put the nodes `drawn` has from `start` on in the place of the
     /// ones in `range` (`Window::patch_frame`), under the node before them.
     pub(crate) fn patch_nodes(&mut self, range: Range<usize>, drawn: &mut Self, start: usize) {

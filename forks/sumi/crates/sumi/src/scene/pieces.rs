@@ -18,11 +18,13 @@ use std::{ops::Range, rc::Rc};
 mod copy;
 mod measure;
 mod parking;
+mod refit;
 #[cfg(test)]
 mod tests;
 mod write;
 
 pub(crate) use parking::ParkedPieces;
+pub(crate) use refit::Refit;
 pub(super) use write::Writing;
 
 /// The sheet of the frame being drawn, until it is finished.

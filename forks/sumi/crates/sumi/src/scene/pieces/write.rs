@@ -1,8 +1,9 @@
 //! mirin: what shows of a piece, written into the lists the renderer reads.
 
 use super::super::{
-    Bounds, ContentMask, DrawOrder, MonochromeSprite, Point, ScaledPixels, Scene, SpriteAnimation,
-    SpriteAnimationId,
+    Bounds, ContentMask, DrawOrder, MonochromeSprite, PaintSurface, PaintedPath, Point,
+    PolychromeSprite, Quad, ScaledPixels, Scene, Shadow, SpriteAnimation, SpriteAnimationId,
+    SubpixelSprite, Underline,
     sheet::{Item, NONE, Placed, Run, Sheet, Under},
 };
 use super::{Masks, Piece};
@@ -169,40 +170,68 @@ fn holds(outer: &Bounds<ScaledPixels>, inner: &Bounds<ScaledPixels>) -> bool {
         && inner.bottom() <= outer.bottom()
 }
 
+/// The lists the renderer reads.
+pub(super) struct Output<'a> {
+    pub(super) shadows: &'a mut Vec<Shadow>,
+    pub(super) quads: &'a mut Vec<Quad>,
+    pub(super) paths: &'a mut Vec<PaintedPath>,
+    pub(super) underlines: &'a mut Vec<Underline>,
+    pub(super) monochrome_sprites: &'a mut Vec<MonochromeSprite>,
+    pub(super) subpixel_sprites: &'a mut Vec<SubpixelSprite>,
+    pub(super) polychrome_sprites: &'a mut Vec<PolychromeSprite>,
+    pub(super) surfaces: &'a mut Vec<PaintSurface>,
+    pub(super) animations: &'a mut Vec<SpriteAnimation>,
+}
+
+impl Piece {
+    /// Writes what shows of it.
+    pub(super) fn write(
+        &self,
+        sheet: &Sheet,
+        covers: &[ContentMask<ScaledPixels>],
+        output: Output<'_>,
+    ) {
+        let Some(extent) = &self.extent else { return };
+        if self.shown(extent, covers).is_empty() {
+            return;
+        }
+        let reach = extent.bounds + self.by.unwrap_or_default();
+        let around = &covers[self.masks.outer as usize].bounds;
+        let writing = Writing {
+            shows_all: self.by.is_some() && extent.is_plain && holds(around, &reach),
+            ..self.writing(sheet, covers)
+        };
+        let range = |at: usize| self.lists[at].start as usize..self.lists[at].end as usize;
+        writing.items(&sheet.shadows[range(0)], output.shadows);
+        writing.items(&sheet.quads[range(1)], output.quads);
+        writing.items(&sheet.paths[range(2)], output.paths);
+        writing.items(&sheet.underlines[range(3)], output.underlines);
+        let (sprites, animations) = (output.monochrome_sprites, output.animations);
+        writing.runs(&sheet.runs[range(4)], sheet, sprites, animations);
+        writing.items(&sheet.subpixel_sprites[range(5)], output.subpixel_sprites);
+        writing.items(
+            &sheet.polychrome_sprites[range(6)],
+            output.polychrome_sprites,
+        );
+        writing.items(&sheet.surfaces[range(7)], output.surfaces);
+    }
+}
+
 impl Scene {
     /// Writes what shows of a piece into the lists the renderer reads.
     pub(super) fn write_piece(&mut self, at: usize) {
         let piece = &self.pieces[at];
-        let Some(extent) = &piece.extent else { return };
-        if piece.shown(extent, &self.covers).is_empty() {
-            return;
-        }
-        let sheet = &self.sheets[piece.sheet as usize];
-        let reach = extent.bounds + piece.by.unwrap_or_default();
-        let around = &self.covers[piece.masks.outer as usize].bounds;
-        let writing = Writing {
-            shows_all: piece.by.is_some() && extent.is_plain && holds(around, &reach),
-            ..piece.writing(sheet, &self.covers)
+        let output = Output {
+            shadows: &mut self.shadows,
+            quads: &mut self.quads,
+            paths: &mut self.paths,
+            underlines: &mut self.underlines,
+            monochrome_sprites: &mut self.monochrome_sprites,
+            subpixel_sprites: &mut self.subpixel_sprites,
+            polychrome_sprites: &mut self.polychrome_sprites,
+            surfaces: &mut self.surfaces,
+            animations: &mut self.animations,
         };
-        let range = |at: usize| piece.lists[at].start as usize..piece.lists[at].end as usize;
-        writing.items(&sheet.shadows[range(0)], &mut self.shadows);
-        writing.items(&sheet.quads[range(1)], &mut self.quads);
-        writing.items(&sheet.paths[range(2)], &mut self.paths);
-        writing.items(&sheet.underlines[range(3)], &mut self.underlines);
-        writing.runs(
-            &sheet.runs[range(4)],
-            sheet,
-            &mut self.monochrome_sprites,
-            &mut self.animations,
-        );
-        writing.items(
-            &sheet.subpixel_sprites[range(5)],
-            &mut self.subpixel_sprites,
-        );
-        writing.items(
-            &sheet.polychrome_sprites[range(6)],
-            &mut self.polychrome_sprites,
-        );
-        writing.items(&sheet.surfaces[range(7)], &mut self.surfaces);
+        piece.write(&self.sheets[piece.sheet as usize], &self.covers, output);
     }
 }

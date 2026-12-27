@@ -8,7 +8,7 @@ mod pieces; // mirin: a scene shares what earlier frames drew.
 mod reach; // mirin: how far a retained subtree's drawing reaches.
 mod sheet;
 pub(crate) use patch::Fitted;
-pub(crate) use pieces::{ParkedPieces, Placing};
+pub(crate) use pieces::{ParkedPieces, Placing, Refit};
 pub(crate) use reach::SceneReach;
 pub(crate) use sheet::GridGlyph; // mirin: the per-glyph fields of a row.
 
@@ -240,6 +240,11 @@ impl Scene {
         self.surfaces.sort_by_key(|surface| surface.order);
 
         // Sorting moved the sprites, so animations learn where theirs ended up.
+        self.find_animated();
+    }
+
+    // mirin: apart, for `put_refit` too.
+    fn find_animated(&mut self) {
         if !self.animations.is_empty() {
             for (index, sprite) in self.monochrome_sprites.iter().enumerate() {
                 if let Some(animation) = self.animations.get_mut(sprite.animation.0 as usize) {

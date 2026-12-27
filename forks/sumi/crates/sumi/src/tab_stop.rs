@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{fmt::Debug, ops::Range};
 
 use collections::FxHashMap;
 
@@ -158,6 +158,25 @@ impl TabStopMap {
                 TabStopOperation::GroupEnd => self.end_group(),
             }
         }
+    }
+
+    /// mirin: whether the insertions at `range` are those of `other` at
+    /// `new`: a drawing put in the place of one (`Window::patch_frame`)
+    /// leaves the order as it is.
+    pub(crate) fn matches(&self, range: Range<usize>, other: &Self, new: Range<usize>) -> bool {
+        let (old, new) = (
+            &self.insertion_history[range],
+            &other.insertion_history[new],
+        );
+        let same = |(old, new): (&TabStopOperation, &TabStopOperation)| match (old, new) {
+            (TabStopOperation::Insert(old), TabStopOperation::Insert(new)) => {
+                (old.id, old.tab_index, old.tab_stop) == (new.id, new.tab_index, new.tab_stop)
+            }
+            (TabStopOperation::Group(old), TabStopOperation::Group(new)) => old == new,
+            (TabStopOperation::GroupEnd, TabStopOperation::GroupEnd) => true,
+            _ => false,
+        };
+        old.len() == new.len() && old.iter().zip(new).all(same)
     }
 
     pub fn paint_index(&self) -> usize {

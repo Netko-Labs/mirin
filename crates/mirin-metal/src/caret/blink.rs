@@ -246,6 +246,11 @@ impl Blink {
         }
     }
 
+    /// Whether this frame drew one.
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.this_frame.is_some()
+    }
+
     /// The frame is built: what the caret needs next (delays from now).
     /// A frame that drew no caret forgets it: the next one shown restarts.
     pub(crate) fn end(&mut self) -> Next {

@@ -18,6 +18,10 @@
 //! Scroll views paint their content at whole device pixels (`drive.rs`,
 //! `scroll_snap`), so a scrolled row lands a whole number of them away,
 //! which is what a drawing can be copied by, at any scale factor.
+//!
+//! A small subtree with a field in it is kept too, but live
+//! (`sumi::Retained::live`): every whole frame builds it, and a letter typed
+//! draws it alone over the last frame (`over.rs`).
 
 use sumi::{div, prelude::*, AnyElement, App, Context, ElementId, EntityId, SharedString, Window};
 
@@ -95,6 +99,7 @@ pub(crate) fn boundary(
     let (group, parent) = (boundary.group, view.group);
     let traits = boundary.traits;
     let notified: EntityId = boundary.entity.entity_id();
+    let live = traits.live;
     let root = cx.entity();
     let node_id: SharedString = id.to_owned().into();
     let layout = view.layout.clone();
@@ -104,17 +109,21 @@ pub(crate) fn boundary(
         version,
         move |window: &mut Window, cx: &mut App| {
             root.update(cx, |view, cx| {
-                build(view, &node_id, keeps_length, group, window, cx)
+                let around = std::mem::replace(&mut view.live, live.then_some(notified));
+                let element = build(view, &node_id, keeps_length, group, window, cx);
+                view.live = around;
+                element
             })
         },
     )
     .movable(traits.movable)
     .skippable(traits.skippable)
-    .patchable(true);
+    .patchable(true)
+    .live(live);
     // Of its root alone: what is inside is laid out by taffy, which says
     // whether any of it changed.
     let element = element
-        .stretchable(crate::render::draws_nothing_of_its_size(props))
+        .stretchable(!live && crate::render::draws_nothing_of_its_size(props))
         .on_prepaint(move |draw, bounds, _window, _cx| {
             layout.touch_group(group, parent, bounds.origin, draw.drew());
             counts::count(draw);

@@ -160,6 +160,8 @@ pub(crate) struct InputState {
     pub(crate) selection: SelectionState,
     /// How far a one-line text is drawn shifted to keep the caret in view (`follow.rs`).
     pub(crate) scroll: Rc<std::cell::Cell<f32>>,
+    /// The live subtree it was last drawn in (`RootView::live`).
+    pub(crate) drawn_in: Option<sumi::EntityId>,
 }
 
 /// The root view: renders whatever tree the driver last sent.
@@ -250,6 +252,11 @@ pub(crate) struct RootView {
     pub(crate) over: crate::retain::over::Over,
     /// While a retained subtree is built: its group (`sim::LayoutMap`).
     pub(crate) group: Option<u64>,
+    /// While a retained subtree that holds a field is built: what
+    /// notifications name it by, for what changes in the field alone.
+    pub(crate) live: Option<sumi::EntityId>,
+    /// That of the field the caret was last drawn in.
+    pub(crate) caret_in: Option<sumi::EntityId>,
     /// Views whose opacity loops, and the timer for their next step (`pulse.rs`).
     pub(crate) pulses: crate::pulse::Pulses,
     /// What other processes draw into this window, by node id (`embed.rs`).
@@ -320,6 +327,8 @@ impl RootView {
             boundaries: crate::retain::Boundaries::default(),
             over: Default::default(),
             group: None,
+            live: None,
+            caret_in: None,
             pulses: crate::pulse::Pulses::default(),
             caret_blink: crate::caret::blink::Blink::default(),
             caret_wake: Default::default(),
@@ -369,7 +378,7 @@ impl RootView {
             .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
-            Ok(applied) if self.hold_changed(applied, bumped) => {
+            Ok(applied) if self.hold_changed(applied, bumped, cx) => {
                 self.keep_hover_target(applied.touched);
                 return Ok(true);
             }
@@ -395,11 +404,7 @@ impl RootView {
         if touched.contains(Touched::INPUTS) {
             self.sync_inputs(cx);
         } else {
-            for id in &applied.fields {
-                if let Some(NodeSpec::Input { props }) = self.tree.find(id) {
-                    sync_input(&mut self.inputs, &self.events, props, cx);
-                }
-            }
+            self.sync_fields(applied, cx);
         }
         if touched.contains(Touched::KEYS) {
             self.sync_key_targets(cx);
@@ -426,6 +431,15 @@ impl RootView {
             self.scrolls.retain(|id, _| ids.contains(id));
             self.scroll_activity.retain(|id, _| ids.contains(id));
             self.scroll_reports.retain(|id, _| ids.contains(id));
+        }
+    }
+
+    /// The fields whose props a patch changed.
+    pub(crate) fn sync_fields(&mut self, applied: &Applied, cx: &mut App) {
+        for id in &applied.fields {
+            if let Some(NodeSpec::Input { props }) = self.tree.find(id) {
+                sync_input(&mut self.inputs, &self.events, props, cx);
+            }
         }
     }
 
@@ -524,6 +538,10 @@ impl RootView {
             move |_, (), window, cx| {
                 layout.end_frame();
                 if let Some(view) = view.upgrade() {
+                    // Live subtrees are built after the view renders.
+                    view.update(cx, |view, cx| {
+                        view.caret_wake.set(view.caret_blink.end(), cx);
+                    });
                     view.read(cx).refresh_access(window);
                 }
             },
@@ -608,7 +626,6 @@ impl Render for RootView {
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);
-        self.caret_wake.set(self.caret_blink.end(), cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);

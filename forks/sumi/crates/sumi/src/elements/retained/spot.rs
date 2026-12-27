@@ -9,7 +9,7 @@ use std::{any::TypeId, ops::Range, rc::Rc};
 
 use crate::{
     AnyElement, App, Bounds, ContentMask, EntityId, GlobalElementId, HitboxId, PaintIndex, Pixels,
-    Point, PrepaintStateIndex, TextStyle, TextStyleRefinement, Window, point, px,
+    Point, PrepaintStateIndex, TextStyle, TextStyleRefinement, Window, px,
     window::{ElementStateBox, ElementStates},
 };
 
@@ -41,10 +41,13 @@ pub(crate) struct Spot {
     bounds: Bounds<Pixels>,
     mask: ContentMask<Pixels>,
     place: Place,
+    offset: Point<Pixels>,
     /// Prepainted and not painted yet, with what that recorded.
     element: Option<(AnyElement, Recorded)>,
     /// Drawn into the next frame, or begun.
     begun: bool,
+    /// Takes focus, keys or text input (`Retained::live`).
+    pub(crate) live: bool,
 }
 
 fn key(id: &GlobalElementId) -> (GlobalElementId, TypeId) {
@@ -107,6 +110,26 @@ fn refinement(style: &TextStyle) -> TextStyleRefinement {
     }
 }
 
+/// Whether `record` is in another of `others`, all of them live: it is
+/// drawn with that one.
+pub(crate) fn is_in_live(record: &Record, others: &[Record]) -> bool {
+    let mut at = record.clone();
+    for _ in 0..DEEPEST {
+        let around = match &at.borrow().around {
+            Around::Retained(around) => around.upgrade(),
+            Around::Window | Around::Unknown => None,
+        };
+        let Some(around) = around else {
+            return false;
+        };
+        if others.iter().any(|other| Rc::ptr_eq(other, &around)) {
+            return true;
+        }
+        at = around;
+    }
+    false
+}
+
 impl Window {
     /// The retained subtree `record` is of, when it may be drawn over where
     /// it is in the last frame. Its state is taken out of the frame until
@@ -144,19 +167,27 @@ impl Window {
             && prepaint.start.accessed_element_states_index
                 == prepaint.end.accessed_element_states_index
             && paint.start.accessed_element_states_index == paint.end.accessed_element_states_index
-            && paint.start.input_handlers_index == paint.end.input_handlers_index
-            && paint.start.tab_handle_index == paint.end.tab_handle_index
             && prepaint.start.dispatch_tree_index > 0;
+        let live = drawn.live;
+        // One that is not live takes nothing, so has no input handler.
+        let takes_as_kept = match live {
+            true => !recorded.held,
+            false => drawn.inert && !recorded.pinned,
+        };
         if !alone
-            || !drawn.inert
-            || recorded.pinned
-            || recorded.offset_inside
+            || !takes_as_kept
+            || (recorded.offset_inside && !live)
             || !self.prepaint_range_valid(&prepaint)
             || !self.paint_range_valid(&paint)
         {
             return None;
         }
         let bounds = drawn.bounds;
+        let scale = self.scale_factor();
+        let offset = match live {
+            true => drawn.offset,
+            false => place.offset.map(|along| px(along / scale)),
+        };
         drop(drawn);
 
         let hitboxes = self.rendered_frame.hitboxes
@@ -199,13 +230,17 @@ impl Window {
             bounds,
             mask,
             place,
+            offset,
             element: None,
             begun: false,
+            live,
             state,
             holder,
         };
         let outer_root = outer_root.unwrap_or(spot.state.root);
-        if fits && self.spot_is_in_place(&spot, &outer, outer_root) {
+        // A live one was drawn where it is in the last whole frame, or by the
+        // one around it since: nothing is copied from elsewhere.
+        if fits && (live || self.spot_is_in_place(&spot, &outer, outer_root)) {
             Some(spot)
         } else {
             self.settle_spot(spot, false);
@@ -238,7 +273,7 @@ impl Window {
         {
             return false;
         }
-        self.element_offset_stack.push(spot.offset(scale));
+        self.element_offset_stack.push(spot.offset);
         // As in a frame that draws the ones around it too, where each is
         // recorded: how exactly its origin is summed is noted on the way.
         self.layout_engine_mut().steadiness = Some(Steadiness::default());
@@ -266,7 +301,6 @@ impl Window {
         opacity: u32,
         f: impl FnOnce(&mut Spot, &mut Window) -> R,
     ) -> R {
-        let scale = self.scale_factor();
         if let Some(id) = spot.path.last() {
             for element in id.iter() {
                 self.element_id_stack.push(element.clone());
@@ -275,7 +309,7 @@ impl Window {
         self.text_style_stack
             .push(refinement(&spot.state.statics.text_style));
         self.content_mask_stack.push(spot.mask);
-        self.element_offset_stack.push(spot.offset(scale));
+        self.element_offset_stack.push(spot.offset);
         self.rendered_entity_stack.push(spot.view);
         let outer_opacity = std::mem::replace(&mut self.element_opacity, f32::from_bits(opacity));
         let rem_size = spot.state.statics.rem_size;
@@ -300,10 +334,13 @@ impl Window {
             let build = spot.state.patch.clone()?;
             let prev = std::mem::take(&mut spot.state.states);
             let (element, drawing) = with_states(prev, window, |window| {
-                cx.unattributed_accesses(|cx| spot.state.bind(&build, spot.view, true, window, cx))
+                cx.unattributed_accesses(|cx| match spot.live {
+                    true => spot.state.build_in_place(&build, spot.view, window, cx),
+                    false => spot.state.bind(&build, spot.view, true, window, cx),
+                })
             });
             spot.state.drawing = Some(drawing);
-            element
+            element.filter(|_| !spot.live || window.seed_spot(spot))
         });
         let Some(mut element) = element else {
             return false;
@@ -331,6 +368,15 @@ impl Window {
         true
     }
 
+    /// The new root of a live spot is where the last one was.
+    fn seed_spot(&mut self, spot: &Spot) -> bool {
+        let scale = self.scale_factor();
+        let device = spot.bounds.origin.map(|along| (along.0 * scale).round());
+        let (root, rounded) = (spot.state.root, device - spot.place.offset);
+        self.layout_engine_mut()
+            .seed(root, root, spot.place.layout, rounded, scale)
+    }
+
     /// Paint what `prepaint_spot` prepainted. Whether it may still stand
     /// alone.
     pub(crate) fn paint_spot(&mut self, spot: &mut Spot, cx: &mut App) -> bool {
@@ -343,13 +389,24 @@ impl Window {
             let start = window.paint_index();
             spot.state.paint_anew(&mut element, recorded, window, cx);
             window.next_frame.dispatch_tree.pop_node();
+            // As many operations as there were, the last of them idle.
+            let had = spot.paint.end.scene_index - spot.paint.start.scene_index;
+            let has = window.next_frame.scene.len() - start.scene_index;
+            if spot.live && has < had {
+                window.next_frame.scene.leave_room(had - has);
+            }
             spot.new_paint = start..window.paint_index();
             let inert = window.drawing_is_inert(&spot.new_prepaint, &spot.new_paint);
             let mut drawn = spot.state.drawn.borrow_mut();
             let recorded = drawn.recorded;
             let extent = recorded.and_then(|recorded| recorded.extent);
             drawn.pointed = window.hovered_in(&spot.new_prepaint, extent);
-            inert && recorded.is_some_and(|recorded| !recorded.pinned && !recorded.offset_inside)
+            let live = spot.live;
+            drawn.inert = inert;
+            recorded.is_some_and(|recorded| match live {
+                true => !recorded.held,
+                false => inert && !recorded.pinned && !recorded.offset_inside,
+            })
         })
     }
 
@@ -432,13 +489,6 @@ impl Window {
 }
 
 impl Spot {
-    fn offset(&self, scale: f32) -> Point<Pixels> {
-        point(
-            px(self.place.offset.x / scale),
-            px(self.place.offset.y / scale),
-        )
-    }
-
     /// Whether one of the two is the other or in it.
     pub(crate) fn overlaps(&self, other: &Self) -> bool {
         let within = |inner: &Self, outer: &Self| {

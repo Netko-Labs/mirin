@@ -67,6 +67,14 @@ pub(super) fn take_drawn_over() -> usize {
     DRAWN_OVER.take()
 }
 
+/// Have the live subtree `view` names drawn, or the window.
+pub(crate) fn draw_live(view: Option<sumi::EntityId>, cx: &mut Context<RootView>) {
+    match view {
+        Some(view) => sumi::App::notify(cx, view),
+        None => cx.notify(),
+    }
+}
+
 /// Have `window` draw them. Called by its root view's first render.
 pub(crate) fn begin(window: &mut Window, cx: &mut Context<RootView>) {
     if !enabled() {
@@ -84,12 +92,16 @@ impl RootView {
     /// A patch changed nothing but what is drawn of a few nodes inside kept
     /// subtrees: held until it is known whether those can be drawn alone
     /// (`notify_changed`). Whether it is held.
-    pub(crate) fn hold_changed(&mut self, applied: &Applied, bumped: Option<Bumped>) -> bool {
-        let Some(bumped) = bumped
-            .filter(|_| enabled() && applied.touched == Touched::NONE && applied.fields.is_empty())
-        else {
+    pub(crate) fn hold_changed(
+        &mut self,
+        applied: &Applied,
+        bumped: Option<Bumped>,
+        cx: &mut sumi::App,
+    ) -> bool {
+        let Some(bumped) = bumped.filter(|_| enabled() && applied.touched == Touched::NONE) else {
             return false;
         };
+        self.sync_fields(applied, cx);
         self.over.changed.push(bumped);
         self.over.rows.extend(applied.set_slots.iter().cloned());
         true
@@ -127,6 +139,13 @@ impl RootView {
         }
     }
 
+    /// A field changed: its text, or its caret. The subtree it was drawn in
+    /// is drawn alone, or the window where it was in none.
+    pub(crate) fn draw_field(&self, id: &str, cx: &mut Context<Self>) {
+        let drawn_in = self.inputs.get(id).and_then(|state| state.drawn_in);
+        draw_live(drawn_in, cx);
+    }
+
     /// The lists forget the heights of the rows held: a whole frame lays
     /// them out, or the tree is about to change around them.
     pub(crate) fn settle_rows(&mut self) {
@@ -145,6 +164,7 @@ impl RootView {
                 }
                 self.grid = Default::default();
                 self.layout.hold(true);
+                self.caret_blink.begin();
             }
             PatchFrame::GivenUp => {
                 self.layout.hold(false);
@@ -158,6 +178,9 @@ impl RootView {
                 self.drawn_generation = self.tree.generation();
                 for _ in 0..subtrees {
                     super::counts::count(RetainedDraw::Built);
+                }
+                if self.caret_blink.is_drawn() {
+                    self.caret_wake.set(self.caret_blink.end(), cx);
                 }
                 self.frame_drawn_over(window, cx);
                 self.trace_over(window);

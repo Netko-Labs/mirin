@@ -45,6 +45,9 @@ pub struct Recorded {
     pub(crate) left_out: Option<Bounds<Pixels>>,
     /// Something in it knows where it is: never moved.
     pub(crate) pinned: bool,
+    /// So does something other than an input handler: not drawn over its
+    /// last drawing alone (`live`).
+    pub(crate) held: bool,
     /// A content mask was pushed inside it: where scaling is not exact,
     /// such a mask copied elsewhere is not what pushing it there gives in
     /// its last bits (its size is summed and taken apart in logical pixels
@@ -88,6 +91,7 @@ impl Recorded {
             union(&mut self.left_out, left_out);
         }
         self.pinned |= inner.pinned;
+        self.held |= inner.held;
         self.masks |= inner.masks;
         self.pointed |= inner.pointed;
         self.offset_inside |= inner.offset_inside;
@@ -177,6 +181,7 @@ impl Window {
         let scene = std::mem::replace(&mut self.next_frame.scene.reach, recording.saved_scene);
         if let Some(scene) = scene {
             recorded.pinned |= scene.pinned;
+            recorded.held |= scene.pinned;
             if let Some(extent) = scene.extent {
                 recorded.reach(logical(extent, scale));
             }
@@ -198,6 +203,15 @@ impl Window {
     /// Something in the retained subtree being drawn anew knows where it is
     /// in the window: its drawing is never moved.
     pub(crate) fn pin_recordings(&mut self) {
+        if let Some(recording) = self.retained_recordings.last_mut() {
+            recording.recorded.pinned = true;
+            recording.recorded.held = true;
+        }
+    }
+
+    /// The retained subtree being drawn anew takes text input: the handler
+    /// knows where its element is, and is replaced with it (`live`).
+    pub(crate) fn pin_input(&mut self) {
         if let Some(recording) = self.retained_recordings.last_mut() {
             recording.recorded.pinned = true;
         }

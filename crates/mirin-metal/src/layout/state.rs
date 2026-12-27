@@ -243,11 +243,20 @@ impl LayoutState {
             frame,
             dead: false,
         };
+        // What said it in the last whole frame still does.
         if self.held {
-            if let Some(old) = self.nodes.get_mut(id) {
-                if !old.dead && old.placed() == entry.placed() {
-                    return std::mem::replace(old, entry).bounds != bounds;
+            if let Some((key, old)) = self
+                .nodes
+                .get_key_value(id)
+                .filter(|(_, old)| !old.dead && old.group == group)
+            {
+                let (key, is_in_place) = (Rc::clone(key), old.placed() == entry.placed());
+                let repainted = old.bounds == bounds;
+                self.nodes.insert(Rc::clone(&key), entry);
+                if !is_in_place {
+                    self.note_node(&key);
                 }
+                return !repainted;
             }
         }
         let (key, repainted, in_place) = match self.nodes.get_key_value(id) {
@@ -301,7 +310,10 @@ impl LayoutState {
         info.parent_origin = parent_origin;
         info.dead = false;
         let in_place = before == Some((false, parent, info.offset()));
-        if self.held && in_place {
+        if self.held && before.is_some_and(|(dead, around, _)| !dead && around == parent) {
+            if !in_place {
+                self.note_group(group);
+            }
             return;
         }
         if drew {

@@ -4346,6 +4346,7 @@ impl Window {
             return arena_scope.exit(&cx.element_arena);
         }
 
+        self.layout_engine_mut().begin_whole(); // mirin
         // Restore the previously-used input handler.
         // Place it back into a None slot (left by a previous .take()) so that
         // cached paint_range indices in reuse_paint find the handler at the
@@ -4380,36 +4381,8 @@ impl Window {
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();
 
-        // Register requested input handler with the platform window.
-        // Use .take() instead of .pop() to preserve Vec length, so that cached
-        // paint_range indices remain valid for reuse_paint on the next frame.
-        // Search backwards to find the last Some entry, since reuse_paint may
-        // have copied None slots from the previous frame. (Fixes #50456)
-        let focused_text_input = if let Some(mut input_handler) = self
-            .next_frame
-            .input_handlers
-            .iter_mut()
-            .rev()
-            .find_map(|h| h.take())
-        {
-            let accepts_text_input = input_handler.accepts_text_input(self, cx);
-            self.platform_window.set_input_handler(input_handler);
-            self.focus.filter(|_| accepts_text_input)
-        } else {
-            None
-        };
-        self.apply_text_input_configuration(cx);
-        let previous = mem::replace(&mut self.focused_text_input, focused_text_input);
-        if previous.is_some() != focused_text_input.is_some() {
-            self.platform_window
-                .text_input_state_changed(if focused_text_input.is_some() {
-                    TextInputStateChange::FocusGained
-                } else {
-                    TextInputStateChange::FocusLost
-                });
-        }
-
-        self.layout_engine.as_mut().unwrap().clear();
+        self.register_input_handler(cx);
+        self.layout_engine.as_mut().unwrap().end_whole(); // mirin
         self.text_system().finish_frame();
         self.next_frame.finish(&mut self.rendered_frame);
 
@@ -4485,6 +4458,38 @@ impl Window {
         // Exit the scope to obtain the arena-clear token this draw owes; the
         // scope's teardown itself happens in `ElementArenaScope::drop`.
         arena_scope.exit(&cx.element_arena)
+    }
+
+    /// Register requested input handler with the platform window.
+    /// Use .take() instead of .pop() to preserve Vec length, so that cached
+    /// paint_range indices remain valid for reuse_paint on the next frame.
+    /// Search backwards to find the last Some entry, since reuse_paint may
+    /// have copied None slots from the previous frame. (Fixes #50456)
+    // mirin: apart from `draw`, for `patch_frame` too.
+    pub(super) fn register_input_handler(&mut self, cx: &mut App) {
+        let focused_text_input = if let Some(mut input_handler) = self
+            .next_frame
+            .input_handlers
+            .iter_mut()
+            .rev()
+            .find_map(|h| h.take())
+        {
+            let accepts_text_input = input_handler.accepts_text_input(self, cx);
+            self.platform_window.set_input_handler(input_handler);
+            self.focus.filter(|_| accepts_text_input)
+        } else {
+            None
+        };
+        self.apply_text_input_configuration(cx);
+        let previous = mem::replace(&mut self.focused_text_input, focused_text_input);
+        if previous.is_some() != focused_text_input.is_some() {
+            self.platform_window
+                .text_input_state_changed(if focused_text_input.is_some() {
+                    TextInputStateChange::FocusGained
+                } else {
+                    TextInputStateChange::FocusLost
+                });
+        }
     }
 
     fn record_entities_accessed(&mut self, cx: &mut App) {
@@ -4988,6 +4993,15 @@ impl Window {
         let bound = layout_engine.end_bind(self, cx);
         self.layout_engine = Some(layout_engine);
         bound
+    }
+
+    /// mirin: lay `id` out in the place of `last`
+    /// (`TaffyLayoutEngine::lay_out_as`).
+    pub(crate) fn lay_out_as(&mut self, id: LayoutId, last: LayoutId, cx: &mut App) -> bool {
+        let mut layout_engine = self.layout_engine.take().unwrap();
+        let holds = layout_engine.lay_out_as(id, last, self, cx);
+        self.layout_engine = Some(layout_engine);
+        holds
     }
 
     /// mirin: whether `range` names a stretch of last frame's prepaint lists
@@ -6927,7 +6941,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
         // mirin: an input handler knows where its element is.
-        self.pin_recordings();
+        self.pin_input();
 
         if focus_handle.is_focused(self) {
             let cx = self.to_async(cx);

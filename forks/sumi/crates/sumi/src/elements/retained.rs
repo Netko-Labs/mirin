@@ -79,6 +79,7 @@ use crate::{
 mod aside; // mirin: subtrees that left and may come back.
 mod clip; // mirin: per-recording content mask.
 mod grid;
+mod live; // mirin: one that takes keys, drawn over alone.
 mod masks;
 mod parked;
 mod plan;
@@ -93,7 +94,7 @@ pub(crate) use parked::Parking;
 pub(crate) use plan::Drawn;
 use plan::{Allowed, Around, Moved, Place, Plan, plan};
 pub(crate) use recording::{Recorded, Recording};
-pub(crate) use spot::Spot;
+pub(crate) use spot::{Spot, is_in_live};
 pub(crate) use steady::{Steadiness, is_exact};
 
 type Build = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -121,6 +122,7 @@ pub struct Retained {
     skippable: bool,
     stretchable: bool,
     patchable: bool,
+    live: bool,
 }
 
 /// How a retained subtree was drawn this frame.
@@ -165,6 +167,7 @@ pub fn retained(
         skippable: false,
         stretchable: false,
         patchable: false,
+        live: false,
     }
 }
 
@@ -217,6 +220,16 @@ impl Retained {
     /// around it.
     pub fn patchable(mut self, patchable: bool) -> Self {
         self.patchable = patchable;
+        self
+    }
+
+    /// Whether it is built in every whole frame, as what is in no retained
+    /// subtree is: it is kept only to be drawn over its last drawing alone
+    /// (`patchable`), laid out anew in the box it has. It may then hold what
+    /// takes focus, keys and text input, and draw another number of
+    /// primitives. In no retained subtree that is not live itself.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
         self
     }
 }
@@ -427,6 +440,7 @@ impl Element for Retained {
         let (view, version) = (self.view, self.version);
         let build = self.build.clone();
         let patchable = self.patchable;
+        let live = self.live;
         window.with_element_state::<RetainedState, _>(global_id, |mut state, window| {
             if let Some(state) = &mut state {
                 state.settle_states();
@@ -438,6 +452,7 @@ impl Element for Retained {
             }
             let unchanged = state.as_ref().is_some_and(|state| {
                 state.version == version
+                    && !live
                     && !state.remake
                     && state.statics == statics
                     && !window.dirty_views.contains(&view)
@@ -487,6 +502,9 @@ impl Element for Retained {
                             build_layout(&build, !detached, window, cx)
                         })
                     });
+                    if live && patchable && !detached {
+                        window.layout_engine_mut().watch(root);
+                    }
                     let released = window.layout_engine_mut().released();
                     let drawn = match &state {
                         Some(state) => state.drawn.clone(),
@@ -499,6 +517,7 @@ impl Element for Retained {
                             drawn
                         }
                     };
+                    drawn.borrow_mut().live = live;
                     // The state before goes, and its nodes with it (`Drop`).
                     drop(state);
                     let state = RetainedState {
@@ -711,7 +730,10 @@ impl Element for Retained {
                 let start = window.paint_index();
                 match prepaint {
                     RetainedPrepaint::Drawn(element, recorded) => {
-                        state.paint_anew(element, *recorded, window, cx)
+                        state.paint_anew(element, *recorded, window, cx);
+                        if state.drawn.borrow().live {
+                            window.next_frame.scene.leave_room(live::ROOM);
+                        }
                     }
                     RetainedPrepaint::Reused => state.copy_paint(None, window),
                     RetainedPrepaint::Moved { by, .. } => state.copy_paint(Some(*by), window),
@@ -751,6 +773,7 @@ impl Element for Retained {
                 // what this one's drawing is; one not known can't be moved.
                 let recorded = drawn.recorded.unwrap_or(Recorded {
                     pinned: true,
+                    held: true,
                     ..Recorded::default()
                 });
                 drop(drawn);
@@ -803,6 +826,7 @@ impl RetainedState {
         drawn.parked = None;
         drawn.prepaint = Some(start..end);
         drawn.bounds = bounds;
+        drawn.offset = window.element_offset();
         drawn.mask = Some(mask);
         drawn.place = place;
         drawn.epoch = window.layout_engine_mut().epoch();

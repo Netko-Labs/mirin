@@ -28,6 +28,10 @@ pub(crate) struct Drawn {
     pub(super) recorded: Option<Recorded>,
     /// Nothing in it takes keys, actions, focus or tab stops.
     pub(super) inert: bool,
+    /// Built every whole frame (`Retained::live`).
+    pub(super) live: bool,
+    /// The element offset it was drawn under, not snapped.
+    pub(super) offset: Point<Pixels>,
     /// The layout its drawing was made for (`TaffyLayoutEngine::epoch`).
     pub(super) epoch: u64,
     /// Left out, its last drawing, kept until it shows again or what a
@@ -191,6 +195,10 @@ impl Drawn {
             || told.pointer.is_some()
             || told.moved.is_some();
         is_owed.then_some(told)
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.live
     }
 
     pub(crate) fn is_drawn(&self) -> bool {

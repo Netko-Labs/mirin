@@ -148,6 +148,23 @@ impl Sheet {
         ]
     }
 
+    /// How each primitive in `lists` was put down.
+    pub(super) fn unders<'a>(&'a self, lists: &Lists) -> impl Iterator<Item = &'a Under> {
+        fn of<'a, T>(list: &'a [Item<T>], at: &Range<u32>) -> impl Iterator<Item = &'a Under> {
+            let items = &list[at.start as usize..at.end as usize];
+            items.iter().map(|item| &item.under)
+        }
+        let runs = &self.runs[lists[4].start as usize..lists[4].end as usize];
+        of(&self.shadows, &lists[0])
+            .chain(of(&self.quads, &lists[1]))
+            .chain(of(&self.paths, &lists[2]))
+            .chain(of(&self.underlines, &lists[3]))
+            .chain(runs.iter().map(|run| &run.under))
+            .chain(of(&self.subpixel_sprites, &lists[5]))
+            .chain(of(&self.polychrome_sprites, &lists[6]))
+            .chain(of(&self.surfaces, &lists[7]))
+    }
+
     /// The animation of the sprite that is the operation `op`, if any.
     pub(super) fn animation(&self, sprite: &MonochromeSprite, op: u32) -> Option<&SpriteAnimation> {
         if !sprite.animation.is_animation() {

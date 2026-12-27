@@ -14,11 +14,22 @@ const MIN_NODES: u8 = 4;
 /// with nothing but one is worth keeping (a terminal's row, `text_grid.rs`).
 const GRID_NODES: u8 = MIN_NODES - 1;
 
+/// What a field counts as: the view around one is worth keeping.
+const FIELD_NODES: u8 = MIN_NODES - 1;
+
+/// The most nodes a subtree with a field in it is kept with: it is built in
+/// every whole frame, and with each letter, whatever else is in it.
+const LIVE_MOST: u8 = 64;
+
 /// What a subtree holds that decides how its kept drawing may be used.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Traits {
-    /// Renders from its content alone: it can be kept at all.
+    /// Renders from its content alone, but for what fields hold: it can be
+    /// kept at all.
     pub(super) pure: bool,
+    /// Holds a field, whose text, caret and focus are the renderer's: kept
+    /// only to be drawn alone when the field changed (`sumi::Retained::live`).
+    pub(super) live: bool,
     /// No view inside watches its layout (`onLayout` hears of every move,
     /// which a drawing copied elsewhere would not tell it of).
     pub(super) movable: bool,
@@ -40,6 +51,7 @@ impl Subtree {
     const IMPURE: Self = Self {
         traits: Traits {
             pure: false,
+            live: false,
             movable: false,
             skippable: false,
         },
@@ -50,9 +62,18 @@ impl Subtree {
     pub(crate) fn own(node: &NodeSpec) -> Self {
         match node {
             NodeSpec::View { props, children } => Self::own_view(props, children),
-            // A field owns its text. An embed's producer can wake the window
-            // with a new picture without changing the tree.
-            NodeSpec::Input { .. } | NodeSpec::Embed { .. } => Self::IMPURE,
+            NodeSpec::Input { .. } => Self {
+                traits: Traits {
+                    pure: true,
+                    live: true,
+                    movable: false,
+                    skippable: false,
+                },
+                nodes: FIELD_NODES,
+            },
+            // An embed's producer can wake the window with a new picture
+            // without changing the tree.
+            NodeSpec::Embed { .. } => Self::IMPURE,
             NodeSpec::TextGrid { .. } => Self::leaf(GRID_NODES),
             _ => Self::leaf(1),
         }
@@ -62,6 +83,7 @@ impl Subtree {
         Self {
             traits: Traits {
                 pure: true,
+                live: false,
                 movable: true,
                 skippable: true,
             },
@@ -76,6 +98,7 @@ impl Subtree {
         Self {
             traits: Traits {
                 pure: true,
+                live: false,
                 movable: !props.on_layout,
                 skippable: !props.on_hover,
             },
@@ -87,13 +110,19 @@ impl Subtree {
         if !(self.traits.pure && other.traits.pure) {
             return Self::IMPURE;
         }
+        let nodes = self.nodes.saturating_add(other.nodes);
+        let live = self.traits.live || other.traits.live;
+        if live && nodes > LIVE_MOST {
+            return Self::IMPURE;
+        }
         Self {
             traits: Traits {
                 pure: true,
+                live,
                 movable: self.traits.movable && other.traits.movable,
                 skippable: self.traits.skippable && other.traits.skippable,
             },
-            nodes: self.nodes.saturating_add(other.nodes),
+            nodes,
         }
     }
 
