@@ -12,8 +12,10 @@
 //! (`DirectFrames::finish`, `Surface::forget_submissions`), so neither has to
 //! know what the other still uses.
 
-use super::{conv, map_device_oom_err, map_host_device_oom_and_lost_err, map_host_device_oom_err};
+// conventions: >300 lines — one frame from begin to submit, and its unsafe contract; split when next touched
+
 use super::{DeviceShared, Fence, SemaphoreList, SemaphoreListMode, SemaphoreType};
+use super::{conv, map_device_oom_err, map_host_device_oom_and_lost_err, map_host_device_oom_err};
 use alloc::{sync::Arc, vec::Vec};
 use ash::vk;
 use core::{cell::Cell, time::Duration};

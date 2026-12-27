@@ -1564,6 +1564,15 @@ Radeon 890M with Mesa RADV:
   This is for Vulkan on Linux; GL paints whole frames.
   `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
   pixel comes from here.
+- **A frame that needs nothing new goes round wgpu.** When everything it draws
+  with exists already and nothing is uploaded, `sumi-wgpu` records the same
+  draws straight into Vulkan (`wgpu_direct.rs`, and `DirectFrames` in
+  `forks/wgpu`): one submission instead of two, no staging buffers and no
+  tracking. The renderer's part of a hover in the race app went from about
+  0.7 to 0.2 ms of CPU. New glyphs or images, a new size, a changed swapchain
+  and embeds take wgpu's way; the two never overlap on the GPU.
+  `MIRIN_METAL_DIRECT=0` sends every frame through wgpu, to see whether a
+  wrong pixel comes from here.
 - **One frame for an action and its answer.** A letter or a press changes
   the window at once, and again when the driver's patch for it arrives,
   about a millisecond later. On Wayland the first frame waits for that patch

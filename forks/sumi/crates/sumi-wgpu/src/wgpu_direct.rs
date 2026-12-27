@@ -13,6 +13,8 @@
 //! submissions and `leave` for these. So what wgpu frees is not in use, and
 //! each finds the resources in the state it left them in.
 
+// conventions: >300 lines — when a frame may go this way, and how it does; split when next touched
+
 use super::WgpuRendererCore;
 use crate::wgpu_atlas::Rewritten;
 use crate::wgpu_damage::{Area, Damage};
