@@ -1777,6 +1777,11 @@ pub(crate) fn cover_device(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<
         false => grid.settle(logical.0 * scale_factor).ceil(),
     };
     let (left, top) = (floor(bounds.left()), floor(bounds.top()));
+    if bounds.right() <= bounds.left() || bounds.bottom() <= bounds.top() {
+        // What lets nothing through covers no pixel, wherever it is in one.
+        let corner = point(ScaledPixels(left), ScaledPixels(top));
+        return Bounds::from_corners(corner, corner);
+    }
     let right = ceil(bounds.right()).max(left);
     let bottom = ceil(bounds.bottom()).max(top);
     Bounds::from_corners(
@@ -9394,6 +9399,26 @@ mod tests {
         assert_eq!(place_glyph_x(10.5, 0.125).variant, 2);
         assert_eq!(place_glyph_x(10.0, 0.875).pixel, ScaledPixels(10.0));
         assert_eq!(place_glyph_x(10.0, 0.876).pixel, ScaledPixels(11.0));
+    }
+
+    // mirin: `cover_device`. Between two pixels it used to show a line of
+    // what a scroll view's edge cuts off whole.
+    #[test]
+    fn a_mask_that_lets_nothing_through_covers_no_pixel() {
+        let view = Bounds::new(point(px(0.0), px(9.0)), size(px(300.0), px(110.0)));
+        for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+            for top in [119.0f32, 119.3, 323.4, 323.75] {
+                let below = Bounds::new(point(px(8.1), px(top)), size(px(80.0), px(20.0)));
+                let covered = super::cover_device(below.intersect(&view), scale);
+                assert!(covered.is_empty(), "{top} at {scale}: {covered:?}");
+            }
+        }
+        // One that lets a sliver through still does.
+        let sliver = Bounds::new(point(px(8.0), px(9.3)), size(px(80.0), px(0.1)));
+        assert_eq!(
+            super::cover_device(sliver, 1.0).size.height,
+            ScaledPixels(1.0)
+        );
     }
 
     // mirin: `Window::paint_line_glyph`, down.

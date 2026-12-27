@@ -105,6 +105,9 @@ impl Doc {
         if random.below(3) > 0 {
             props["width"] = json!(80.5);
         }
+        if random.below(6) == 0 {
+            props["onLayout"] = json!(true);
+        }
         if random.below(5) == 0 {
             props["opacity"] = json!(0.6);
         }
@@ -328,7 +331,7 @@ impl Doc {
                     "padding",
                     [json!(0), json!(3), json!(3.3)][random.below(3)].clone(),
                 ),
-                11 => ("onLayout", json!(random.below(2) == 0)),
+                11 => ("occlude", json!(random.below(2) == 0)),
                 12 => (
                     "shadow",
                     [json!("sm"), Value::Null][random.below(2)].clone(),
