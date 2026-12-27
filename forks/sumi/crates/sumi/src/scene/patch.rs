@@ -4,6 +4,7 @@
 //! A primitive of the same kind and atlas texture, in the same place under
 //! the same mask, overlaps what the old one did, so it has the draw order
 //! the old one had. It goes over it in its operation and in its sorted list.
+// conventions: >300 lines — what fits and where it is written are one argument; split when next touched
 
 use super::*;
 

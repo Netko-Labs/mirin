@@ -33,7 +33,7 @@ fn card(index: usize, background: &str, border: &str) -> String {
         r##""props":{{"id":"card{index}","width":61,"padding":4,"gap":2,"borderWidth":1,"borderColor":"{border}",
         "cornerRadius":5,"background":"{background}","onPress":true,"onHover":{},
         "hoverBackground":"#27272a","pressedBackground":"#3f3f46"}}"##,
-        index % 3 == 0,
+        index.is_multiple_of(3),
     )
 }
 

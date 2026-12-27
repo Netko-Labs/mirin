@@ -44,3 +44,33 @@ Anything that does not fit gives up: the scratch is dropped and the same
 | another number of hitboxes, masks, nodes, listeners or operations | the slots do not match |
 | a primitive that moved, changed kind, mask or atlas texture; an animated sprite; the caret | its draw order may differ |
 | what is under the pointer outside the spots changed | those elements must hear of it |
+| a text asked more than 12 different sizes since it was built (a fluid layout after a resize) | its answers are no longer all kept |
+
+## Who asks for one
+
+- A hover, and a press with a pressed style, notify the retained subtree they
+  are in. A press that shows nothing asks for no frame
+  (`Window::refresh_pressed`); elsewhere it is `window.refresh()`, as upstream.
+- A patch that only sets nodes inside retained subtrees, and touches no field,
+  key, focus or scroll state, notifies the innermost subtree around each
+  (`RootView::notify_changed`, `crates/mirin-metal/src/retain/over.rs`). The
+  versions of those around it move along (`Window::patch_retained`).
+- `MIRIN_METAL_PATCH=0` draws every frame whole. The trace says `patch frame`
+  for one drawn over the last.
+
+`retain/over_tests.rs` takes 250 random steps (moves, presses, sets, texts of
+another width) at 1, 1.25, 1.5 and 2, and compares each frame's drawing, what
+it paints over what, layout and events with a window that draws all whole.
+
+## What it costs
+
+User-space instructions an action, host and driver (race kit, 2026-12-27):
+
+| | Before | After |
+| --- | --- | --- |
+| hover | 6.51 M | 1.21 M |
+| pick | 8.12 M | 2.74 M |
+
+A typed letter still draws two whole frames (the field takes keys, and the
+count beside it changes width), and a frame drawn whole costs 0.04 to 0.16 M
+more than before.

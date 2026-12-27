@@ -3,6 +3,7 @@
 //! view without going through the elements around it, laid out as it was or
 //! not at all, and drawn into the empty next frame under what it was last
 //! drawn under.
+// conventions: >300 lines — finding, drawing and settling one subtree share its state; split when next touched
 
 use std::{any::TypeId, ops::Range, rc::Rc};
 

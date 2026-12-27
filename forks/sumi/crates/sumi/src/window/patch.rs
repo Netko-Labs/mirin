@@ -2,6 +2,7 @@
 //! over the last frame (`docs/metal/patch-frame.md`). `Window::draw` tries
 //! it first; what it can't show to be what a whole frame draws, it leaves
 //! to one.
+// conventions: >300 lines — one frame drawn over the last, from its conditions to its splice; split when next touched
 
 use std::rc::Weak;
 
