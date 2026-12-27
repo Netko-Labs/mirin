@@ -4,6 +4,8 @@
 mod caret; // mirin: finite fades on a single non-retained quad.
 pub(crate) use grid::GridGlyph; // mirin: the per-glyph fields of a row.
 mod grid; // mirin: one retained operation per visible run in a layer.
+mod patch; // mirin: a changed subtree's drawing written over its old one.
+pub(crate) use patch::Fitted;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

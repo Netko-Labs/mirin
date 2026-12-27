@@ -66,6 +66,26 @@ impl GlyphRun {
         }
     }
 
+    /// Call `pair` with each glyph that shows and the one of `new` in its
+    /// place; whether any changed. `None`: the runs do not match.
+    pub(super) fn pair(
+        &self,
+        new: &Self,
+        mut pair: impl FnMut(&MonochromeSprite, &MonochromeSprite) -> Option<bool>,
+    ) -> Option<bool> {
+        if self.glyphs.len() != new.glyphs.len() || self.clip != new.clip {
+            return None;
+        }
+        let mut changed = false;
+        for (old, new) in self.glyphs.iter().zip(new.glyphs.iter()) {
+            changed |= pair(
+                &old.sprite(self.clip, self.order),
+                &new.sprite(self.clip, self.order),
+            )?;
+        }
+        Some(changed)
+    }
+
     fn placed(&self, mask: MaskId, placing: Placing<'_>) -> Self {
         let Some(by) = placing.by else {
             return self.clone();
