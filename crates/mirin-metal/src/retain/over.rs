@@ -27,8 +27,43 @@ pub(crate) struct Over {
 /// Whether such frames are drawn (`MIRIN_METAL_PATCH=0` draws each whole,
 /// for comparing the two).
 fn enabled() -> bool {
+    #[cfg(test)]
+    if WHOLE.get() {
+        return false;
+    }
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("MIRIN_METAL_PATCH").map_or(true, |value| value != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DRAWN_OVER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// While held, a window that opens draws each frame whole.
+#[cfg(test)]
+pub(super) struct DrawnWhole;
+
+#[cfg(test)]
+impl DrawnWhole {
+    pub(super) fn begin() -> Self {
+        WHOLE.set(true);
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for DrawnWhole {
+    fn drop(&mut self) {
+        WHOLE.set(false);
+    }
+}
+
+/// The frames drawn over the last one since the last call.
+#[cfg(test)]
+pub(super) fn take_drawn_over() -> usize {
+    DRAWN_OVER.take()
 }
 
 /// Have `window` draw them. Called by its root view's first render.
@@ -117,6 +152,8 @@ impl RootView {
                 super::take_counts();
             }
             PatchFrame::Drawn(subtrees) => {
+                #[cfg(test)]
+                DRAWN_OVER.set(DRAWN_OVER.get() + 1);
                 self.layout.hold(false);
                 self.over.rows.clear();
                 self.drawn_generation = self.tree.generation();
@@ -133,8 +170,8 @@ impl RootView {
         let Some((began, counted)) = self.over.began.take() else {
             return;
         };
-        let traced = crate::window::scene_traced()
-            .filter(|dump| dump.is_some() || !crate::check::enabled());
+        let traced =
+            crate::window::scene_traced().filter(|dump| dump.is_some() || !crate::check::enabled());
         if let Some(dump) = traced {
             let digest = window.last_scene_digest();
             crate::trace::log(format_args!("scene {digest:016x}"));
