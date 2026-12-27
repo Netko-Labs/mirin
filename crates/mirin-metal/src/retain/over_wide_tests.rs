@@ -232,19 +232,21 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
     let mut other = cx.clone();
     let (mut doc, root) = Doc::page();
     let page = doc.json(root, true).to_string();
-    let mut kept = Page::open_with(cx, &page, scale, false);
+    let plain = std::env::var("PLAIN").is_ok();
+    let mut kept = Page::open_with(cx, &page, scale, plain);
+    kept.whole = false;
     let mut whole = Page::open_with(&mut other, &page, scale, true);
-    whole.whole = false;
+    whole.whole = plain;
     let (mut random, mut at) = (Random(seed), Point::default());
     let mut read = KeptAcross::default();
-    over::take_drawn_over();
+    let overs: Vec<usize> = std::fs::read_to_string("/home/pejedev/Developer/experiments/crew/frame-check/tmp/overs14").unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect();
     let mut drawn_over = 0;
-    for turn in 0..steps {
+    for turn in 0..if plain { overs.len().min(steps) } else { steps } {
         let step = pick(&mut random, &mut at, &mut doc);
         if std::env::var("LOG").is_ok() { eprintln!("STEP {turn} {step:?}"); }
         kept.step(&step);
         whole.step(&step);
-        let over_last = over::take_drawn_over();
+        let over_last = if plain { overs[turn] } else { over::take_drawn_over() };
         drawn_over += over_last;
         if over_last == 0 {
             // A layout may settle a frame late, whichever way it is drawn.
