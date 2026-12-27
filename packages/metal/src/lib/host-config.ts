@@ -168,7 +168,7 @@ export const hostConfig: HostConfig = {
       parent: null,
       slot: -1,
       wire: undefined,
-      words: undefined,
+      said: undefined,
       held: 0,
     };
   },

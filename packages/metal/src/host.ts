@@ -8,6 +8,7 @@ import type { NativeHostOptions } from "./host-options.ts";
 import { desktopChannel } from "./lib/desktop-channel.ts";
 import { markAnnounces } from "./lib/handshake.ts";
 import { nativeEventFromRecord, parseBounds } from "./lib/native-events.ts";
+import { markWrites } from "./lib/outlet.ts";
 import { markRequestedClose } from "./lib/requested-close.ts";
 import { parseToplevelEvent, toplevelCommand } from "./lib/toplevels.ts";
 import { tell } from "./lib/transport-listeners.ts";
@@ -206,6 +207,11 @@ export function spawnNativeHost(
       void child.stdin.end();
       child.kill();
     },
+  });
+  // The pipe takes what it has room for and the sink copies the rest: the bytes are the driver's again.
+  markWrites(transport, (line) => {
+    child.stdin.write(line);
+    void child.stdin.flush();
   });
   return transport;
 }

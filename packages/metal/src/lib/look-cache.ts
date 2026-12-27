@@ -26,6 +26,10 @@ export interface Look {
   text: string;
   /** Whether it has a handler, so that an event can name the node. */
   isHeard: boolean;
+  /** Whether another node had it since: its text is worth keeping as bytes. */
+  isRepeated: boolean;
+  /** Its text as the bytes that follow a node's id (`sent-tree.ts`), once asked for. */
+  block: Uint8Array | null;
   /** Where the look that came after it last time is kept: a list's items repeat theirs in order. */
   next: number;
 }
@@ -46,6 +50,7 @@ export class LookCache<Props extends object> {
     if (last !== null) {
       const next = this.looks[last.next];
       if (next !== undefined && isLook(next, props, style)) {
+        next.isRepeated = true;
         this.last = next;
         return next;
       }
@@ -54,6 +59,7 @@ export class LookCache<Props extends object> {
       const look = this.looks[at] as Look;
       if (!isLook(look, props, style)) continue;
       if (last !== null) last.next = at;
+      look.isRepeated = true;
       this.last = look;
       return look;
     }
@@ -108,6 +114,8 @@ function lookOf(props: object, style: object | undefined, text: string): Look {
     styleValues: [],
     text,
     isHeard: false,
+    isRepeated: false,
+    block: null,
     next: 0,
   };
   for (const key in style) {

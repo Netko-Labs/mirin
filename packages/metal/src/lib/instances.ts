@@ -33,24 +33,24 @@ interface InstanceBase extends PropCounts {
    * (`lib/look-cache.ts`), any other's head (`lib/serialize.ts`).
    */
   wire: string | undefined;
-  /** Which whole tree sent has it, by number (`lib/tree-sync.ts`); 0 when none does. */
+  /** Which whole tree sent has it, by number (`lib/sent-tree.ts`); 0 when none does. */
   held: number;
-  /** Where it was in its parent's children before a reorder (`lib/tree-sync.ts`); -1 until one. */
+  /** Where it was in its parent's children before a reorder (`lib/patch-line.ts`); -1 until one. */
   slot: number;
 }
 
 export interface ViewInstance extends InstanceBase {
   kind: "view";
   props: ViewProps;
-  /** The line it went to the host in, by number (`lib/tree-sync.ts`): its children went with it. */
+  /** The line it went to the host in, by number (`lib/sent-tree.ts`): its children went with it. */
   fresh: number;
 }
 
 export interface TextInstance extends InstanceBase {
   kind: "text";
   props: TextProps;
-  /** Its strings as a patching host was last sent them. */
-  words: string | undefined;
+  /** Its strings as a patching host was last sent them (`lib/words.ts`). */
+  said: unknown;
 }
 
 export interface InputInstance extends InstanceBase {
@@ -76,7 +76,8 @@ export interface RawTextInstance {
   key: string;
   parent: HostParent | null;
   wire: string | undefined;
-  words: string | undefined;
+  /** The text a patching host was last sent. */
+  said: unknown;
   held: number;
   slot: number;
 }
@@ -225,7 +226,7 @@ export class TextNode implements TextInstance {
   propCount = -1;
   styleCount = -1;
   wire: string | undefined = undefined;
-  words: string | undefined = undefined;
+  said: unknown = undefined;
   held = 0;
 
   constructor(

@@ -23,6 +23,7 @@ import { FieldTexts } from "./lib/field-texts.ts";
 import { announces, HOST_WORD_MS } from "./lib/handshake.ts";
 import { hostConfig } from "./lib/host-config.ts";
 import type { Container, HostInstance } from "./lib/instances.ts";
+import { sendLine } from "./lib/outlet.ts";
 import { TreeSync } from "./lib/tree-sync.ts";
 import { withoutUserTiming } from "./lib/user-timing.ts";
 import { ScaleStore, withScale } from "./scale.ts";
@@ -99,7 +100,13 @@ export function render(element: ReactNode, transport: NativeTransport): NativeRo
   };
   // A host that says its protocol first gets the first tree once, after it has said it.
   const awaitHost = announces(transport);
-  const sync = new TreeSync(container, send, fields, { awaitHost });
+  const outlet = {
+    send,
+    write: (line: Uint8Array): void => {
+      if (!disposed) sendLine(transport, line);
+    },
+  };
+  const sync = new TreeSync(container, outlet, fields, { awaitHost });
   let silence: ReturnType<typeof setTimeout> | null = awaitHost
     ? setTimeout(() => {
         silence = null;
