@@ -43,20 +43,33 @@ fn name(index: usize, words: &str, color: &str) -> String {
     )
 }
 
+fn row_props(row: usize, background: &str) -> String {
+    format!(
+        r#""props":{{"id":"row{row}","direction":"row","gap":3,"background":"{background}"}}"#
+    )
+}
+
 fn page() -> String {
     let card = |index: usize| {
         format!(
             r##"{{"type":"view",{},"children":[{},
-              {{"type":"view","props":{{"id":"dot{index}","width":6,"height":6,"cornerRadius":3,"background":"#22c55e"}}}}]}}"##,
+              {{"type":"view","props":{{"id":"dot{index}","width":6,"height":6,"cornerRadius":3,"background":"#22c55e"}}}}{}]}}"##,
             card(index, "#18181b", "#3f3f46"),
             name(index, "same", "#e4e4e7"),
+            // Most are kept themselves (`MIN_NODES`), inside the kept row.
+            if index % 4 == 3 {
+                String::new()
+            } else {
+                format!(r##",{{"type":"view","props":{{"id":"tag{index}","width":9,"height":2,"background":"#3f3f46"}}}}"##)
+            },
         )
     };
     let rows: Vec<String> = (0..ROWS)
         .map(|row| {
             let cards: Vec<String> = (0..COLS).map(|col| card(row * COLS + col)).collect();
             format!(
-                r#"{{"type":"view","props":{{"id":"row{row}","direction":"row","gap":3}},"children":[{}]}}"#,
+                r#"{{"type":"view",{},"children":[{}]}}"#,
+                row_props(row, "#18181b"),
                 cards.join(",")
             )
         })
@@ -175,8 +188,13 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>) -> Step {
             name(index, words, color)
         )
     };
-    match random.below(12) {
-        0..=3 => {
+    match random.below(14) {
+        // A little on, mostly inside what it is over.
+        3 => {
+            at.x += px(random.below(3) as f32 + 1.0);
+            Step::Move(*at)
+        }
+        0..=2 => {
             *at = sumi::point(
                 px(random.below(500) as f32 + 0.5),
                 px(random.below(290) as f32),
@@ -193,6 +211,14 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>) -> Step {
                 "{},{}",
                 set_card(random, index),
                 set_card(random, other)
+            ))
+        }
+        // What holds other kept subtrees.
+        12 | 13 => {
+            let (row, color) = (random.below(ROWS), COLORS[random.below(4)]);
+            Step::Patch(format!(
+                r#"{{"op":"set","id":"row{row}","node":{{"type":"view",{}}}}}"#,
+                row_props(row, color)
             ))
         }
         10 => Step::Patch(set_name(
@@ -249,4 +275,43 @@ fn frames_drawn_over_the_last_are_what_whole_ones_are(cx: &mut TestAppContext) {
     for (scale, seed) in [(1.0, 11), (1.25, 23), (1.5, 37), (2.0, 41)] {
         agree_at(cx, scale, seed);
     }
+}
+
+/// A card redrawn inside a row that is drawn over (the pointer moved on it
+/// since) still has its nodes once a whole frame copies the row.
+#[sumi::test]
+fn what_is_redrawn_inside_a_spot_stays_laid_out(cx: &mut TestAppContext) {
+    let mut other = cx.clone();
+    let mut pages = [
+        Page::open(cx, 1.0, false),
+        Page::open(&mut other, 1.0, true),
+    ];
+    let on_card = |cx: &mut VisualTestContext, view: &Entity<RootView>, by: f32| {
+        let bounds = cx.update(|_, cx| view.read(cx).layout.bounds("card1").expect("drawn"));
+        bounds.origin + sumi::point(px(5.0 + by), px(5.0))
+    };
+    let row = |color| {
+        format!(
+            r#"{{"op":"set","id":"row0","node":{{"type":"view",{}}}}}"#,
+            row_props(0, color)
+        )
+    };
+    let longer = format!(
+        r#"{{"op":"set","id":"name29","node":{}}}"#,
+        name(29, "a much longer name", "#e4e4e7")
+    );
+    let mut drawn = Vec::new();
+    for page in &mut pages {
+        for by in [0.0, 3.0] {
+            let at = on_card(page.cx, &page.view, by);
+            page.step(&Step::Move(at));
+        }
+        over::take_drawn_over();
+        page.patch(&row("#1e3a8a"));
+        assert_eq!(over::take_drawn_over(), usize::from(!page.whole));
+        page.patch(&longer);
+        drawn.push(page.drawn());
+    }
+    assert_same(&drawn[0].2, &drawn[1].2, "laid out");
+    assert_same(&drawn[0].0, &drawn[1].0, "drawn");
 }

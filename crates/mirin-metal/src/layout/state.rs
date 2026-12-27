@@ -297,6 +297,9 @@ impl LayoutState {
         info.parent_origin = parent_origin;
         info.dead = false;
         let in_place = before == Some((false, parent, info.offset()));
+        if self.held && in_place {
+            return;
+        }
         if drew {
             info.built = frame;
             info.drawn.now_nodes.clear();
