@@ -90,7 +90,7 @@ pub(crate) use aside::{Aside, Notices};
 pub(crate) use grid::{Grid, is_exact_scale};
 pub(crate) use parked::Parking;
 pub(crate) use plan::Drawn;
-use plan::{Allowed, Place, Plan, plan};
+use plan::{Allowed, Moved, Place, Plan, plan};
 pub(crate) use recording::{Recorded, Recording};
 pub(crate) use steady::{Steadiness, is_exact};
 
@@ -262,29 +262,6 @@ fn each_told<F: FnMut(&mut Drawn)>(drawn: &mut Drawn, f: &mut F) {
         }
         f(&mut inside);
         each_told(&mut inside, f);
-    }
-}
-
-/// `each_told`, but not into the records inside one left out of the frame
-/// (no drawing in it): what is inside one is in its parked drawing, which a
-/// copy of the drawing around it does not carry. It keeps them as they were
-/// when it was parked, and `unpark` puts it back with its own record as it
-/// was then.
-// mirin: a name cell left out of a row kept its name's record, and a move
-// of the row shifted that record but not the parked drawing; the name, put
-// back and copied by its record, landed rows away (Dashi's Activity Monitor
-// while it re-sorted and scrolled).
-fn each_told_drawn<F: FnMut(&mut Drawn)>(drawn: &mut Drawn, f: &mut F) {
-    let told = drawn.take_carried();
-    for record in &drawn.nested {
-        let mut inside = record.borrow_mut();
-        if let Some(told) = &told {
-            told.tell(&mut inside);
-        }
-        f(&mut inside);
-        if inside.prepaint.is_some() {
-            each_told_drawn(&mut inside, f);
-        }
     }
 }
 
@@ -953,15 +930,19 @@ impl RetainedState {
         let mut drawn = self.drawn.borrow_mut();
         // mirin: the records inside are not gone over for where the copy is
         // in the frame's lists and where the pointer is: that is kept for
-        // when they are next looked at (`plan::Carried`). One that moved
-        // moves each of them, and tells them on the way.
+        // when they are next looked at (`plan::Carried`), and how far it
+        // moved.
         drawn.carry_prepaint(&old.start, &start, pointer);
         drawn.prepaint = Some(start..end);
         if let Some((by, by_layout, old_mask)) = moved {
-            each_told_drawn(&mut drawn, &mut |nested| {
-                nested.shift(by, by_layout, scale, (old_mask, &mask));
-            });
-            drawn.shift(by, by_layout, scale, (old_mask, &mask));
+            let moved = Moved {
+                by,
+                by_layout,
+                scale,
+                masks: (*old_mask, mask),
+            };
+            drawn.shift(&moved);
+            drawn.carry_moved(moved);
         }
     }
 
