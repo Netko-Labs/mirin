@@ -2120,6 +2120,11 @@ impl PaintedPath {
         self.tiles.tiles().len()
     }
 
+    /// mirin: how many curves `append_to` adds.
+    pub fn curve_count(&self) -> usize {
+        self.tiles.curves().len()
+    }
+
     /// mirin: the pixels it may paint.
     pub fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
         self.bounds.intersect(&self.paint.content_mask.bounds)

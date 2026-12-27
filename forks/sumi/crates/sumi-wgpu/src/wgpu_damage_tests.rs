@@ -249,7 +249,7 @@ fn a_window_painted_in_parts_looks_as_one_painted_whole() -> anyhow::Result<()> 
         // Past the quads that bring a depth buffer in later rounds.
         let count = [6, 40, 400][round % 3];
         let mut drawn: Vec<_> = (0..count).map(|_| dice.primitive(&tiles)).collect();
-        for frame in 0..40 {
+        for frame in 0..60 {
             for _ in 0..dice.roll(3) {
                 let at = dice.roll(drawn.len());
                 match dice.roll(4) {
@@ -266,7 +266,7 @@ fn a_window_painted_in_parts_looks_as_one_painted_whole() -> anyhow::Result<()> 
                 let id = round * 10 + dice.roll(3);
                 for renderer in [&parts, &whole] {
                     renderer.sprite_atlas().remove(&image_key(id));
-                    image_tile(renderer, id, frame as u8 * 6)?;
+                    image_tile(renderer, id, frame as u8 * 4)?;
                 }
             }
             let mut scene = Scene::default();
@@ -274,12 +274,22 @@ fn a_window_painted_in_parts_looks_as_one_painted_whole() -> anyhow::Result<()> 
                 scene.insert_primitive(primitive.clone());
             }
             scene.finish();
+            // Unread, so the frames after it do not wait for the GPU.
+            if dice.roll(3) > 0 {
+                parts.render_scene(&scene, image_size)?;
+                continue;
+            }
             let expected = whole.render_scene_to_image(&scene, image_size)?;
             let painted = parts.render_scene_to_image(&scene, image_size)?;
             let mut pixels = painted.enumerate_pixels();
             let wrong = pixels.find(|(x, y, pixel)| expected.get_pixel(*x, *y) != *pixel);
             assert!(wrong.is_none(), "round {round}, frame {frame}: {wrong:?}");
         }
+    }
+    assert_eq!(whole.direct_frames, 0);
+    if parts.draws_directly() {
+        let directly = parts.direct_frames;
+        assert!(directly > 100, "{directly} frames went round wgpu");
     }
     Ok(())
 }

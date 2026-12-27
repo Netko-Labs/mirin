@@ -105,12 +105,30 @@ impl WgpuAtlas {
     pub(crate) fn before_frame(&self) -> Rewritten {
         let mut lock = self.0.lock();
         let mut rewritten = lock.backend.flush_uploads();
-        let imported = lock.backend.storage.polychrome_textures.textures.iter();
-        let external = imported.flatten().filter(|texture| texture.external);
+        rewritten.external.extend(lock.backend.external());
         rewritten
-            .external
-            .extend(external.map(|texture| texture.id));
-        rewritten
+    }
+
+    /// mirin: whether the next frame has something to upload.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(crate) fn has_uploads(&self) -> bool {
+        !self.0.lock().backend.pending_uploads.is_empty()
+    }
+
+    /// mirin: `before_frame`'s, of a frame that uploads nothing.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(crate) fn shown_anew(&self) -> Rewritten {
+        Rewritten {
+            external: self.0.lock().backend.external().collect(),
+            ..Default::default()
+        }
+    }
+
+    /// mirin: `get_texture_info`'s, without its view.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(crate) fn generation(&self, id: AtlasTextureId) -> Option<u64> {
+        let lock = self.0.lock();
+        Some(lock.backend.storage.get(id)?.generation)
     }
 
     /// Returns the view backing `id`, or `None` once every tile in it has been
@@ -216,6 +234,13 @@ impl AtlasBackend for WgpuAtlasTextures {
 }
 
 impl WgpuAtlasTextures {
+    /// mirin: the textures other processes draw into.
+    fn external(&self) -> impl Iterator<Item = AtlasTextureId> + '_ {
+        let imported = self.storage.polychrome_textures.textures.iter();
+        let external = imported.flatten().filter(|texture| texture.external);
+        external.map(|texture| texture.id)
+    }
+
     fn allocate(
         &mut self,
         size: Size<DevicePixels>,

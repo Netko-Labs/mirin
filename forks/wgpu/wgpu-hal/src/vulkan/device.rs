@@ -1672,6 +1672,7 @@ impl crate::Device for super::Device {
         }
 
         self.counters.pipeline_layouts.add(1);
+        super::direct::note_made(|made| made.pipeline_layout = Some(raw)); // mirin:
         Ok(super::PipelineLayout { raw, binding_map })
     }
     unsafe fn destroy_pipeline_layout(&self, pipeline_layout: super::PipelineLayout) {
@@ -1883,6 +1884,7 @@ impl crate::Device for super::Device {
 
         self.counters.bind_groups.add(1);
 
+        super::direct::note_made(|made| made.bind_group = Some(set.raw())); // mirin:
         Ok(super::BindGroup { set })
     }
 
@@ -2262,6 +2264,7 @@ impl crate::Device for super::Device {
         }
 
         self.counters.render_pipelines.add(1);
+        super::direct::note_made(|made| made.pipeline = Some(raw)); // mirin:
 
         Ok(super::RenderPipeline {
             raw,

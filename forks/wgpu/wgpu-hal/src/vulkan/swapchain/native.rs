@@ -714,6 +714,13 @@ impl NativeSwapchain {
         self.raw
     }
 
+    /// mirin: see `Surface::forget_submissions`.
+    pub(crate) fn forget_submissions(&mut self) {
+        for semaphore in &self.acquire_semaphores {
+            semaphore.lock().set_used_fence_value(0);
+        }
+    }
+
     pub fn set_next_present_time(&mut self, present_timing: vk::PresentTimeGOOGLE) {
         let features = wgt::Features::VULKAN_GOOGLE_DISPLAY_TIMING;
         if self.device.features.contains(features) {

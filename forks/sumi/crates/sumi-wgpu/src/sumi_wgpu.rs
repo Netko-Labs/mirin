@@ -7,6 +7,7 @@ mod wgpu_damage; // mirin:
 mod wgpu_instances; // mirin:
 mod wgpu_pipelines; // mirin:
 mod wgpu_prepare; // mirin:
+mod wgpu_raw; // mirin:
 mod wgpu_renderer;
 
 pub use cosmic_text_system::*;
