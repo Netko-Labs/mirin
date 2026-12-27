@@ -826,15 +826,13 @@ impl TaffyLayoutEngine {
                 (parent_origin + location, parent_rounded)
             }
             // mirin: a retained subtree's copy laid out apart sits where its twin does.
-            None => {
-                match self.detached_origins.get(&id).copied() {
-                    Some((origin, rounded, size)) => {
-                        layout_size = size;
-                        (origin + location, rounded)
-                    }
-                    None => (location, Point::default()),
+            None => match self.detached_origins.get(&id).copied() {
+                Some((origin, rounded, size)) => {
+                    layout_size = size;
+                    (origin + location, rounded)
                 }
-            }
+                None => (location, Point::default()),
+            },
         };
         self.absolute_outer_origins
             .insert(id, absolute_outer_origin);

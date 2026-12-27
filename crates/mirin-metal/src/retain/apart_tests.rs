@@ -21,7 +21,9 @@ fn assert_as_opened(cx: &mut TestAppContext, tree: &str, patches: &[&str]) {
             let ops = || parse_patch(patch).expect("the patch parses");
             now.apply(ops()).expect("the patch applies");
             window.update(|_, cx| {
-                view.update(cx, |view, cx| view.apply_patch(ops(), cx).expect("the patch applies"))
+                view.update(cx, |view, cx| {
+                    view.apply_patch(ops(), cx).expect("the patch applies")
+                })
             });
             kept = shown(&view, window, FAR);
         }
@@ -53,9 +55,7 @@ fn a_box_with_no_room_for_its_border_does_not_draw_it(cx: &mut TestAppContext) {
 #[sumi::test]
 fn what_is_drawn_again_under_an_opacity_is_built_onto_its_nodes(cx: &mut TestAppContext) {
     let dot = |id: &str| {
-        format!(
-            r##"{{"type":"view","props":{{"id":"{id}","height":9,"background":"#22c55e"}}}}"##
-        )
+        format!(r##"{{"type":"view","props":{{"id":"{id}","height":9,"background":"#22c55e"}}}}"##)
     };
     let tree = format!(
         r#"{{"type":"view","props":{{"id":"root"}},"children":[
