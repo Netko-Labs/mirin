@@ -58,7 +58,6 @@ use smallvec::SmallVec;
 use std::{
     any::{Any, TypeId},
     cell::RefCell,
-    mem,
     ops::Range,
     rc::Rc,
 };
@@ -81,13 +80,59 @@ pub(crate) struct DispatchTree {
 
 #[derive(Default)]
 pub(crate) struct DispatchNode {
-    pub key_listeners: Vec<KeyListener>,
-    pub action_listeners: Vec<DispatchActionListener>,
-    pub modifiers_changed_listeners: Vec<ModifiersChangedListener>,
-    pub context: Option<KeyContext>,
+    // mirin: what few nodes have, apart: a frame that copies most of a
+    // window copies a thousand nodes that take nothing.
+    takes: Option<Box<Takes>>,
     pub focus_id: Option<FocusId>,
     view_id: Option<EntityId>,
     parent: Option<DispatchNodeId>,
+}
+
+/// mirin: what a node takes, but for the focus.
+#[derive(Default)]
+struct Takes {
+    key_listeners: Vec<KeyListener>,
+    action_listeners: Vec<DispatchActionListener>,
+    modifiers_changed_listeners: Vec<ModifiersChangedListener>,
+    context: Option<KeyContext>,
+}
+
+impl DispatchNode {
+    pub(crate) fn key_listeners(&self) -> &[KeyListener] {
+        self.takes
+            .as_ref()
+            .map_or(&[], |takes| &takes.key_listeners)
+    }
+
+    pub(crate) fn action_listeners(&self) -> &[DispatchActionListener] {
+        self.takes
+            .as_ref()
+            .map_or(&[], |takes| &takes.action_listeners)
+    }
+
+    pub(crate) fn modifiers_changed_listeners(&self) -> &[ModifiersChangedListener] {
+        self.takes
+            .as_ref()
+            .map_or(&[], |takes| &takes.modifiers_changed_listeners)
+    }
+
+    pub(crate) fn context(&self) -> Option<&KeyContext> {
+        self.takes.as_ref()?.context.as_ref()
+    }
+
+    fn takes_mut(&mut self) -> &mut Takes {
+        self.takes.get_or_insert_default()
+    }
+
+    /// Its listeners, taken, and its context, which stays here too: this
+    /// frame is asked for it until the next takes its place.
+    fn hand_over(&mut self) -> Option<Box<Takes>> {
+        let taken = self.takes.take()?;
+        if let Some(context) = &taken.context {
+            self.takes_mut().context = Some(context.clone());
+        }
+        Some(taken)
+    }
 }
 
 pub(crate) struct ReusedSubtree {
@@ -169,10 +214,7 @@ impl DispatchTree {
         self.nodes[range]
             .iter_mut()
             .map(|node| DispatchNode {
-                key_listeners: mem::take(&mut node.key_listeners),
-                action_listeners: mem::take(&mut node.action_listeners),
-                modifiers_changed_listeners: mem::take(&mut node.modifiers_changed_listeners),
-                context: node.context.clone(),
+                takes: node.hand_over(),
                 focus_id: node.focus_id,
                 view_id: node.view_id,
                 parent: node.parent,
@@ -204,13 +246,9 @@ impl DispatchTree {
     /// it shows (`elements::retained`).
     pub fn range_is_inert(&self, range: Range<usize>) -> bool {
         self.nodes.get(range).is_some_and(|nodes| {
-            nodes.iter().all(|node| {
-                node.focus_id.is_none()
-                    && node.context.is_none()
-                    && node.key_listeners.is_empty()
-                    && node.action_listeners.is_empty()
-                    && node.modifiers_changed_listeners.is_empty()
-            })
+            nodes
+                .iter()
+                .all(|node| node.focus_id.is_none() && node.takes.is_none())
         })
     }
 
@@ -238,7 +276,7 @@ impl DispatchTree {
             if let Some(view_id) = active_node.view_id {
                 self.view_stack.push(view_id)
             }
-            if let Some(context) = active_node.context.clone() {
+            if let Some(context) = active_node.context().cloned() {
                 self.context_stack.push(context);
             }
         } else {
@@ -247,7 +285,7 @@ impl DispatchTree {
             let mut current_node_id = Some(node_id);
             while let Some(node_id) = current_node_id {
                 let node = &self.nodes[node_id.0];
-                if let Some(context) = node.context.clone() {
+                if let Some(context) = node.context().cloned() {
                     self.context_stack.push(context);
                 }
                 if let Some(view_id) = node.view_id {
@@ -264,7 +302,7 @@ impl DispatchTree {
     }
 
     pub fn set_key_context(&mut self, context: KeyContext) {
-        self.active_node().context = Some(context.clone());
+        self.active_node().takes_mut().context = Some(context.clone());
         self.context_stack.push(context);
     }
 
@@ -285,7 +323,7 @@ impl DispatchTree {
 
     pub fn pop_node(&mut self) {
         let node = &self.nodes[self.active_node_id().unwrap().0];
-        if node.context.is_some() {
+        if node.context().is_some() {
             self.context_stack.pop();
         }
         if node.view_id.is_some() {
@@ -357,12 +395,7 @@ impl DispatchTree {
                 self.view_node_ids.insert(view_id, node_id);
             }
             self.nodes.push(DispatchNode {
-                key_listeners: mem::take(&mut source_node.key_listeners),
-                action_listeners: mem::take(&mut source_node.action_listeners),
-                modifiers_changed_listeners: mem::take(
-                    &mut source_node.modifiers_changed_listeners,
-                ),
-                context: source_node.context.clone(),
+                takes: source_node.hand_over(),
                 focus_id: source_node.focus_id,
                 view_id,
                 parent,
@@ -390,11 +423,12 @@ impl DispatchTree {
     }
 
     pub fn on_key_event(&mut self, listener: KeyListener) {
-        self.active_node().key_listeners.push(listener);
+        self.active_node().takes_mut().key_listeners.push(listener);
     }
 
     pub fn on_modifiers_changed(&mut self, listener: ModifiersChangedListener) {
         self.active_node()
+            .takes_mut()
             .modifiers_changed_listeners
             .push(listener);
     }
@@ -405,6 +439,7 @@ impl DispatchTree {
         listener: Rc<dyn Fn(&dyn Any, DispatchPhase, &mut Window, &mut App)>,
     ) {
         self.active_node()
+            .takes_mut()
             .action_listeners
             .push(DispatchActionListener {
                 action_type,
@@ -433,7 +468,7 @@ impl DispatchTree {
         let mut actions = Vec::<Box<dyn Action>>::new();
         for node_id in self.dispatch_path(target) {
             let node = &self.nodes[node_id.0];
-            for DispatchActionListener { action_type, .. } in &node.action_listeners {
+            for DispatchActionListener { action_type, .. } in node.action_listeners() {
                 if let Err(ix) = actions.binary_search_by_key(action_type, |a| a.as_any().type_id())
                 {
                     // Intentionally silence these errors without logging.
@@ -452,7 +487,7 @@ impl DispatchTree {
         for node_id in self.dispatch_path(target) {
             let node = &self.nodes[node_id.0];
             if node
-                .action_listeners
+                .action_listeners()
                 .iter()
                 .any(|listener| listener.action_type == action.as_any().type_id())
             {
@@ -521,7 +556,7 @@ impl DispatchTree {
     ) -> (SmallVec<[KeyBinding; 1]>, bool, Vec<KeyContext>) {
         let context_stack: Vec<KeyContext> = dispatch_path
             .iter()
-            .filter_map(|node_id| self.node(*node_id).context.clone())
+            .filter_map(|node_id| self.node(*node_id).context().cloned())
             .collect();
 
         let (bindings, partial) = self
