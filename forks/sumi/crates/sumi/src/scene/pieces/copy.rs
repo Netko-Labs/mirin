@@ -117,22 +117,21 @@ impl Run {
         output: &mut Vec<MonochromeSprite>,
     ) {
         let glyphs = &sheet.glyphs[self.glyphs.start as usize..self.glyphs.end as usize];
-        let sprites = glyphs.iter().map(|glyph| MonochromeSprite {
-            order,
-            animation: SpriteAnimationId::glyph_variant(glyph.variant),
-            tile: glyph.tile,
-            bounds: Bounds {
-                origin: glyph.bounds.origin + by,
-                size: glyph.bounds.size,
-            },
-            content_mask: clip,
-            color: glyph.color,
-            transformation: TransformationMatrix::unit(),
-        });
+        let place = |sprite: &mut MonochromeSprite| {
+            sprite.order = order;
+            sprite.bounds.origin += by;
+            sprite.content_mask = clip;
+        };
         if shows_all || holds(&clip.bounds, &(self.full + by)) {
-            output.extend(sprites);
+            let start = output.len();
+            output.extend_from_slice(glyphs);
+            output[start..].iter_mut().for_each(place);
         } else {
-            output.extend(sprites.filter(|sprite| !sprite.shown().is_empty()));
+            output.extend(glyphs.iter().filter_map(|glyph| {
+                let mut sprite = *glyph;
+                place(&mut sprite);
+                (!sprite.shown().is_empty()).then_some(sprite)
+            }));
         }
     }
 }

@@ -195,12 +195,13 @@ impl Scene {
             return;
         }
         let at = self.fresh.glyphs.len() as u32;
-        self.fresh.glyphs.push(GridGlyph {
+        let glyph = GridGlyph {
             bounds,
             tile,
             color,
             variant,
-        });
+        };
+        self.fresh.glyphs.push(glyph.sprite());
         let kind = PrimitiveKind::MonochromeSprite;
         let layer = self.layer_stack.last().copied();
         if let Some(layer) = layer {
@@ -268,7 +269,8 @@ impl Scene {
         };
         self.layers[layer].include(reach, PrimitiveKind::MonochromeSprite);
         let start = self.fresh.glyphs.len() as u32;
-        self.fresh.glyphs.extend(glyphs);
+        let sprites = glyphs.into_iter().map(GridGlyph::sprite);
+        self.fresh.glyphs.extend(sprites);
         let run = Run {
             under: Under {
                 op: self.next_op(),

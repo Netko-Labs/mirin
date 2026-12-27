@@ -7,7 +7,7 @@
 use super::{
     AtlasTile, Bounds, ContentMask, DrawOrder, Hsla, MaskId, MonochromeSprite, PaintSurface,
     PaintedPath, Point, PolychromeSprite, Primitive, Quad, ScaledPixels, Shadow, SpriteAnimation,
-    SubpixelSprite, Underline,
+    SpriteAnimationId, SubpixelSprite, TransformationMatrix, Underline,
 };
 use std::ops::Range;
 
@@ -130,6 +130,22 @@ pub(crate) struct GridGlyph {
     pub(crate) variant: u8,
 }
 
+impl GridGlyph {
+    /// Its sprite, for a copy to say where it is, its clip and draw order.
+    pub(super) fn sprite(self) -> MonochromeSprite {
+        MonochromeSprite {
+            order: 0,
+            // The subpixel variant where upstream has no pad left.
+            animation: SpriteAnimationId::glyph_variant(self.variant),
+            tile: self.tile,
+            bounds: self.bounds,
+            content_mask: ContentMask::default(),
+            color: self.color,
+            transformation: TransformationMatrix::unit(),
+        }
+    }
+}
+
 /// Glyphs drawn one after another under one mask in one layer (a line of
 /// text, a row of a cell grid), or one monochrome sprite that is no glyph.
 /// They share a list, being painted in sequence.
@@ -156,7 +172,7 @@ pub(super) struct Sheet {
     pub(super) subpixel_sprites: Vec<Item<SubpixelSprite>>,
     pub(super) polychrome_sprites: Vec<Item<PolychromeSprite>>,
     pub(super) surfaces: Vec<Item<PaintSurface>>,
-    pub(super) glyphs: Vec<GridGlyph>,
+    pub(super) glyphs: Vec<MonochromeSprite>,
     pub(super) sprites: Vec<MonochromeSprite>,
     pub(super) strips: Vec<Bounds<ScaledPixels>>,
     /// Of the sprites that have one, by operation.
