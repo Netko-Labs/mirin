@@ -1,6 +1,6 @@
 //! What a change to the tree may concern among the renderer's own state
 //! (focus order, fields, key views, scroll views, height transitions,
-//! virtualized lists), so a patch brings only that in line
+//! virtualized lists, the view the pointer hovers in), so a patch brings only that in line
 //! (`RootView::tree_changed`) instead of walking the whole tree for each.
 
 use std::ops::{BitOr, BitOrAssign};
@@ -27,6 +27,9 @@ impl Touched {
     /// a scroll view, or a scroll view changed. (A change inside a list's
     /// rows is found by its generation.)
     pub(crate) const LISTS: Self = Self(1 << 5);
+    /// A view that hears the pointer hover came, went, or changed
+    /// (`pointer::hover_target`).
+    pub(crate) const HOVERS: Self = Self(1 << 6);
     pub(crate) const ALL: Self = Self(u8::MAX);
 
     pub(crate) fn contains(self, other: Self) -> bool {
@@ -57,6 +60,9 @@ impl Touched {
                 }
                 if props.height_transition_ms.is_some() || props.transition_ms.is_some() {
                     touched |= Self::HEIGHTS;
+                }
+                if props.on_pointer && props.pointer_hover {
+                    touched |= Self::HOVERS;
                 }
                 touched
             }

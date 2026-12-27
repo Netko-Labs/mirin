@@ -8,6 +8,7 @@ mod pages;
 pub(super) use pages::Index;
 
 use super::error::{error, PatchError};
+use super::Touched;
 use crate::retain::Subtree;
 use crate::tree::{NodeId, NodeSpec};
 
@@ -37,15 +38,16 @@ pub(super) fn build_index(root: &NodeSpec, generation: u64) -> Result<Index, Pat
     Ok(index)
 }
 
-/// Build and check in one walk. A duplicate stops the commit before the tree
-/// changes. The caller discards the partial index on every error.
+/// Build and check in one walk, which also says what the subtree concerns. A
+/// duplicate stops the commit before the tree changes. The caller discards
+/// the partial index on every error.
 pub(super) fn add_subtree(
     index: &mut Index,
     node: &NodeSpec,
     parent: Option<&NodeId>,
     generation: u64,
     offset: usize,
-) -> Result<(), PatchError> {
+) -> Result<Touched, PatchError> {
     let key = node.key().map(NodeId::from);
     if let Some(key) = &key {
         let old = index.insert(
@@ -62,23 +64,27 @@ pub(super) fn add_subtree(
             return Err(error(format!("id {key:?} is already in the tree")));
         }
     }
+    let mut touched = Touched::of_node(node);
     if let NodeSpec::View { children, .. } = node {
         for (at, child) in children.iter().enumerate() {
-            add_subtree(index, child, key.as_ref(), generation, at)?;
+            touched |= add_subtree(index, child, key.as_ref(), generation, at)?;
         }
     }
-    Ok(())
+    Ok(touched)
 }
 
-pub(super) fn remove_entries(index: &mut Index, node: &NodeSpec) {
+/// Forget a subtree that left, and say what it concerned.
+pub(super) fn remove_entries(index: &mut Index, node: &NodeSpec) -> Touched {
     if let Some(key) = node.key() {
         index.remove(key);
     }
+    let mut touched = Touched::of_node(node);
     if let NodeSpec::View { children, .. } = node {
         for child in children {
-            remove_entries(index, child);
+            touched |= remove_entries(index, child);
         }
     }
+    touched
 }
 
 /// The ids from the root's child down to `id` (empty for the root).

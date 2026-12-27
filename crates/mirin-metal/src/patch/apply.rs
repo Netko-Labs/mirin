@@ -70,11 +70,10 @@ pub(super) fn apply_op(
             if near_scroll(root, index, &parent)? {
                 changes.applied.touched |= Touched::LISTS;
             }
-            changes.applied.touched |= Touched::of_subtree(&node);
             let parent_slot = slot(root, index, &parent)?;
             let children = children_of(root, index, &parent)?;
             let at = position(children, index, &parent, before.as_deref())?;
-            add_subtree(index, &node, Some(&parent), generation, at)?;
+            changes.applied.touched |= add_subtree(index, &node, Some(&parent), generation, at)?;
             children.insert(at, *node);
             changes.undo.push(Undo::Take {
                 parent: parent_slot,
@@ -98,8 +97,7 @@ pub(super) fn apply_op(
             let at = position(children, index, &parent, Some(&id))?;
             let removed = children.remove(at);
             changes.applied.left = true;
-            changes.applied.touched |= Touched::of_subtree(&removed);
-            remove_entries(index, &removed);
+            changes.applied.touched |= remove_entries(index, &removed);
             changes.undo.push(Undo::Put {
                 parent: parent_slot,
                 at,
