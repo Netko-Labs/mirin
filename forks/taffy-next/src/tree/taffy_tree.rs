@@ -168,6 +168,9 @@ struct NodeData {
     // mirin: the bound the flexbox algorithm last found for this node
     // (`LayoutPartialTree::set_stretch_bound`), until its result is cached.
     pub(crate) stretch_bound: Option<f32>,
+
+    // mirin: what it was asked and answered (`TaffyTree::watch`).
+    pub(crate) asks: Option<Box<asks::Asks>>,
 }
 
 impl NodeData {
@@ -184,6 +187,7 @@ impl NodeData {
             detailed_layout_info: DetailedLayoutInfo::None,
             below_changed_at: 0,
             stretch_bound: None,
+            asks: None,
         }
     }
 
@@ -229,6 +233,10 @@ pub struct TaffyTree<NodeContext = ()> {
     // clears floats (`compute::plain_block`).
     #[cfg(feature = "plain")]
     has_floats: bool,
+
+    // mirin: while a node is laid out in another's place (`lay_out_as`), the
+    // nodes whose layout changed, each with the one it had.
+    moved: Option<Vec<(NodeId, Layout)>>,
 }
 
 impl Default for TaffyTree {
@@ -362,7 +370,21 @@ where
         // and thus that we should lay out this node using hidden layout regardless of it's own display style.
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             debug_log!("HIDDEN");
+            // mirin: not kept (`watch`).
+            if let Some(asks) = &mut self.taffy.nodes[node_id.into()].asks {
+                asks.give_up();
+            }
             return compute_hidden_layout(self, node_id);
+        }
+
+        // mirin: a block laid out inside a block answers by what its
+        // neighbours are (`watch`).
+        #[cfg(feature = "block_layout")]
+        if block_ctx.is_some() {
+            let data = &mut self.taffy.nodes[node_id.into()];
+            if let Some(asks) = data.asks.as_mut().filter(|_| data.style.display == Display::Block) {
+                asks.give_up();
+            }
         }
 
         // mirin: `compute_cached_layout`, its result stored without a copy of it
@@ -377,6 +399,10 @@ where
         if let Some(output) = cached {
             debug_log!("RESULT (CACHED)", dbg:output.size);
             debug_pop_node!();
+            // mirin: kept (`watch`).
+            if let Some(asks) = &mut self.taffy.nodes[node_id.into()].asks {
+                asks.note(inputs, &output, true);
+            }
             return output;
         }
         let output = self.compute_uncached_layout(
@@ -389,6 +415,10 @@ where
         let data = &mut self.taffy.nodes[node_id.into()];
         let stretch = data.stretch_bound.take();
         data.cache.store_output(&inputs, &output, stretch);
+        // mirin: kept (`watch`).
+        if let Some(asks) = &mut data.asks {
+            asks.note(inputs, &output, false);
+        }
         debug_log!("RESULT", dbg:output.size);
         debug_pop_node!();
         output
@@ -518,6 +548,10 @@ where
         // mirin: what a layout changed below a node (`below_changed_since`).
         if self.taffy.nodes[node_id.into()].unrounded_layout != *layout {
             self.taffy.mark_below_changed(node_id);
+            // mirin: what laying a node out in another's place moved.
+            if let Some(moved) = &mut self.taffy.moved {
+                moved.push((node_id, self.taffy.nodes[node_id.into()].unrounded_layout));
+            }
         }
         self.taffy.nodes[node_id.into()].unrounded_layout = *layout;
     }
@@ -758,6 +792,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             layout_epoch: 0,
             #[cfg(feature = "plain")]
             has_floats: false,
+            moved: None,
         }
     }
 
@@ -824,7 +859,12 @@ impl<NodeContext> TaffyTree<NodeContext> {
         children: &[NodeId],
     ) -> TaffyResult<NodeId> {
         self.note_floats(&layout);
-        let id = NodeId::from(self.nodes.insert(NodeData::new(layout)));
+        let mut data = NodeData::new(layout);
+        // mirin: what is around a watched node is watched (`watch`).
+        if children.iter().any(|child| self.nodes[(*child).into()].asks.is_some()) {
+            data.asks = Some(Box::default());
+        }
+        let id = NodeId::from(self.nodes.insert(data));
 
         for child in children {
             self.parents[(*child).into()] = Some(id);
@@ -1850,6 +1890,8 @@ mod tests {
         assert!(!taffy.below_changed_since(row, 3));
     }
 }
+
+mod asks; // mirin: a node laid out in another's place.
 
 // mirin: a result kept across widths (`Cache::get_stretched`).
 #[cfg(all(test, feature = "plain"))]

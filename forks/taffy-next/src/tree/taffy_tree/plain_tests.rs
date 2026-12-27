@@ -17,20 +17,20 @@ std::thread_local! {
 }
 
 /// A small deterministic generator (an LCG), so failures reproduce.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn next(&mut self) -> u32 {
+    pub(super) fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 33) as u32
     }
 
-    fn one_in(&mut self, n: u32) -> bool {
+    pub(super) fn one_in(&mut self, n: u32) -> bool {
         self.next() % n == 0
     }
 
     /// A length, half of the time a whole one.
-    fn length(&mut self, high: f32) -> f32 {
+    pub(super) fn length(&mut self, high: f32) -> f32 {
         let value = (self.next() % 10_000) as f32 / 10_000.0 * high;
         if self.one_in(2) {
             value.round()
@@ -69,7 +69,7 @@ fn some_size(random: &mut Random, high: f32) -> LengthPercentageAuto {
 }
 
 /// `odd`: one time in how many a box asks for what no plain box does.
-fn style(random: &mut Random, odd: u32) -> Style {
+pub(super) fn style(random: &mut Random, odd: u32) -> Style {
     let mut style = Style {
         display: random.pick(&[Display::Flex, Display::Flex, Display::Flex, Display::Block, Display::Block]),
         position: Position::Relative,
@@ -164,7 +164,7 @@ fn style(random: &mut Random, odd: u32) -> Style {
     style
 }
 
-fn some_node(taffy: &mut TaffyTree<usize>, random: &mut Random, odd: u32, depth: u32) -> NodeId {
+pub(super) fn some_node(taffy: &mut TaffyTree<usize>, random: &mut Random, odd: u32, depth: u32) -> NodeId {
     let style = style(random, odd);
     if depth == 0 || random.one_in(3) {
         return match random.one_in(6) {
@@ -177,18 +177,19 @@ fn some_node(taffy: &mut TaffyTree<usize>, random: &mut Random, odd: u32, depth:
     taffy.new_with_children(style, &children).unwrap()
 }
 
-fn lay_out(taffy: &mut TaffyTree<usize>, root: NodeId, available: Size<AvailableSpace>) {
-    taffy
-        .compute_layout_with_measure(root, available, |inputs, _, context, style| {
-            let chars = context.as_deref().copied();
-            let mut output = compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| measure(known, available, context));
-            // Every other text says where its baseline is.
-            if chars.is_some_and(|chars| chars % 2 == 0) {
-                output.baselines.first = Some(8.75);
-            }
-            output
-        })
-        .unwrap();
+pub(super) fn lay_out(taffy: &mut TaffyTree<usize>, root: NodeId, available: Size<AvailableSpace>) {
+    taffy.compute_layout_with_measure(root, available, answer).unwrap();
+}
+
+/// What a leaf says.
+pub(super) fn answer(inputs: LayoutInput, _: NodeId, context: Option<&mut usize>, style: &Style) -> LayoutOutput {
+    let chars = context.as_deref().copied();
+    let mut output = compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| measure(known, available, context));
+    // Every other text says where its baseline is.
+    if chars.is_some_and(|chars| chars % 2 == 0) {
+        output.baselines.first = Some(8.75);
+    }
+    output
 }
 
 fn assert_same(plain: &TaffyTree<usize>, general: &TaffyTree<usize>, node: NodeId, seed: u64) {
