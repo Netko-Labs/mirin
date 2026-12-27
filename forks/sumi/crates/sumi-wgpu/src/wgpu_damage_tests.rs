@@ -223,17 +223,9 @@ fn image_tile(
     shade: u8,
 ) -> anyhow::Result<AtlasTile> {
     let size = size(DevicePixels(16), DevicePixels(16));
-    // Clear at the edges: tiles lie side by side, and a scaled sprite's edge
-    // is filtered with whatever its tile's neighbour holds.
-    let pixels = (0..16 * 16).flat_map(|pixel| {
-        let is_inside = [pixel % 16, pixel / 16]
-            .iter()
-            .all(|at| (1..15).contains(at));
-        match is_inside {
-            true => [pixel as u8, shade, 255 - pixel as u8, 255],
-            false => [0; 4],
-        }
-    });
+    // Up to its edges: tiles lie side by side, and a scaled sprite shows
+    // nothing of what its tile's neighbour holds, now or later.
+    let pixels = (0..16 * 16).flat_map(|pixel| [pixel as u8, shade, 255 - pixel as u8, 255]);
     let mut build = || Ok(Some((size, Cow::Owned(pixels.clone().collect()))));
     let tile = renderer
         .sprite_atlas()
