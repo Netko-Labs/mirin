@@ -43,15 +43,18 @@ impl Rect {
         }
     }
 
-    /// The pixels whose middles are inside `bounds`: those a GPU fills.
+    /// The pixels whose middles are inside `bounds`: those a GPU fills, once
+    /// it has put the corners on its grid of 1/256 pixel (lavapipe's, and
+    /// most GPUs').
     #[inline]
     pub(super) fn filled(bounds: &Bounds<ScaledPixels>) -> Self {
         let (left, top) = (bounds.origin.x.0, bounds.origin.y.0);
+        let snap = |value: f32| (value * 256.0).round() / 256.0;
         Self {
-            left: ceil(left - 0.5),
-            top: ceil(top - 0.5),
-            right: ceil(left + bounds.size.width.0 - 0.5),
-            bottom: ceil(top + bounds.size.height.0 - 0.5),
+            left: ceil(snap(left) - 0.5),
+            top: ceil(snap(top) - 0.5),
+            right: ceil(snap(left + bounds.size.width.0) - 0.5),
+            bottom: ceil(snap(top + bounds.size.height.0) - 0.5),
         }
     }
 

@@ -255,8 +255,8 @@ mod tests {
 
     fn over_one(below: u32, above: u32) -> u32 {
         let keeps = 255 - (above >> 24);
-        let bytes = below.to_le_bytes().iter().zip(above.to_le_bytes());
-        let mut bytes = bytes.map(|(below, above)| {
+        let below = below.to_le_bytes();
+        let mut bytes = below.iter().zip(above.to_le_bytes()).map(|(below, above)| {
             let kept = (f64::from(*below) * f64::from(keeps) / 255.0).round();
             above.wrapping_add(kept as u8)
         });

@@ -202,12 +202,12 @@ pub(super) fn paint_polychrome(sprite: &PolychromeSprite, target: &mut Target) {
                     color[0] * GRAYSCALE[0] + color[1] * GRAYSCALE[1] + color[2] * GRAYSCALE[2];
                 color = [gray, gray, gray, color[3]];
             }
-            let distance = box_sdf((px, py), origin, size, radii);
-            target.blend(
-                x,
-                y,
-                pixel(color, sprite.opacity * (0.5 - distance).clamp(0.0, 1.0)),
-            );
+            let covered = if is_simple {
+                1.0
+            } else {
+                (0.5 - box_sdf((px, py), origin, size, radii)).clamp(0.0, 1.0)
+            };
+            target.blend(x, y, pixel(color, sprite.opacity * covered));
         }
     }
 }
