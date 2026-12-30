@@ -1032,6 +1032,16 @@ else reuses. A host kept warm without it is 18 MB, since it has loaded no
 driver, which is the 40 MB a warm host exists to have ready. The
 preparation stays: it is 20 ms of a start.
 
+Where software Vulkan is all there is (a cloud VM, lavapipe), it is skipped
+(2026-12-30): `prepare` keeps hardware adapters only and readied nothing,
+but loading the drivers had mapped lavapipe's LLVM, which never unloads.
+A host kept warm went from 6.8 to 2.8 MB private and 48 to 24 MB RSS (four
+hosts, two rounds, no GPU). It counts as software when the chosen driver
+files or `VK_LOADER_DRIVERS_SELECT` name only lavapipe, or when there is
+no render node and no NVIDIA device; a cloud image should set
+`VK_DRIVER_FILES` to lavapipe's manifest, as its virtio GPU has a render
+node but no 3D.
+
 What was cheap, and is done: **the subpixel shaders are parsed ahead only
 for a host that asked for subpixel text** (`MIRIN_METAL_TEXT=subpixel`).
 Every host parsed both shader sets as it started and kept both modules for
