@@ -102,6 +102,12 @@ fn the_processor_paints_as_the_gpu_does() {
         eprintln!("no Vulkan device: nothing to compare with");
         return;
     };
+    // The limits are lavapipe's; a GPU's rasterizer differs by more (an RTX:
+    // quads 16, paths 37) on the GPU path as much as here.
+    if !renderer.is_software() {
+        eprintln!("a hardware Vulkan device: pin lavapipe (VK_DRIVER_FILES) to compare");
+        return;
+    }
     let mut processor = CpuRenderer::new();
     let mut report = Vec::new();
     for (kind, allowed) in KINDS {

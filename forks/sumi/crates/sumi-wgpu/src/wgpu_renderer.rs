@@ -1,3 +1,4 @@
+// conventions: >300 lines — upstream Zed's renderer with mirin's marked changes; split when next touched
 use crate::wgpu_atlas::Rewritten;
 use crate::wgpu_damage::{Area, Damage, Images};
 use crate::wgpu_instances::{Gpu, Instances};
@@ -1595,6 +1596,13 @@ impl WgpuHeadlessRenderer {
             observed_error_generation,
             direct_frames: 0,
         })
+    }
+
+    /// mirin: whether it renders in software (lavapipe), what `cpu`'s
+    /// pictures are held to.
+    #[cfg(test)]
+    pub(crate) fn is_software(&self) -> bool {
+        self.context.adapter.get_info().device_type == wgpu::DeviceType::Cpu
     }
 
     #[cfg(test)]
