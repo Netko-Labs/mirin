@@ -349,8 +349,7 @@ its reply on screen showed no clear change. Key presses already paused the
 link, and their differences are within the noise.
 
 The events went to a terminal program that reads the mouse. The run did not
-cover Latty's own scrollback, a `ScrollView`, continuous trackpad scrolling,
-missed updates or CPU. A key more than 250 ms after the last input still
+cover Latty's own scrollback or a `ScrollView`. A key more than 250 ms after the last input still
 finds the link running. In eight earlier launches such keys reached the
 program 1.4 ms later than quick ones, beyond their difference at rest, with
 no measurable delay on screen. Pausing the link for them would mean pausing
@@ -358,7 +357,40 @@ it for every stream.
 
 The system's capture service crashed during launch 14 of 48. We discarded
 that launch and repeated it. The benchmark is `scripts/bench/input.ts` in
-Latty at `8e4cb01`.
+Latty at `b9ed0bb`.
+
+### Smoothness and CPU
+
+Continuous scrolling and dragging pause the link far more often than spaced
+events do. On 2026-12-30 we compared hosts built from `7208ee06` without
+(`5a886b19e299`) and with (`0938c0eb3cb8`) the change, using the same driver
+and engine (`391a6f74747c`, `f80f298e32cd`), 12 pairs on the same grid. Each
+launch wrote 540 numbered updates at 120 Hz three times: untouched, while
+scrolling and while dragging, with an event posted every 9 ms. A stall is more
+than 20 ms between updates on screen. CPU covers Latty's three processes.
+
+| Measure | During | Before | After | 95% interval of the change |
+| --- | --- | ---: | ---: | ---: |
+| Missed updates | Scroll | 0.94% | 0.50% | −1.28 to +0.39 points |
+| Missed updates | Drag | 0.62% | 0.53% | −0.73 to +0.55 points |
+| Stalls per second | Scroll | 0.06 | 0.06 | −0.16 to +0.16 |
+| Stalls per second | Drag | 0.04 | 0.09 | −0.02 to +0.11 |
+| CPU, ms per second | Scroll | 191.9 | 193.4 | −7.0% to +8.5% |
+| CPU, ms per second | Drag | 198.9 | 197.2 | −6.6% to +4.9% |
+
+Before the run we required each interval to stay below 2 more points of missed
+updates, 1 more stall per second and 5% more CPU. Smoothness passed for both.
+CPU passed for dragging but not for scrolling, where the run was too noisy to
+rule out 5%. The untouched phase, which the change does not affect, varied as
+much (−6.2% to +7.7%).
+
+Instruction counts vary less, so we looked at them after the run. They fell by
+0.9% while scrolling (−1.2% to −0.6%) and 0.5% while dragging (−0.9% to −0.1%).
+That argues against extra work but does not replace the CPU result. The delay
+from writing an update to seeing it showed no clear change either, though the
+intervals reach +5.1 ms for scrolling and +5.7 ms for dragging.
+
+This is `--test=stream` of the same benchmark, in Latty at `35bfe6b`.
 
 ## Reproduce the comparisons
 
