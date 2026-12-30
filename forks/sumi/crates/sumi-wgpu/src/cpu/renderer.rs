@@ -4,6 +4,7 @@ use super::atlas::CpuAtlas;
 use super::changes::{Change, Last};
 use super::color::Contrast;
 use super::fill::Ramps;
+use super::moves::Move;
 use super::painter::{self, Target};
 use super::pixels::{Canvas, Rows};
 use super::region::Rect;
@@ -25,6 +26,9 @@ pub struct CpuRenderer {
     /// the frame being painted changes.
     painted: Option<u64>,
     change: Change,
+    /// What is left of `change` to paint over the shown buffer, moved.
+    painting: Change,
+    moved: Option<Move>,
     size: (u32, u32),
     scratch: Vec<u32>,
     coverage: Vec<u8>,
@@ -72,6 +76,8 @@ impl CpuRenderer {
             buffers: SmallVec::new(),
             painted: None,
             change: Change::Nothing,
+            painting: Change::Nothing,
+            moved: None,
             size: (0, 0),
             scratch: Vec::new(),
             coverage: Vec::new(),
@@ -99,12 +105,13 @@ impl CpuRenderer {
         }
         let written = self.atlas.lock().take_written();
         let bounds = Rect::new(0, 0, width as i32, height as i32);
-        let change = self.last.change(scene, bounds, &written);
+        let frame = self.last.change(scene, bounds, &written);
         for (_, missed) in &mut self.buffers {
-            missed.add(&change);
+            missed.add(&frame.change);
         }
-        self.change = change.clone();
-        change
+        self.change = frame.change.clone();
+        (self.painting, self.moved) = (frame.painted, frame.moved);
+        frame.change
     }
 
     /// Paints `scene`, the one last given to `frame`, into `buffer` where it
@@ -128,13 +135,18 @@ impl CpuRenderer {
         let bounds = canvas.bounds();
         let shown = shown.filter(|(known, _)| *known != buffer && Some(*known) == self.painted);
         let painted = match shown {
-            Some((_, pixels)) if missed != self.change => {
-                for rect in missed.rects(bounds) {
-                    canvas.copy_from(pixels, rect);
+            Some((_, pixels)) => {
+                if missed != self.change {
+                    for rect in missed.rects(bounds) {
+                        canvas.copy_from(pixels, rect);
+                    }
                 }
-                &self.change
+                if let Some(moving) = self.moved {
+                    canvas.copy_moved_from(pixels, moving.copied(), moving.by);
+                }
+                &self.painting
             }
-            _ => &missed,
+            None => &missed,
         };
         self.painted = Some(buffer);
         let atlas = self.atlas.lock();
@@ -156,6 +168,12 @@ impl CpuRenderer {
             };
             painter::paint(scene, &mut target);
         }
+    }
+
+    /// Whether the last frame was a scroll, copied.
+    #[cfg(test)]
+    pub(super) fn has_moved(&self) -> bool {
+        self.moved.is_some()
     }
 
     /// The buffers are gone, or hold what is not known.

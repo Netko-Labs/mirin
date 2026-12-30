@@ -52,6 +52,19 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Copies into `rect` what `from`, a canvas as large, has `by` rows
+    /// higher.
+    pub(super) fn copy_moved_from(&mut self, from: &[u32], rect: Rect, by: i32) {
+        let rect = rect
+            .intersection(self.bounds())
+            .intersection(self.bounds().moved((0, by)));
+        for y in rect.top..rect.bottom {
+            let start = (y - by) as usize * self.stride + rect.left as usize;
+            let from = &from[start..start + rect.width() as usize];
+            self.row(y, rect.left, rect.right).copy_from_slice(from);
+        }
+    }
+
     /// Moves what is in `rect` moved back by `by` into `rect`.
     pub fn shift(&mut self, rect: Rect, by: (i32, i32)) {
         let rect = rect.intersection(self.bounds());

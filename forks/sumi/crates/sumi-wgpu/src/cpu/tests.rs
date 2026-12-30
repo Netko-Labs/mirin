@@ -4,6 +4,7 @@
 
 mod random;
 mod scenes;
+mod scroll;
 
 use super::{Canvas, CpuRenderer};
 use crate::WgpuHeadlessRenderer;

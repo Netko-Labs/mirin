@@ -5,6 +5,7 @@
 //! that holds both.
 
 use super::atlas::Written;
+use super::moves::{self, Move};
 use super::region::{Rect, Region};
 use crate::wgpu_damage::{Drawn, Extent};
 use sumi::{
@@ -18,6 +19,19 @@ pub enum Change {
     Nothing,
     Within(Region),
     Whole,
+}
+
+impl Change {
+    /// `region` in a window of `bounds`: all of it once that is nine tenths.
+    fn of(region: Region, bounds: Rect) -> Self {
+        if region.is_empty() {
+            Change::Nothing
+        } else if region.area() * 10 >= bounds.area() * 9 {
+            Change::Whole
+        } else {
+            Change::Within(region)
+        }
+    }
 }
 
 /// The primitives of the last frame painted, kept to compare the next with.
@@ -34,7 +48,7 @@ pub(super) struct Last {
 }
 
 /// A frame's damage, rounded to whole pixels with one around for smoothed edges.
-struct Damage<'a> {
+pub(super) struct Damage<'a> {
     region: &'a mut Region,
     bounds: Rect,
 }
@@ -42,13 +56,37 @@ struct Damage<'a> {
 impl Damage<'_> {
     #[inline]
     fn add(&mut self, extent: Extent) {
+        let rect = self.rect_of(extent);
+        self.add_rect(rect);
+    }
+
+    /// The pixels `extent` may change.
+    #[inline]
+    pub(super) fn rect_of(&self, extent: Extent) -> Rect {
         if !extent.shows() {
-            return;
+            return Rect::default();
         }
         let rect = Rect::touched(&extent);
-        let rect = Rect::new(rect.left - 1, rect.top - 1, rect.right + 1, rect.bottom + 1);
-        self.region.add(rect.intersection(self.bounds));
+        Rect::new(rect.left - 1, rect.top - 1, rect.right + 1, rect.bottom + 1)
+            .intersection(self.bounds)
     }
+
+    #[inline]
+    pub(super) fn add_rect(&mut self, rect: Rect) {
+        if !rect.is_empty() {
+            self.region.add(rect.intersection(self.bounds));
+        }
+    }
+}
+
+/// What a frame changes: everywhere, for buffers that will be painted from
+/// nothing, and what is left to paint where the shown buffer is copied with
+/// `moved` applied.
+#[derive(Default)]
+pub(super) struct Frame {
+    pub(super) change: Change,
+    pub(super) painted: Change,
+    pub(super) moved: Option<Move>,
 }
 
 /// Where `new` differs from `old`, as `wgpu_damage::compare` finds it.
@@ -93,38 +131,113 @@ fn rewritten<T: Drawn>(
 impl Last {
     /// What `scene` changes since the last frame, in a window of `bounds`,
     /// keeping it for the next.
-    pub(super) fn change(&mut self, scene: &Scene, bounds: Rect, written: &Written) -> Change {
-        let change = if self.is_known {
+    pub(super) fn change(&mut self, scene: &Scene, bounds: Rect, written: &Written) -> Frame {
+        let frame = if self.is_known {
             let mut region = Region::default();
-            let mut damage = Damage {
-                region: &mut region,
-                bounds,
-            };
-            compare(&self.shadows, &scene.shadows, &mut damage);
-            compare(&self.quads, &scene.quads, &mut damage);
-            compare(&self.paths, &scene.paths, &mut damage);
-            compare(&self.underlines, &scene.underlines, &mut damage);
-            compare(&self.monochrome, &scene.monochrome_sprites, &mut damage);
-            compare(&self.subpixel, &scene.subpixel_sprites, &mut damage);
-            compare(&self.polychrome, &scene.polychrome_sprites, &mut damage);
-            if !written.is_empty() {
-                let mono = &scene.monochrome_sprites;
-                rewritten(mono, |sprite| &sprite.tile, written, &mut damage);
-                let poly = &scene.polychrome_sprites;
-                rewritten(poly, |sprite| &sprite.tile, written, &mut damage);
-            }
-            if region.is_empty() {
-                Change::Nothing
-            } else if region.area() * 10 >= bounds.area() * 9 {
-                Change::Whole
-            } else {
-                Change::Within(region)
+            self.compare(
+                scene,
+                &mut Damage {
+                    region: &mut region,
+                    bounds,
+                },
+                written,
+            );
+            let moved = (region.area() * 8 >= bounds.area())
+                .then(|| moves::find(&self.quads, &scene.quads, bounds))
+                .flatten()
+                .and_then(|moving| self.moved(scene, bounds, written, moving, region.area()));
+            match moved {
+                Some((moving, painted)) => {
+                    let mut change = painted.clone();
+                    change.add(moving.rect);
+                    Frame {
+                        change: Change::of(change, bounds),
+                        painted: Change::Within(painted),
+                        moved: Some(moving),
+                    }
+                }
+                None => {
+                    let change = Change::of(region, bounds);
+                    Frame {
+                        painted: change.clone(),
+                        change,
+                        moved: None,
+                    }
+                }
             }
         } else {
-            Change::Whole
+            Frame {
+                change: Change::Whole,
+                painted: Change::Whole,
+                moved: None,
+            }
         };
         self.keep(scene);
-        change
+        frame
+    }
+
+    fn compare(&self, scene: &Scene, damage: &mut Damage, written: &Written) {
+        compare(&self.shadows, &scene.shadows, damage);
+        compare(&self.quads, &scene.quads, damage);
+        compare(&self.paths, &scene.paths, damage);
+        compare(&self.underlines, &scene.underlines, damage);
+        compare(&self.monochrome, &scene.monochrome_sprites, damage);
+        compare(&self.subpixel, &scene.subpixel_sprites, damage);
+        compare(&self.polychrome, &scene.polychrome_sprites, damage);
+        if !written.is_empty() {
+            rewritten(
+                &scene.monochrome_sprites,
+                |sprite| &sprite.tile,
+                written,
+                damage,
+            );
+            rewritten(
+                &scene.polychrome_sprites,
+                |sprite| &sprite.tile,
+                written,
+                damage,
+            );
+        }
+    }
+
+    /// What is left to paint with `moving`, if that is less than `without`.
+    fn moved(
+        &self,
+        scene: &Scene,
+        bounds: Rect,
+        written: &Written,
+        moving: Move,
+        without: i64,
+    ) -> Option<(Move, Region)> {
+        let mut region = Region::default();
+        let damage = &mut Damage {
+            region: &mut region,
+            bounds,
+        };
+        moves::sort(&self.shadows, &scene.shadows, &moving, damage);
+        moves::sort(&self.quads, &scene.quads, &moving, damage);
+        compare(&self.paths, &scene.paths, damage);
+        moves::sort_paths(&self.paths, &scene.paths, &moving, damage);
+        moves::sort(&self.underlines, &scene.underlines, &moving, damage);
+        moves::sort(&self.monochrome, &scene.monochrome_sprites, &moving, damage);
+        moves::sort(&self.subpixel, &scene.subpixel_sprites, &moving, damage);
+        moves::sort(&self.polychrome, &scene.polychrome_sprites, &moving, damage);
+        if !written.is_empty() {
+            rewritten(
+                &scene.monochrome_sprites,
+                |sprite| &sprite.tile,
+                written,
+                damage,
+            );
+            rewritten(
+                &scene.polychrome_sprites,
+                |sprite| &sprite.tile,
+                written,
+                damage,
+            );
+        }
+        moves::uncovered(&moving, &mut region);
+        (region.area() < without).then_some((moving, region))
     }
 
     fn keep(&mut self, scene: &Scene) {

@@ -5,7 +5,8 @@
 //! same scene straight into the memory the compositor reads (`wl_shm`), and
 //! only where a frame differs from the last one:
 //!
-//! - `changes` compares the scenes, giving a few rectangles (`region`);
+//! - `changes` compares the scenes, giving a few rectangles (`region`), and
+//!   `moves` finds a scroll in them, which is copied instead of painted;
 //! - `painter` goes through the scene for each rectangle, from the topmost
 //!   opaque quad that covers it up;
 //! - `quad`, `shadow`, `sprite`, `path` and `underline` work out pixels as
@@ -18,6 +19,7 @@ mod atlas;
 mod changes;
 mod color;
 mod fill;
+mod moves;
 mod painter;
 mod path;
 mod pixels;
