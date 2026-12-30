@@ -66,6 +66,7 @@ fn window(seed: u64, scroll: f32, changed: bool, atlas: &dyn PlatformAtlas) -> S
         if changed && row == 5 {
             card.background = random.color().into();
         }
+        let inside_card = card.bounds.intersect(&mask);
         scene.insert_primitive(card);
         let (width, height) = (
             3 + (random.next() % 8) as i32,
@@ -77,7 +78,9 @@ fn window(seed: u64, scroll: f32, changed: bool, atlas: &dyn PlatformAtlas) -> S
             animation: Default::default(),
             tile: glyph,
             bounds: rect(20.0, top + 2.0, width as f32, height as f32),
-            content_mask: ContentMask { bounds: mask },
+            content_mask: ContentMask {
+                bounds: inside_card,
+            },
             color: random.color(),
             transformation: TransformationMatrix::unit(),
         });
