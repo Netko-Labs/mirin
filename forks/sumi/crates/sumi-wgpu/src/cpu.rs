@@ -25,6 +25,7 @@ mod region;
 mod renderer;
 mod shadow;
 mod sprite;
+mod switch;
 mod underline;
 
 pub use atlas::CpuAtlas;
@@ -32,3 +33,4 @@ pub use changes::Change;
 pub use pixels::Canvas;
 pub use region::{Rect, Region};
 pub use renderer::CpuRenderer;
+pub use switch::PaintAtlas;

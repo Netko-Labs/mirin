@@ -1,0 +1,178 @@
+//! mirin: the shared-memory buffers a window painted by the processor shows
+//! (`painter.rs`), a few taking turns, each mapped once.
+
+use super::client::WaylandClientStatePtr;
+use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use wayland_client::protocol::{wl_buffer, wl_shm};
+use wayland_client::{Connection, Dispatch, QueueHandle};
+
+/// Buffers a window has at most: one shown, one being painted, one the
+/// compositor may not have let go of yet.
+const MOST: usize = 3;
+
+/// Whether the compositor has let go of a buffer.
+pub(crate) struct Released(Arc<AtomicBool>);
+
+impl Dispatch<wl_buffer::WlBuffer, Released> for WaylandClientStatePtr {
+    fn event(
+        _: &mut Self,
+        _: &wl_buffer::WlBuffer,
+        event: wl_buffer::Event,
+        released: &Released,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            released.0.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Memory the compositor reads a buffer's pixels from.
+struct Mapping {
+    pixels: *mut u32,
+    len: usize,
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: `pixels` is the start of a mapping of `len` pixels that
+        // only this owns; nothing points into it once it is dropped.
+        unsafe { libc::munmap(self.pixels.cast(), self.len * 4) };
+    }
+}
+
+pub(crate) struct Buffer {
+    pub(crate) id: u64,
+    pub(crate) buffer: wl_buffer::WlBuffer,
+    mapping: Mapping,
+    released: Arc<AtomicBool>,
+}
+
+impl Buffer {
+    fn new(
+        shm: &wl_shm::WlShm,
+        qh: &QueueHandle<WaylandClientStatePtr>,
+        id: u64,
+        size: (u32, u32),
+        format: wl_shm::Format,
+    ) -> Option<Self> {
+        let len = size.0 as usize * size.1 as usize;
+        // SAFETY: memfd_create takes a NUL-terminated name and flags; it returns a new fd or -1.
+        let fd = unsafe { libc::memfd_create(c"mirin-window".as_ptr(), libc::MFD_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        // SAFETY: the fd was just created and nothing else owns it.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let file = std::fs::File::from(fd);
+        file.set_len(len as u64 * 4).ok()?;
+        // SAFETY: a new shared mapping of the whole file, which is that long.
+        let pixels = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len * 4,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                std::os::fd::AsRawFd::as_raw_fd(&file),
+                0,
+            )
+        };
+        if pixels == libc::MAP_FAILED {
+            return None;
+        }
+        let mapping = Mapping {
+            pixels: pixels.cast(),
+            len,
+        };
+        let pool = shm.create_pool(file.as_fd(), (len * 4) as i32, qh, ());
+        let released = Arc::new(AtomicBool::new(true));
+        let stride = size.0 as i32 * 4;
+        let buffer = pool.create_buffer(
+            0,
+            size.0 as i32,
+            size.1 as i32,
+            stride,
+            format,
+            qh,
+            Released(released.clone()),
+        );
+        pool.destroy();
+        Some(Self {
+            id,
+            buffer,
+            mapping,
+            released,
+        })
+    }
+
+    /// Its pixels, while the compositor does not read them.
+    pub(crate) fn pixels(&mut self) -> &mut [u32] {
+        // SAFETY: the mapping is `len` pixels long and lives as long as
+        // `self`, which this borrows; the compositor reads it only once
+        // it is attached, and it is attached after this borrow ends.
+        unsafe { std::slice::from_raw_parts_mut(self.mapping.pixels, self.mapping.len) }
+    }
+
+    /// Hands it to the compositor until it says it is done with it.
+    pub(crate) fn lend(&self) {
+        self.released.store(false, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Buffer {
+    fn drop(&mut self) {
+        self.buffer.destroy();
+    }
+}
+
+/// A window's buffers, all of one size and format.
+#[derive(Default)]
+pub(crate) struct Buffers {
+    buffers: Vec<Buffer>,
+    size: (u32, u32),
+    format: Option<wl_shm::Format>,
+    next_id: u64,
+}
+
+impl Buffers {
+    /// The ids of the buffers dropped, which held another size or format.
+    pub(crate) fn fit(&mut self, size: (u32, u32), format: wl_shm::Format) -> Vec<u64> {
+        if self.size == size && self.format == Some(format) {
+            return Vec::new();
+        }
+        self.size = size;
+        self.format = Some(format);
+        self.buffers.drain(..).map(|buffer| buffer.id).collect()
+    }
+
+    /// One the compositor does not hold, made if there are not too many.
+    pub(crate) fn free(
+        &mut self,
+        shm: &wl_shm::WlShm,
+        qh: &QueueHandle<WaylandClientStatePtr>,
+    ) -> Option<&mut Buffer> {
+        let at = self
+            .buffers
+            .iter()
+            .position(|buffer| buffer.released.load(Ordering::Relaxed));
+        let at = match at {
+            Some(at) => at,
+            None if self.buffers.len() < MOST => {
+                self.next_id += 1;
+                let buffer = Buffer::new(shm, qh, self.next_id, self.size, self.format?)?;
+                self.buffers.push(buffer);
+                self.buffers.len() - 1
+            }
+            None => return None,
+        };
+        self.buffers.get_mut(at)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.buffers.clear();
+        self.format = None;
+    }
+}

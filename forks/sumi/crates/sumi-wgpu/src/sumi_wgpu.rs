@@ -12,7 +12,7 @@ mod wgpu_raw; // mirin:
 mod wgpu_renderer;
 
 pub use cosmic_text_system::*;
-pub use cpu::{Canvas, Change, CpuAtlas, CpuRenderer, Rect, Region};
+pub use cpu::{Canvas, Change, CpuAtlas, CpuRenderer, PaintAtlas, Rect, Region};
 pub use wgpu;
 pub use wgpu_atlas::*;
 pub use wgpu_context::*;

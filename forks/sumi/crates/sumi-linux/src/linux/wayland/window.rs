@@ -38,6 +38,7 @@ use wayland_protocols::ext::session_lock::v1::client::{
 
 use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
 // mirin: Dashi's unified title bar.
+use super::painter::WindowPainter; // mirin:
 use crate::linux::wayland::dashi;
 use crate::linux::{Globals, Output, PendingActivation, WaylandClientStatePtr, get_window};
 use sumi::{
@@ -51,7 +52,7 @@ use sumi::{
     popup::PopupOptions,
     px, size,
 };
-use sumi_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use sumi_wgpu::{CompositorGpuHint, WgpuSurfaceConfig, wgpu};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -74,9 +75,9 @@ pub(crate) struct Callbacks {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct RawWindow {
-    window: *mut c_void,
-    display: *mut c_void,
+pub(super) struct RawWindow {
+    pub(super) window: *mut c_void,
+    pub(super) display: *mut c_void,
 }
 
 // Safety: The raw pointers in RawWindow point to Wayland surface/display
@@ -129,7 +130,7 @@ pub struct WaylandWindowState {
     globals: Globals,
     /// Taken when the window is dropped. Its GPU objects use the Wayland connection, so they
     /// mustn't outlive the window, which a display mode switch relies on.
-    renderer: Option<WgpuRenderer>,
+    renderer: Option<WindowPainter>, // mirin: the GPU or the processor
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -692,7 +693,15 @@ impl WaylandWindowState {
                 preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
             };
             let started = std::time::Instant::now(); // mirin: a startup milestone
-            let renderer = WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?;
+            // mirin: or the processor, where there is no GPU (`painter.rs`).
+            let renderer = WindowPainter::new(
+                gpu_context,
+                raw_window,
+                config,
+                compositor_gpu,
+                &surface,
+                &globals,
+            )?;
             log::info!(target: "mirin::startup", "renderer created in {:.1}ms", started.elapsed().as_secs_f64() * 1000.0); // mirin:
             renderer
         };
@@ -2494,7 +2503,13 @@ impl PlatformWindow for WaylandWindow {
                 }
             }
         }
-        if renderer.draw(scene) {
+        let was_cpu = renderer.is_cpu();
+        let is_drawn = renderer.draw(scene);
+        // mirin: handed to the GPU, whose atlas has none of the frame's tiles.
+        if was_cpu && !renderer.is_cpu() {
+            state.redraw_requested = true;
+        }
+        if is_drawn {
             // mirin: the present committed the frame's glass (`glass.rs`).
             state.glass.committed();
             state.presentation = PresentationState::Presented;
