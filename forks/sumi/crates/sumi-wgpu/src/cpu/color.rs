@@ -11,7 +11,7 @@ pub(super) type Rgba = [f32; 4];
 pub(super) fn rgba(color: Hsla) -> Rgba {
     let h = color.h * 6.0;
     let c = (1.0 - (2.0 * color.l - 1.0).abs()) * color.s;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let x = c * (1.0 - (rem(h, 2.0) - 1.0).abs());
     let m = color.l - c / 2.0;
     let (r, g, b) = match h {
         h if (0.0..1.0).contains(&h) => (c, x, 0.0),
@@ -169,6 +169,13 @@ pub(super) enum Fill {
     },
 }
 
+/// `x % y` as the shader has it: in `f32`, which for large `x` is not
+/// Rust's exact `%`.
+#[inline]
+pub(super) fn rem(x: f32, y: f32) -> f32 {
+    x - y * (x / y).trunc()
+}
+
 /// As the shader has it, for the same angles.
 const PI: f32 = 3.141_592_6;
 
@@ -195,7 +202,7 @@ impl Fill {
                 stops,
                 color_space,
             } => {
-                let radians = (angle % 360.0 - 90.0) * PI / 180.0;
+                let radians = (rem(angle, 360.0) - 90.0) * PI / 180.0;
                 let (mut x, mut y) = (radians.cos(), radians.sin());
                 if width > height {
                     y *= height / width;
@@ -223,7 +230,7 @@ impl Fill {
             }
             BackgroundKind::PatternSlash { color, height } => {
                 let stripe = height / 65535.0 / 255.0;
-                let gap = height % 65535.0 / 255.0;
+                let gap = rem(height, 65535.0) / 255.0;
                 let period = (stripe + gap) * (PI / 4.0).sin();
                 Self::Slash {
                     color: rgba(color),
@@ -263,8 +270,8 @@ impl Fill {
                 threshold,
             } => {
                 let across = (PI / 4.0).cos() * (x - origin.0) + (PI / 4.0).sin() * (y - origin.1);
-                let stripe = across % period;
-                let distance = stripe.min(period - stripe) - threshold;
+                let stripe = rem(across, *period);
+                let distance = stripe.min(*period - stripe) - threshold;
                 [*r, *g, *b, a * (0.5 - distance).clamp(0.0, 1.0)]
             }
             Self::Checkerboard {
@@ -273,7 +280,7 @@ impl Fill {
                 size,
             } => {
                 let cells = ((x - origin.0) / size).floor() + ((y - origin.1) / size).floor();
-                [*r, *g, *b, a * (cells % 2.0).clamp(0.0, 1.0)]
+                [*r, *g, *b, a * rem(cells, 2.0).clamp(0.0, 1.0)]
             }
         }
     }

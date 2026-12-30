@@ -1,7 +1,7 @@
 //! mirin: quads' pixels as `fs_quad` works them out, and the parts of a
 //! row that are one colour (`stamp.rs` paints them).
 
-use super::color::{Fill, Rgba, mix, over, pixel, rgba};
+use super::color::{Fill, Rgba, mix, over, pixel, rem, rgba};
 use super::painter::Target;
 use super::stamp::Span;
 use smallvec::SmallVec;
@@ -61,13 +61,13 @@ fn quarter_ellipse(p: (f32, f32), radii: (f32, f32)) -> f32 {
     unit * (radii.0 + radii.1) * -0.5
 }
 
-fn fmod(a: f32, b: f32) -> f32 {
-    a - b * (a / b).trunc()
-}
-
+/// A side without border has no velocity, and `0 / 0` here: the GPU's
+/// `saturate` makes that 0, where `clamp` would keep it NaN.
 fn dash_alpha(t: f32, period: f32, length: f32, velocity: f32) -> f32 {
-    let centered = fmod(t + period / 2.0 - length / 2.0, period) - period / 2.0;
-    (AA - (centered.abs() - length / 2.0) / velocity).clamp(0.0, 1.0)
+    let centered = rem(t + period / 2.0 - length / 2.0, period) - period / 2.0;
+    (AA - (centered.abs() - length / 2.0) / velocity)
+        .max(0.0)
+        .min(1.0)
 }
 
 fn corner_velocity(one: f32, other: f32) -> f32 {
