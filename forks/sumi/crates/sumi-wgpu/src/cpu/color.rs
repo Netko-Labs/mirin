@@ -55,10 +55,10 @@ pub(super) fn over(below: Rgba, above: Rgba) -> Rgba {
 }
 
 /// `x % y` as the shader has it: in `f32`, which for large `x` is not
-/// Rust's exact `%`.
+/// Rust's exact `%`. Truncated by casting, not by a call (`trunc` on SSE2).
 #[inline]
 pub(super) fn rem(x: f32, y: f32) -> f32 {
-    x - y * (x / y).trunc()
+    x - y * ((x / y) as i64 as f32)
 }
 
 /// How text is made as heavy as it looks elsewhere (`shaders.wgsl`), as

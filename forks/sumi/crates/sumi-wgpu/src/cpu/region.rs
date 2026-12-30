@@ -45,11 +45,15 @@ impl Rect {
 
     /// The pixels whose middles are inside `bounds`: those a GPU fills, once
     /// it has put the corners on its grid of 1/256 pixel (lavapipe's, and
-    /// most GPUs').
+    /// most GPUs'). Rounded by casting: `f32::round` is a call on SSE2, and
+    /// this runs for every primitive of every rectangle painted.
     #[inline]
     pub(super) fn filled(bounds: &Bounds<ScaledPixels>) -> Self {
         let (left, top) = (bounds.origin.x.0, bounds.origin.y.0);
-        let snap = |value: f32| (value * 256.0).round() / 256.0;
+        let snap = |value: f32| {
+            let steps = value * 256.0;
+            (steps + 0.5_f32.copysign(steps)) as i32 as f32 / 256.0
+        };
         Self {
             left: ceil(snap(left) - 0.5),
             top: ceil(snap(top) - 0.5),
