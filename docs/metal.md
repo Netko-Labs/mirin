@@ -4332,7 +4332,13 @@ Where it went, and what changed (fork changes in `forks/gpui/MIRIN.md` and
   counter's start and 1.7 MB after the browser's. Other targets skip
   the frame counter, timer and background task entirely. The
   [idle test](../crates/mirin-metal/src/window/idle_tests.rs) checks
-  both the first frame and a redraw after a quiet spell.
+  both the first frame and a redraw after a quiet spell. A deferred host,
+  which draws nothing until it opens, trims once three seconds after its
+  start (2026-12-30). Before the engine starts, the host also sets glibc to
+  two arenas and a fixed 128 KB mmap threshold (`idle::shape_heap`; a
+  `GLIBC_TUNABLES` with malloc settings wins). The race app's host then
+  ends at 69.4 MB dirty, against 75.9, with no more instructions an action
+  (no GPU, two rounds each).
 - **The rest of the start.** The compose table (~2 ms) is read at the first
   key press. Where the session doesn't set `VK_LOADER_DRIVERS_SELECT`
   (Dashi's does), the probe of the Vulkan loader finding above cost 18 ms of

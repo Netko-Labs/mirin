@@ -71,6 +71,8 @@ pub enum HostMessage {
 /// Linux uses our incremental AT-SPI publisher. Running the engine's adapter
 /// alongside it would register a second application on the same bus.
 fn application() -> sumi::Application {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    crate::idle::shape_heap();
     let platform = sumi_platform::current_platform(false);
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if std::env::var(crate::ACCESSIBLE_MARKER).is_ok_and(|value| value == "0") {

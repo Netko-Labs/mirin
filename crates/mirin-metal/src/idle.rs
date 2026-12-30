@@ -58,6 +58,27 @@ pub(crate) fn trim_after_start(cx: &App) {
     .detach();
 }
 
+/// Two malloc arenas and a fixed 128 KB mmap threshold, before the engine
+/// starts its threads: a busy host otherwise kept 13 MB of arenas and the
+/// large buffers it freed. Race host after input: 75.9 to 69.4 MB dirty.
+/// A `GLIBC_TUNABLES` that sets malloc's own wins.
+pub(crate) fn shape_heap() {
+    extern "C" {
+        fn mallopt(param: std::ffi::c_int, value: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    const M_MMAP_THRESHOLD: std::ffi::c_int = -3;
+    const M_ARENA_MAX: std::ffi::c_int = -8;
+    if std::env::var("GLIBC_TUNABLES").is_ok_and(|tunables| tunables.contains("malloc")) {
+        return;
+    }
+    // SAFETY: glibc's `mallopt` takes plain integers and only changes how
+    // later allocations are placed; nothing allocated so far moves.
+    unsafe {
+        mallopt(M_ARENA_MAX, 2);
+        mallopt(M_MMAP_THRESHOLD, 128 << 10);
+    }
+}
+
 /// Return the heap's free pages to the kernel.
 fn trim() {
     extern "C" {
