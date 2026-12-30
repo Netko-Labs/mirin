@@ -48,6 +48,16 @@ impl IdleTrim {
     }
 }
 
+/// A deferred host draws no frame until it opens, so nothing above ever
+/// trims what its start freed (the font scan, the driver's first lines).
+pub(crate) fn trim_after_start(cx: &App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(QUIET).await;
+        cx.background_executor().spawn(async { trim() }).detach();
+    })
+    .detach();
+}
+
 /// Return the heap's free pages to the kernel.
 fn trim() {
     extern "C" {
