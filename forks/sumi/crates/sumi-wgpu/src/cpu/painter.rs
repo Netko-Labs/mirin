@@ -2,7 +2,8 @@
 //! GPU draws it.
 
 use super::atlas::Locked;
-use super::color::{Contrast, Ramps, shown};
+use super::color::{Contrast, shown};
+use super::fill::Ramps;
 use super::pixels::{Canvas, Rows};
 use super::region::Rect;
 use super::stamp::Stamps;
@@ -69,7 +70,7 @@ pub(super) fn is_plain(quad: &Quad) -> bool {
 
 /// An opaque rectangle of one colour, which hides what is under it.
 fn hides(quad: &Quad) -> bool {
-    is_plain(quad) && super::color::solid(&quad.background).is_some_and(|pixel| pixel >> 24 == 255)
+    is_plain(quad) && super::fill::solid(&quad.background).is_some_and(|pixel| pixel >> 24 == 255)
 }
 
 /// Paints `scene` within `target.clip`, which starts transparent.

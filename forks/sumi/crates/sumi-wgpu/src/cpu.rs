@@ -9,7 +9,7 @@
 //! - `painter` goes through the scene for each rectangle, from the topmost
 //!   opaque quad that covers it up;
 //! - `quad`, `shadow`, `sprite`, `path` and `underline` work out pixels as
-//!   `shaders.wgsl` does, rows of one colour as spans;
+//!   `shaders.wgsl` does, rows of one colour as spans, backgrounds by `fill`;
 //! - `pixels` has the loops, compiled for AVX2 and for the target's baseline.
 //!
 //! `shaders.wgsl` is what it must look like: `tests` hold it to that.
@@ -17,6 +17,7 @@
 mod atlas;
 mod changes;
 mod color;
+mod fill;
 mod painter;
 mod path;
 mod pixels;

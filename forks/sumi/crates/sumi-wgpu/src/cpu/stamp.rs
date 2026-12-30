@@ -5,7 +5,8 @@
 //! that are worked out one by one (its corners and edges) are worked out
 //! once, as a stamp, and kept: a wall of cards alike costs one card.
 
-use super::color::{pixel, shown, solid};
+use super::color::{pixel, shown};
+use super::fill::solid;
 use super::painter::{Target, is_plain};
 use super::quad::Shape;
 use super::region::Rect;

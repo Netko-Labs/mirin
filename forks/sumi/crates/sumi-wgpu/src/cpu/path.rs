@@ -1,6 +1,7 @@
 //! mirin: paths as `fs_path_tile` paints them, tile by tile.
 
-use super::color::{Fill, pixel, solid};
+use super::color::pixel;
+use super::fill::{Fill, solid};
 use super::painter::Target;
 use super::region::Rect;
 use sumi::{PaintedPath, PathCurve, PathTile, Point};

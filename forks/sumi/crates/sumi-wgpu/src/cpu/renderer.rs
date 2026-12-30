@@ -2,7 +2,8 @@
 
 use super::atlas::CpuAtlas;
 use super::changes::{Change, Last};
-use super::color::{Contrast, Ramps};
+use super::color::Contrast;
+use super::fill::Ramps;
 use super::painter::{self, Target};
 use super::pixels::{Canvas, Rows};
 use super::region::Rect;
