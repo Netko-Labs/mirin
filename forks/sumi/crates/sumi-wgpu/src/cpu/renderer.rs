@@ -170,6 +170,13 @@ impl CpuRenderer {
         }
     }
 
+    /// It, painting with the target's baseline loops (SSE2 on x86-64).
+    #[cfg(test)]
+    pub(super) fn with_baseline_loops(mut self) -> Self {
+        self.rows = Rows::baseline();
+        self
+    }
+
     /// Whether the last frame was a scroll, copied.
     #[cfg(test)]
     pub(super) fn has_moved(&self) -> bool {

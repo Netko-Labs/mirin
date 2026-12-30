@@ -127,6 +127,18 @@ fn the_processor_paints_as_the_gpu_does() {
     );
 }
 
+#[test]
+fn a_processor_without_avx2_paints_the_same() {
+    let (mut chosen, mut baseline) = (CpuRenderer::new(), CpuRenderer::new().with_baseline_loops());
+    for (kind, _) in KINDS {
+        for seed in 0..24 {
+            let same = painted(&mut chosen, kind, seed, None).0
+                == painted(&mut baseline, kind, seed, None).0;
+            assert!(same, "{kind:?}, seed {seed}");
+        }
+    }
+}
+
 /// The primitives that differ most painted alone, to find out why.
 #[test]
 #[ignore]
