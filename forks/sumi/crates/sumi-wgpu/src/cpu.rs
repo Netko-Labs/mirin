@@ -25,6 +25,7 @@ mod region;
 mod renderer;
 mod shadow;
 mod sprite;
+mod stamp;
 mod switch;
 mod underline;
 

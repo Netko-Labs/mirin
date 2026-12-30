@@ -5,7 +5,8 @@ use super::atlas::Locked;
 use super::color::{Contrast, Ramps, shown};
 use super::pixels::{Canvas, Rows};
 use super::region::Rect;
-use super::{path, quad, shadow, sprite, underline};
+use super::stamp::Stamps;
+use super::{path, shadow, sprite, stamp, underline};
 use sumi::{PrimitiveBatch, Quad, Scene};
 
 /// Where a primitive is painted, and what it is painted with.
@@ -20,6 +21,7 @@ pub(super) struct Target<'a, 'b> {
     /// Pixels of a row, for loops that need a row of their own.
     pub(super) scratch: &'a mut Vec<u32>,
     pub(super) coverage: &'a mut Vec<u8>,
+    pub(super) stamps: &'a mut Stamps,
 }
 
 impl Target<'_, '_> {
@@ -103,7 +105,7 @@ pub(super) fn paint(scene: &Scene, target: &mut Target) {
             PrimitiveBatch::Quads(range) => {
                 for quad in &scene.quads[range] {
                     if quad.order >= from {
-                        quad::paint(quad, target);
+                        stamp::paint(quad, target);
                     }
                 }
             }

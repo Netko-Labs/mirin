@@ -1218,10 +1218,13 @@ impl WaylandConnection {
         // socket is open, never for a compositor that isn't there: a failed
         // attach leaves no thread loading the Vulkan drivers (and LLVM, for
         // Mesa's) while the app goes on headless or exits.
-        sumi_wgpu::WgpuContext::prepare_vulkan(
-            &common.borrow().background_executor,
-            detect_compositor_gpu,
-        );
+        // Nor where the processor paints the windows (`painter.rs`).
+        if !super::painter::paints_with_cpu() {
+            sumi_wgpu::WgpuContext::prepare_vulkan(
+                &common.borrow().background_executor,
+                detect_compositor_gpu,
+            );
+        }
         let conn =
             Connection::from_socket(stream).context("failed to connect to Wayland compositor")?;
         let (globals, mut event_queue) = registry_queue_init::<WaylandClientStatePtr>(&conn)

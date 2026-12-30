@@ -1,9 +1,9 @@
-//! mirin: quads as `fs_quad` paints them. A row's middle, where only the
-//! background shows, is filled as a span; its ends are worked out by pixel.
+//! mirin: quads' pixels as `fs_quad` works them out, and the parts of a
+//! row that are one colour (`stamp.rs` paints them).
 
-use super::color::{Fill, Rgba, mix, over, pixel, rgba, shown, solid};
+use super::color::{Fill, Rgba, mix, over, pixel, rgba};
 use super::painter::Target;
-use super::region::Rect;
+use super::stamp::Span;
 use smallvec::SmallVec;
 use sumi::{BorderStyle, Quad};
 
@@ -11,7 +11,7 @@ const AA: f32 = 0.5;
 const PI: f32 = 3.141_592_6;
 
 /// A quad ready to be asked for its pixels.
-struct Shape {
+pub(super) struct Shape {
     origin: (f32, f32),
     size: (f32, f32),
     half: (f32, f32),
@@ -21,7 +21,7 @@ struct Shape {
     widths: [f32; 4],
     dashed: bool,
     border: Rgba,
-    fill: Fill,
+    pub(super) fill: Fill,
 }
 
 pub(super) fn radius(c: (f32, f32), radii: [f32; 4]) -> f32 {
@@ -79,7 +79,7 @@ fn corner_velocity(one: f32, other: f32) -> f32 {
 }
 
 impl Shape {
-    fn new(quad: &Quad, target: &mut Target) -> Self {
+    pub(super) fn new(quad: &Quad, target: &mut Target) -> Self {
         let corners = &quad.corner_radii;
         let widths = &quad.border_widths;
         let size = (quad.bounds.size.width.0, quad.bounds.size.height.0);
@@ -138,7 +138,7 @@ impl Shape {
         corner.0 + reduced.0 < -AA && corner.1 + reduced.1 < -AA && !is_near_corner
     }
 
-    fn at(&self, x: f32, y: f32) -> u32 {
+    pub(super) fn at(&self, x: f32, y: f32) -> u32 {
         let background = self.fill.at(x, y);
         let (c, radius, reduced, corner) = self.place(x, y);
         let ccp = (corner.0 + radius, corner.1 + radius);
@@ -264,13 +264,13 @@ impl Shape {
 
     /// The parts of row `y`, between `left` and `right`, that are one
     /// colour: the background (`None`) or a pixel.
-    fn spans(
+    pub(super) fn spans(
         &self,
         y: f32,
         left: i32,
         right: i32,
         is_solid: bool,
-    ) -> SmallVec<[(i32, i32, Option<u32>); 2]> {
+    ) -> SmallVec<[Span; 2]> {
         let mut spans = SmallVec::new();
         if right <= left {
             return spans;
@@ -312,52 +312,4 @@ fn first(mut low: i32, mut high: i32, is: impl Fn(i32) -> bool) -> i32 {
 fn ceil(value: f32) -> i32 {
     let whole = value as i32;
     whole + i32::from((whole as f32) < value)
-}
-
-pub(super) fn paint(quad: &Quad, target: &mut Target) {
-    let rect = shown(&quad.bounds, &quad.content_mask.bounds, target.clip);
-    if rect.is_empty() {
-        return;
-    }
-    let solid = solid(&quad.background);
-    if let Some(color) = solid.filter(|_| super::painter::is_plain(quad)) {
-        for y in rect.top..rect.bottom {
-            target
-                .rows
-                .paint(target.canvas.row(y, rect.left, rect.right), color);
-        }
-        return;
-    }
-    let shape = Shape::new(quad, target);
-    let whole = Rect::filled(&quad.bounds);
-    for y in rect.top..rect.bottom {
-        let middle = y as f32 + 0.5;
-        let mut x = rect.left;
-        let spans = shape.spans(middle, whole.left, whole.right, solid.is_some());
-        let ends = spans
-            .iter()
-            .map(|(start, end, color)| (*start, *end, *color));
-        for (start, end, color) in ends.chain([(rect.right, rect.right, None)]) {
-            let (start, end) = (start.clamp(x, rect.right), end.clamp(x, rect.right));
-            for x in x..start {
-                target.blend(x, y, shape.at(x as f32 + 0.5, middle));
-            }
-            x = end;
-            if start == end {
-                continue;
-            }
-            match color.or(solid) {
-                Some(color) => target.rows.paint(target.canvas.row(y, start, end), color),
-                None => {
-                    target.scratch.clear();
-                    let colors =
-                        (start..end).map(|x| pixel(shape.fill.at(x as f32 + 0.5, middle), 1.0));
-                    target.scratch.extend(colors);
-                    target
-                        .rows
-                        .over(target.canvas.row(y, start, end), target.scratch);
-                }
-            }
-        }
-    }
 }

@@ -27,6 +27,7 @@ pub struct CpuRenderer {
     size: (u32, u32),
     scratch: Vec<u32>,
     coverage: Vec<u8>,
+    stamps: super::stamp::Stamps,
 }
 
 impl Change {
@@ -73,6 +74,7 @@ impl CpuRenderer {
             size: (0, 0),
             scratch: Vec::new(),
             coverage: Vec::new(),
+            stamps: Default::default(),
         }
     }
 
@@ -149,6 +151,7 @@ impl CpuRenderer {
                 atlas: &atlas,
                 scratch: &mut self.scratch,
                 coverage: &mut self.coverage,
+                stamps: &mut self.stamps,
             };
             painter::paint(scene, &mut target);
         }
