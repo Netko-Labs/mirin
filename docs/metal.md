@@ -1570,14 +1570,18 @@ Radeon 890M with Mesa RADV:
   `cpu/` straight into `wl_shm` buffers, only where the frame changed and
   per buffer where it missed frames; Vulkan, lavapipe and LLVM never load.
   It ports `shaders.wgsl` (quads, shadows, sprites, paths, underlines),
-  with row loops built for AVX2 and SSE2 and chosen at run time. A window
+  with row loops built for AVX2 and SSE2 and chosen at run time. A scroll
+  (most quads of a content mask moved by the same whole pixels) is copied
+  from the shown buffer, moved, and only what came into view or changed is
+  painted (`cpu/moves.rs`; `cpu/tests/scroll.rs` holds it to painting the
+  frame whole, pixel for pixel). A window
   that shows another process's buffer (an embed, a dmabuf) moves to the GPU
   renderer, lavapipe there, once, and the log says so.
   `MIRIN_METAL_CPU_PAINT=1` forces it and `=0` forbids it. Its pictures
   are held to lavapipe's by `cpu/tests.rs` (±2 of 255; ±3 for stretched
   glyphs and stacked translucent paths). In the race app without a GPU,
-  instructions per action fell from 54 to 5.4 M typing and 260 to 124 M
-  switching tabs.
+  instructions per action fell from 52 to 5.7 M typing, 194 to 21 M
+  scrolling the wall and 259 to 125 M switching tabs.
 - **A frame that needs nothing new goes round wgpu.** When everything it draws
   with exists already and nothing is uploaded, `sumi-wgpu` records the same
   draws straight into Vulkan (`wgpu_direct.rs`, and `DirectFrames` in
