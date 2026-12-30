@@ -29,6 +29,9 @@ mod stamp;
 mod switch;
 mod underline;
 
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
+
 pub use atlas::CpuAtlas;
 pub use changes::Change;
 pub use pixels::Canvas;
