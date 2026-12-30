@@ -4407,6 +4407,17 @@ cargo clippy --all-targets -- -D warnings
 cargo test                      # headless: GPUI's test platform, no display
 ```
 
+A host to ship, such as a cloud image's, builds with
+`RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relocs" cargo build --locked
+--profile dist --bin mirin-metal-host` (fat LTO, one codegen unit; ~4 min
+on 24 cores against 1.4 for release). Without a GPU it was 30.8 to 24.6 MB
+stripped and opened in 151 against 182–200 ms, with the same instructions
+per action within the bench's noise (2026-12-30). `panic = "abort"` would
+take 2 MB more but stays out: a native menu's event catches a panic
+(`desktop/tray.rs`). For the edit loop, `CARGO_INCREMENTAL=1` rebuilds a
+release host after a one-line change in 4.9 s against 15.7, and the host
+it makes measured as fast.
+
 The engine and the forks live at the repository root (`forks/sumi`, `forks/taffy-next`,
 `forks/wgpu`, `forks/gpu-allocator`, `forks/accesskit_unix`,
 `forks/accesskit_atspi_common`, `forks/accesskit_consumer`;
