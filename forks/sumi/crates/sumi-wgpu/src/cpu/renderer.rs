@@ -59,7 +59,10 @@ impl CpuRenderer {
             last: Last::default(),
             rows: Rows::new(),
             ramps: Ramps::default(),
-            contrast: Contrast::new(parameters.gamma_ratios, parameters.grayscale_enhanced_contrast),
+            contrast: Contrast::new(
+                parameters.gamma_ratios,
+                parameters.grayscale_enhanced_contrast,
+            ),
             buffers: SmallVec::new(),
             size: (0, 0),
             scratch: Vec::new(),

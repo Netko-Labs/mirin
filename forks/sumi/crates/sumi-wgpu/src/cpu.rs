@@ -32,4 +32,3 @@ pub use changes::Change;
 pub use pixels::Canvas;
 pub use region::{Rect, Region};
 pub use renderer::CpuRenderer;
-

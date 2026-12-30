@@ -1937,7 +1937,8 @@ where
     Ok(created)
 }
 
-pub(crate) struct RenderingParameters { // mirin: for `cpu`
+pub(crate) struct RenderingParameters {
+    // mirin: for `cpu`
     pub(crate) gamma_ratios: [f32; 4],
     pub(crate) grayscale_enhanced_contrast: f32,
     subpixel_enhanced_contrast: f32,

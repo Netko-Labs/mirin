@@ -7,7 +7,11 @@ use sumi::Underline;
 const PI: f32 = 3.141_592_6;
 
 pub(super) fn paint(underline: &Underline, target: &mut Target) {
-    let rect = shown(&underline.bounds, &underline.content_mask.bounds, target.clip);
+    let rect = shown(
+        &underline.bounds,
+        &underline.content_mask.bounds,
+        target.clip,
+    );
     if rect.is_empty() {
         return;
     }
@@ -15,7 +19,9 @@ pub(super) fn paint(underline: &Underline, target: &mut Target) {
     if !underline.wavy.as_bool() {
         let color = pixel(color, color[3]);
         for y in rect.top..rect.bottom {
-            target.rows.paint(target.canvas.row(y, rect.left, rect.right), color);
+            target
+                .rows
+                .paint(target.canvas.row(y, rect.left, rect.right), color);
         }
         return;
     }

@@ -103,6 +103,7 @@ impl Written {
         let origin = tile.bounds.origin;
         self.0.contains(&(tile.texture_id, origin.x.0, origin.y.0))
     }
+}
 
 impl PlatformAtlas for CpuAtlas {
     fn get_or_insert_with<'a>(
@@ -140,7 +141,8 @@ impl AtlasBackend for Textures {
         let texture = list.textures[tile.texture_id.index as usize].as_mut();
         texture.context("the tile's texture")?.write(&tile, bytes);
         let origin = tile.bounds.origin;
-        self.written.insert((tile.texture_id, origin.x.0, origin.y.0));
+        self.written
+            .insert((tile.texture_id, origin.x.0, origin.y.0));
         Ok(tile)
     }
 

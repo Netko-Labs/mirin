@@ -17,7 +17,13 @@ fn erf7(input: f32) -> f32 {
 }
 
 fn radii_of(corners: &Corners<ScaledPixels>) -> [f32; 4] {
-    [corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left].map(|radius| radius.0)
+    [
+        corners.top_left,
+        corners.top_right,
+        corners.bottom_right,
+        corners.bottom_left,
+    ]
+    .map(|radius| radius.0)
 }
 
 fn parts(bounds: &Bounds<ScaledPixels>) -> ((f32, f32), (f32, f32)) {
@@ -44,7 +50,9 @@ impl Blurred {
         let r0 = radii.map(|r| (r * r + 1.15 * 1.15 * s * s).sqrt().min(r_max));
         let r1 = radii.map(|r| (r * r + 4.0 * s * s).sqrt().min(r_max));
         let half_extent = (0.5 * s_inv * size.0, 0.5 * s_inv * size.1);
-        let delta = 1.25 * s * ((-half_extent.0 * half_extent.0).exp() - (-half_extent.1 * half_extent.1).exp());
+        let delta = 1.25
+            * s
+            * ((-half_extent.0 * half_extent.0).exp() - (-half_extent.1 * half_extent.1).exp());
         let adjusted = (size.0 + delta.min(0.0), size.1 - delta.max(0.0));
         let peak = radii.map(|r| s_inv * 0.5 * (adjusted.0.max(adjusted.1) - 0.5 * r));
         Self {
@@ -58,8 +66,15 @@ impl Blurred {
     }
 
     fn at(&self, c: (f32, f32)) -> f32 {
-        let (r1, exponent, scale) = (radius(c, self.r1), radius(c, self.exponent), radius(c, self.scale));
-        let p0 = (c.0.abs() - (self.half.0 - r1), c.1.abs() - (self.half.1 - r1));
+        let (r1, exponent, scale) = (
+            radius(c, self.r1),
+            radius(c, self.exponent),
+            radius(c, self.scale),
+        );
+        let p0 = (
+            c.0.abs() - (self.half.0 - r1),
+            c.1.abs() - (self.half.1 - r1),
+        );
         let p1 = (p0.0.max(0.0), p0.1.max(0.0));
         let positive = if p1.0 > 0.0 && p1.1 > 0.0 {
             (p1.0.powf(exponent) + p1.1.powf(exponent)).powf(1.0 / exponent)
@@ -90,8 +105,11 @@ impl Prepared<'_> {
         };
         if shadow.inset.as_bool() {
             let (origin, size) = parts(&shadow.bounds);
-            alpha = (1.0 - alpha) * (0.5 - box_sdf((x, y), origin, size, self.radii)).clamp(0.0, 1.0);
-        } else if shadow.caster_bounds.size.width.0 > 0.0 && shadow.caster_bounds.size.height.0 > 0.0 {
+            alpha =
+                (1.0 - alpha) * (0.5 - box_sdf((x, y), origin, size, self.radii)).clamp(0.0, 1.0);
+        } else if shadow.caster_bounds.size.width.0 > 0.0
+            && shadow.caster_bounds.size.height.0 > 0.0
+        {
             let (origin, size) = parts(&shadow.caster_bounds);
             alpha *= (0.5 + box_sdf((x, y), origin, size, self.radii)).clamp(0.0, 1.0);
         }
@@ -126,7 +144,8 @@ pub(super) fn paint(shadow: &Shadow, target: &mut Target) {
     let prepared = Prepared {
         shadow,
         color: rgba(shadow.color),
-        blurred: (blur != 0.0).then(|| Blurred::new(parts(&shadow.shape_bounds).1, shape_radii, blur)),
+        blurred: (blur != 0.0)
+            .then(|| Blurred::new(parts(&shadow.shape_bounds).1, shape_radii, blur)),
         shape: parts(&shadow.shape_bounds),
         shape_radii,
         radii,

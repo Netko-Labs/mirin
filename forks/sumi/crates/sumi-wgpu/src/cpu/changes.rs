@@ -8,8 +8,7 @@ use super::atlas::Written;
 use super::region::{Rect, Region};
 use crate::wgpu_damage::{Drawn, Extent};
 use sumi::{
-    MonochromeSprite, PaintedPath, PolychromeSprite, Quad, Scene, Shadow, SubpixelSprite,
-    Underline,
+    MonochromeSprite, PaintedPath, PolychromeSprite, Quad, Scene, Shadow, SubpixelSprite, Underline,
 };
 
 /// What a frame changes.
@@ -78,7 +77,12 @@ fn compare<T: Drawn>(old: &[T], new: &[T], damage: &mut Damage) {
 }
 
 /// Sprites whose tiles were written again since the last frame.
-fn rewritten<T: Drawn>(sprites: &[T], tile: impl Fn(&T) -> &sumi::AtlasTile, written: &Written, damage: &mut Damage) {
+fn rewritten<T: Drawn>(
+    sprites: &[T],
+    tile: impl Fn(&T) -> &sumi::AtlasTile,
+    written: &Written,
+    damage: &mut Damage,
+) {
     for sprite in sprites {
         if written.shows_in(tile(sprite)) {
             damage.add(sprite.extent());

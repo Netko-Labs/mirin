@@ -14,7 +14,12 @@ fn root(a: f32, b: f32, c: f32, direction: f32) -> f32 {
     (-2.0 * c / denominator).clamp(0.0, 1.0)
 }
 
-fn add_winding(curve: &PathCurve, center: (f32, f32), winding: &mut (f32, f32), weight: &mut (f32, f32)) {
+fn add_winding(
+    curve: &PathCurve,
+    center: (f32, f32),
+    winding: &mut (f32, f32),
+    weight: &mut (f32, f32),
+) {
     let (p0, p1) = (curve.p0, curve.p1);
     let (min_x, max_x) = (p0.x.min(p1.x), p0.x.max(p1.x));
     if p0.y <= center.1 && center.1 < p1.y {
@@ -42,7 +47,13 @@ fn add_winding(curve: &PathCurve, center: (f32, f32), winding: &mut (f32, f32), 
     }
 }
 
-fn correct(endpoint: Point<f32>, step: f32, reference: Point<f32>, center: (f32, f32), winding: &mut (f32, f32)) {
+fn correct(
+    endpoint: Point<f32>,
+    step: f32,
+    reference: Point<f32>,
+    center: (f32, f32),
+    winding: &mut (f32, f32),
+) {
     if endpoint.x <= reference.x {
         let below = |y: f32| f32::from(u8::from(endpoint.y <= y));
         winding.0 -= step * (below(center.1) - below(reference.y));
@@ -56,7 +67,10 @@ fn coverage(tile: &PathTile, curves: &[PathCurve], center: (f32, f32), even_odd:
     let mut winding = (tile.backdrop as f32, tile.backdrop as f32);
     let mut weight = (0.0, 0.0);
     let start = tile.curve_start as usize;
-    for curve in curves.get(start..start + tile.curve_count as usize).unwrap_or_default() {
+    for curve in curves
+        .get(start..start + tile.curve_count as usize)
+        .unwrap_or_default()
+    {
         if curve.p0.x.min(curve.p1.x) >= center.0 + 0.5 {
             break;
         }
@@ -66,7 +80,8 @@ fn coverage(tile: &PathTile, curves: &[PathCurve], center: (f32, f32), even_odd:
             correct(curve.p1, -curve.sign, tile.reference, center, &mut winding);
         }
     }
-    let weighted = (winding.0 * weight.0 + winding.1 * weight.1).abs() / (weight.0 + weight.1).max(1.0 / 65536.0);
+    let weighted = (winding.0 * weight.0 + winding.1 * weight.1).abs()
+        / (weight.0 + weight.1).max(1.0 / 65536.0);
     let coverage = weighted.max(winding.0.abs().min(winding.1.abs()));
     if even_odd {
         1.0 - (1.0 - (coverage * 0.5).fract() * 2.0).abs()
@@ -89,7 +104,8 @@ pub(super) fn paint(path: &PaintedPath, target: &mut Target) {
         let right = tile.bottom_right.x.clamp(left, mask_right);
         let bottom = tile.bottom_right.y.clamp(top, mask_bottom);
         let edge = |value: f32| (value - 0.5).ceil() as i32;
-        let rect = Rect::new(edge(left), edge(top), edge(right), edge(bottom)).intersection(target.clip);
+        let rect =
+            Rect::new(edge(left), edge(top), edge(right), edge(bottom)).intersection(target.clip);
         if rect.is_empty() {
             continue;
         }

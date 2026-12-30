@@ -222,7 +222,14 @@ mod tests {
     #[test]
     fn many_rectangles_are_joined_and_none_is_lost() {
         let mut region = Region::default();
-        let all = (0..60).map(|at| Rect::new(at * 90 % 1000, at * 170 % 700, at * 90 % 1000 + 9, at * 170 % 700 + 9));
+        let all = (0..60).map(|at| {
+            Rect::new(
+                at * 90 % 1000,
+                at * 170 % 700,
+                at * 90 % 1000 + 9,
+                at * 170 % 700 + 9,
+            )
+        });
         for rect in all.clone() {
             region.add(rect);
         }
@@ -235,7 +242,11 @@ mod tests {
     #[test]
     fn what_is_left_of_a_rectangle_covers_it_once() {
         let whole = Rect::new(0, 0, 20, 20);
-        for hole in [Rect::new(5, 5, 9, 9), Rect::new(-5, 3, 40, 9), Rect::new(30, 0, 40, 5)] {
+        for hole in [
+            Rect::new(5, 5, 9, 9),
+            Rect::new(-5, 3, 40, 9),
+            Rect::new(30, 0, 40, 5),
+        ] {
             let left: i64 = whole.minus(hole).iter().map(Rect::area).sum();
             assert_eq!(left, whole.area() - whole.intersection(hole).area());
         }

@@ -47,7 +47,10 @@ pub(super) fn box_sdf(p: (f32, f32), origin: (f32, f32), size: (f32, f32), radii
     let half = (size.0 / 2.0, size.1 / 2.0);
     let c = (p.0 - origin.0 - half.0, p.1 - origin.1 - half.1);
     let radius = radius(c, radii);
-    sdf((c.0.abs() - half.0 + radius, c.1.abs() - half.1 + radius), radius)
+    sdf(
+        (c.0.abs() - half.0 + radius, c.1.abs() - half.1 + radius),
+        radius,
+    )
 }
 
 fn quarter_ellipse(p: (f32, f32), radii: (f32, f32)) -> f32 {
@@ -81,8 +84,13 @@ impl Shape {
             origin: (quad.bounds.origin.x.0, quad.bounds.origin.y.0),
             size,
             half: (size.0 / 2.0, size.1 / 2.0),
-            radii: [corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left]
-                .map(|radius| radius.0),
+            radii: [
+                corners.top_left,
+                corners.top_right,
+                corners.bottom_right,
+                corners.bottom_left,
+            ]
+            .map(|radius| radius.0),
             widths: [widths.top, widths.right, widths.bottom, widths.left].map(|width| width.0),
             dashed: quad.border_style == BorderStyle::Dashed,
             border: rgba(quad.border_color),
@@ -94,11 +102,22 @@ impl Shape {
     /// radius, its borders' widths as reduced, from its corner.
     #[inline]
     fn place(&self, x: f32, y: f32) -> ((f32, f32), f32, (f32, f32), (f32, f32)) {
-        let c = (x - self.origin.0 - self.half.0, y - self.origin.1 - self.half.1);
+        let c = (
+            x - self.origin.0 - self.half.0,
+            y - self.origin.1 - self.half.1,
+        );
         let radius = radius(c, self.radii);
         let border = (
-            if c.0 < 0.0 { self.widths[3] } else { self.widths[1] },
-            if c.1 < 0.0 { self.widths[0] } else { self.widths[2] },
+            if c.0 < 0.0 {
+                self.widths[3]
+            } else {
+                self.widths[1]
+            },
+            if c.1 < 0.0 {
+                self.widths[0]
+            } else {
+                self.widths[2]
+            },
         );
         let reduced = (
             if border.0 == 0.0 { -AA } else { border.0 },
@@ -143,13 +162,24 @@ impl Shape {
                 let point = (x - self.origin.0, y - self.origin.1);
                 border[3] *= self.dash(point, c, ccp, is_near_corner, radius);
             }
-            color = mix(background, over(background, border), (AA - inner).clamp(0.0, 1.0));
+            color = mix(
+                background,
+                over(background, border),
+                (AA - inner).clamp(0.0, 1.0),
+            );
         }
         pixel(color, (AA - outer).clamp(0.0, 1.0))
     }
 
     /// The `dash_alpha` of `fs_quad` where the border is dashed.
-    fn dash(&self, point: (f32, f32), c: (f32, f32), ccp: (f32, f32), is_near_corner: bool, radius: f32) -> f32 {
+    fn dash(
+        &self,
+        point: (f32, f32),
+        c: (f32, f32),
+        ccp: (f32, f32),
+        is_near_corner: bool,
+        radius: f32,
+    ) -> f32 {
         let unrounded = self.radii.iter().all(|radius| *radius == 0.0);
         let per_width = 1.0 / 3.0;
         let [w_t, w_r, w_b, w_l] = self.widths;
@@ -161,7 +191,11 @@ impl Shape {
             let width = if is_horizontal { dashed.0 } else { dashed.1 };
             velocity = per_width / width;
             t = if is_horizontal { point.0 } else { point.1 } * velocity;
-            max_t = if is_horizontal { self.size.0 } else { self.size.1 } * velocity;
+            max_t = if is_horizontal {
+                self.size.0
+            } else {
+                self.size.1
+            } * velocity;
         } else {
             let side = |width: f32| if width <= 0.0 { 0.0 } else { per_width / width };
             let (dv_t, dv_r, dv_b, dv_l) = (side(w_t), side(w_r), side(w_b), side(w_l));
@@ -224,13 +258,21 @@ impl Shape {
         let (mut low, mut high) = (left, middle);
         while low < high {
             let at = low + (high - low) / 2;
-            if is_inside(at) { high = at } else { low = at + 1 }
+            if is_inside(at) {
+                high = at
+            } else {
+                low = at + 1
+            }
         }
         let start = low;
         let (mut low, mut high) = (middle, right - 1);
         while low < high {
             let at = low + (high - low + 1) / 2;
-            if is_inside(at) { low = at } else { high = at - 1 }
+            if is_inside(at) {
+                low = at
+            } else {
+                high = at - 1
+            }
         }
         (start, low + 1)
     }
@@ -244,7 +286,9 @@ pub(super) fn paint(quad: &Quad, target: &mut Target) {
     let solid = solid(&quad.background);
     if let Some(color) = solid.filter(|_| super::painter::is_plain(quad)) {
         for y in rect.top..rect.bottom {
-            target.rows.paint(target.canvas.row(y, rect.left, rect.right), color);
+            target
+                .rows
+                .paint(target.canvas.row(y, rect.left, rect.right), color);
         }
         return;
     }
@@ -265,9 +309,12 @@ pub(super) fn paint(quad: &Quad, target: &mut Target) {
             Some(color) => target.rows.paint(target.canvas.row(y, start, end), color),
             None => {
                 target.scratch.clear();
-                let colors = (start..end).map(|x| pixel(shape.fill.at(x as f32 + 0.5, middle), 1.0));
+                let colors =
+                    (start..end).map(|x| pixel(shape.fill.at(x as f32 + 0.5, middle), 1.0));
                 target.scratch.extend(colors);
-                target.rows.over(target.canvas.row(y, start, end), target.scratch);
+                target
+                    .rows
+                    .over(target.canvas.row(y, start, end), target.scratch);
             }
         }
     }

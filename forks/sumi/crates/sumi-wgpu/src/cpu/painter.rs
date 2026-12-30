@@ -54,10 +54,15 @@ pub(super) fn over_one(below: u32, above: u32) -> u32 {
 pub(super) fn is_plain(quad: &Quad) -> bool {
     let corners = &quad.corner_radii;
     let widths = &quad.border_widths;
-    [corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left]
-        .iter()
-        .chain(&[widths.top, widths.right, widths.bottom, widths.left])
-        .all(|length| length.0 == 0.0)
+    [
+        corners.top_left,
+        corners.top_right,
+        corners.bottom_right,
+        corners.bottom_left,
+    ]
+    .iter()
+    .chain(&[widths.top, widths.right, widths.bottom, widths.left])
+    .all(|length| length.0 == 0.0)
 }
 
 /// An opaque rectangle of one colour, which hides what is under it.
@@ -71,12 +76,19 @@ pub(super) fn paint(scene: &Scene, target: &mut Target) {
     // The topmost opaque quad that covers all of it: what is under it never shows.
     let mut from = 0;
     let covers = |quad: &&Quad| shown(&quad.bounds, &quad.content_mask.bounds, clip) == clip;
-    if let Some(quad) = scene.quads.iter().rev().find(|quad| covers(quad) && hides(quad)) {
+    if let Some(quad) = scene
+        .quads
+        .iter()
+        .rev()
+        .find(|quad| covers(quad) && hides(quad))
+    {
         from = quad.order;
     }
     if from == 0 {
         for y in clip.top..clip.bottom {
-            target.rows.fill(target.canvas.row(y, clip.left, clip.right), 0);
+            target
+                .rows
+                .fill(target.canvas.row(y, clip.left, clip.right), 0);
         }
     }
     for batch in scene.batches() {
