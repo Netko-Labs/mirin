@@ -3,6 +3,7 @@
 //! hide it, and open it again (a resident host). A hidden host keeps its
 //! process, GPU context, fonts and the driver's newest tree, so the next open
 //! draws that tree on its first frame.
+// conventions: >300 lines — a window's lifecycle, deferred opens and hides; split when next touched
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -70,6 +71,8 @@ pub enum HostMessage {
 /// Linux uses our incremental AT-SPI publisher. Running the engine's adapter
 /// alongside it would register a second application on the same bus.
 fn application() -> sumi::Application {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    crate::idle::shape_heap();
     let platform = sumi_platform::current_platform(false);
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if std::env::var(crate::ACCESSIBLE_MARKER).is_ok_and(|value| value == "0") {
@@ -271,6 +274,8 @@ pub fn run_deferred(
             })
             .detach();
             crate::trace::log(format_args!("{RESIDENT_MARKER}: deferred host started"));
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            crate::idle::trim_after_start(cx);
             let messages = bridge(messages, |message| message);
             let (access, asked) = futures::channel::mpsc::unbounded();
             let drive = Drive::new(

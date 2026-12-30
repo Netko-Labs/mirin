@@ -40,6 +40,70 @@ fn asks_for_subpixel(text: Option<&str>) -> bool {
     text.map(str::trim) == Some("subpixel")
 }
 
+/// Whether a hardware Vulkan device can be found. `prepare` keeps hardware
+/// adapters only, so with software Vulkan alone it readies nothing, while
+/// loading the drivers maps lavapipe's LLVM, which never unloads (NODELETE):
+/// 2.2 MB of relocated data each host would hold for good, window or not.
+fn hardware_vulkan_possible() -> bool {
+    let driver_files = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok());
+    let select = std::env::var("VK_LOADER_DRIVERS_SELECT").ok();
+    let (render_nodes, nvidia) = gpu_device_nodes();
+    can_have_hardware(
+        driver_files.as_deref(),
+        select.as_deref(),
+        render_nodes,
+        nvidia,
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn gpu_device_nodes() -> (bool, bool) {
+    let render_nodes = std::fs::read_dir("/dev/dri").is_ok_and(|nodes| {
+        nodes
+            .flatten()
+            .any(|node| node.file_name().to_string_lossy().starts_with("renderD"))
+    });
+    (
+        render_nodes,
+        std::path::Path::new("/dev/nvidiactl").exists(),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn gpu_device_nodes() -> (bool, bool) {
+    (true, false)
+}
+
+fn can_have_hardware(
+    driver_files: Option<&str>,
+    select: Option<&str>,
+    render_nodes: bool,
+    nvidia: bool,
+) -> bool {
+    let only_lavapipe = |list: &str, separator: char| {
+        let entries: Vec<&str> = list
+            .split(separator)
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+            .collect();
+        !entries.is_empty()
+            && entries.iter().all(|entry| {
+                entry
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|name| name.contains("lvp"))
+            })
+    };
+    if driver_files.is_some_and(|files| only_lavapipe(files, ':'))
+        || select.is_some_and(|filter| only_lavapipe(filter, ','))
+    {
+        return false;
+    }
+    render_nodes || nvidia
+}
+
 thread_local! {
     /// The work `prepare_vulkan` started, until a window takes it.
     static PREPARED: RefCell<Option<sumi::Task<Option<PreparedVulkan>>>> =
@@ -55,6 +119,10 @@ impl WgpuContext {
         executor: &sumi::BackgroundExecutor,
         compositor_gpu: impl FnOnce() -> Option<CompositorGpuHint> + Send + 'static,
     ) {
+        if !hardware_vulkan_possible() {
+            log::info!(target: "mirin::startup", "gpu not prepared: software Vulkan only");
+            return;
+        }
         let shaders_executor = executor.clone();
         let task = executor.spawn(async move { prepare(compositor_gpu(), shaders_executor).await });
         PREPARED.with(|slot| *slot.borrow_mut() = Some(task));
@@ -201,7 +269,20 @@ async fn test_device(
 
 #[cfg(test)]
 mod tests {
-    use super::asks_for_subpixel;
+    use super::{asks_for_subpixel, can_have_hardware};
+
+    #[test]
+    fn software_vulkan_alone_prepares_nothing() {
+        let lvp = Some("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json");
+        assert!(!can_have_hardware(lvp, None, true, true));
+        assert!(!can_have_hardware(None, Some("*lvp*"), true, false));
+        assert!(!can_have_hardware(None, None, false, false));
+        let both = Some("/a/lvp_icd.json:/a/radeon_icd.json");
+        assert!(can_have_hardware(both, None, true, false));
+        assert!(can_have_hardware(None, Some("*radeon*"), true, false));
+        assert!(can_have_hardware(Some(""), None, true, false));
+        assert!(can_have_hardware(None, None, false, true));
+    }
 
     #[test]
     fn the_subpixel_shaders_are_parsed_ahead_only_when_subpixel_text_is_asked() {
