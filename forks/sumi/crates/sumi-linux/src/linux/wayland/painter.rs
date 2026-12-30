@@ -3,7 +3,7 @@
 //! memory (`shm.rs`): Mesa's software Vulkan would load a driver and a
 //! compiler and run a whole pipeline for each frame's few pixels.
 //!
-//! `MIRIN_CPU_PAINT=1` paints with the processor, `0` never does; without
+//! `MIRIN_METAL_CPU_PAINT=1` paints with the processor, `0` never does; without
 //! it the processor paints where the machine has no GPU to render with. A
 //! window that needs what only a GPU paints (another process's buffers) is
 //! handed to the GPU renderer, software or not, once.
@@ -24,7 +24,7 @@ use wayland_client::protocol::{wl_shm, wl_surface};
 pub(crate) fn paints_with_cpu() -> bool {
     static CHOSEN: OnceLock<bool> = OnceLock::new();
     *CHOSEN.get_or_init(|| {
-        let chosen = match std::env::var("MIRIN_CPU_PAINT").as_deref() {
+        let chosen = match std::env::var("MIRIN_METAL_CPU_PAINT").as_deref() {
             Ok("1") => true,
             Ok("0") => false,
             _ => !has_render_node(),

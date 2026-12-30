@@ -1565,6 +1565,19 @@ Radeon 890M with Mesa RADV:
   This is for Vulkan on Linux; GL paints whole frames.
   `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
   pixel comes from here.
+- **Without a GPU the processor paints.** Where there is no DRM render node
+  (`/dev/dri/renderD*`), a Wayland window is painted by `sumi-wgpu`'s
+  `cpu/` straight into `wl_shm` buffers, only where the frame changed and
+  per buffer where it missed frames; Vulkan, lavapipe and LLVM never load.
+  It ports `shaders.wgsl` (quads, shadows, sprites, paths, underlines),
+  with row loops built for AVX2 and SSE2 and chosen at run time. A window
+  that shows another process's buffer (an embed, a dmabuf) moves to the GPU
+  renderer, lavapipe there, once, and the log says so.
+  `MIRIN_METAL_CPU_PAINT=1` forces it and `=0` forbids it. Its pictures
+  are held to lavapipe's by `cpu/tests.rs` (±2 of 255; ±3 for stretched
+  glyphs and stacked translucent paths). In the race app without a GPU,
+  instructions per action fell from 54 to 5.4 M typing and 260 to 124 M
+  switching tabs.
 - **A frame that needs nothing new goes round wgpu.** When everything it draws
   with exists already and nothing is uploaded, `sumi-wgpu` records the same
   draws straight into Vulkan (`wgpu_direct.rs`, and `DirectFrames` in

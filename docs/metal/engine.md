@@ -582,7 +582,7 @@ As they are in `forks/sumi/crates` since step 3 (a package is named with
 | `sumi` | `gpui` | Retention becomes the frame (step 4). The persistent layout tree is the only layout tree. The inspector, hot reload, screen capture and `http_client` are gone; actions and keymaps stay until step 4 (section 7). |
 | `sumi-macros` | `gpui_macros` | The derive and attribute macros, without the bench and inspector ones. |
 | `sumi-util`, `sumi-shared-string` | `gpui_util`, `gpui_shared_string` | Unchanged. |
-| `sumi-wgpu` | `gpui_wgpu` | Vulkan on Linux. Our memory and startup work (2 MiB blocks, pipelines on first use, no indirect validation) is in it. No web arm. |
+| `sumi-wgpu` | `gpui_wgpu` | Vulkan on Linux. Our memory and startup work (2 MiB blocks, pipelines on first use, no indirect validation) is in it. Without a GPU, `cpu/` paints the same scene on the processor (`docs/metal.md`, Linux). No web arm. |
 | `sumi-apple` | `gpui_apple` | The Metal renderer and CoreText, for macOS. |
 | `sumi-linux` | `gpui_linux` | Wayland first, X11 behind its feature. `dashi` module and feature. No keyring, notifications, file-chooser or OpenURI portal, and no accessibility adapter of its own (Metal publishes its tree). |
 | `sumi-macos`, `sumi-windows` | `gpui_macos`, `gpui_windows` | Close to upstream. |
