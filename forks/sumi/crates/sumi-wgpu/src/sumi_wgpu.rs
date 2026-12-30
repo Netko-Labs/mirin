@@ -1,5 +1,6 @@
 mod color_glyph; // mirin:
 mod cosmic_text_system;
+mod cpu; // mirin:
 mod emoji; // mirin:
 mod wgpu_atlas;
 mod wgpu_context;
@@ -11,6 +12,7 @@ mod wgpu_raw; // mirin:
 mod wgpu_renderer;
 
 pub use cosmic_text_system::*;
+pub use cpu::{Canvas, Change, CpuAtlas, CpuRenderer, Rect, Region};
 pub use wgpu;
 pub use wgpu_atlas::*;
 pub use wgpu_context::*;

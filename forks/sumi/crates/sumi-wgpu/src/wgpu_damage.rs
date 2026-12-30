@@ -30,10 +30,10 @@ pub(crate) struct Area {
 /// (`Damage::within`), not for each of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Extent {
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) right: f32,
+    pub(crate) bottom: f32,
 }
 
 impl Extent {
@@ -68,7 +68,7 @@ impl Extent {
         (self.right - self.left).max(0.0) * (self.bottom - self.top).max(0.0)
     }
 
-    fn shows(&self) -> bool {
+    pub(crate) fn shows(&self) -> bool {
         self.left < self.right && self.top < self.bottom && self.right > 0.0 && self.bottom > 0.0
     }
 }

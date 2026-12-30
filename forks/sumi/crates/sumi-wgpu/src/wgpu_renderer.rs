@@ -1937,14 +1937,14 @@ where
     Ok(created)
 }
 
-struct RenderingParameters {
-    gamma_ratios: [f32; 4],
-    grayscale_enhanced_contrast: f32,
+pub(crate) struct RenderingParameters { // mirin: for `cpu`
+    pub(crate) gamma_ratios: [f32; 4],
+    pub(crate) grayscale_enhanced_contrast: f32,
     subpixel_enhanced_contrast: f32,
 }
 
 impl RenderingParameters {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         use std::env;
 
         let gamma = env::var("ZED_FONTS_GAMMA")
