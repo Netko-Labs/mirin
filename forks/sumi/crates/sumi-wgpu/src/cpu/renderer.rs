@@ -183,6 +183,12 @@ impl CpuRenderer {
         self.last.forget();
     }
 
+    /// The frame last given to `frame` went into no buffer (none was free):
+    /// the one painted before misses it too, so nothing is copied from it.
+    pub fn not_painted(&mut self) {
+        self.painted = None;
+    }
+
     /// A buffer that is gone.
     pub fn forget_buffer(&mut self, buffer: u64) {
         self.buffers.retain(|(known, _)| *known != buffer);

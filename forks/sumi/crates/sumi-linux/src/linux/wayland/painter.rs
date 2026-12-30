@@ -227,6 +227,7 @@ impl CpuPainter {
             return true;
         }
         let Some((buffer, shown)) = self.buffers.free(&self.shm, &self.qh, self.shown) else {
+            self.renderer.not_painted();
             return false;
         };
         let id = buffer.id;

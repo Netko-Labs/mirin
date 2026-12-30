@@ -150,3 +150,43 @@ fn a_copied_scroll_is_what_painting_it_whole_is() {
         "only {moves} of {scrolls} scrolls were copied"
     );
 }
+
+#[test]
+fn a_frame_no_buffer_took_is_painted_with_the_next() {
+    for seed in 0..20 {
+        let by = 1.0 + (seed % 7) as f32;
+        let mut renderer = CpuRenderer::new();
+        let atlas = renderer.sprite_atlas().clone();
+        let length = (WIDTH * HEIGHT) as usize;
+        let (mut one, mut two, mut fresh) = (vec![0; length], vec![0; length], vec![0; length]);
+        let size = (WIDTH as u32, HEIGHT as u32);
+        let mut paint = |scene: &Scene, id, into: &mut Vec<u32>, shown: Option<(u64, &[u32])>| {
+            renderer.frame(scene, size.0, size.1);
+            let mut canvas = Canvas::new(into, WIDTH as usize, size.0, size.1);
+            renderer.paint(scene, id, &mut canvas, shown);
+        };
+        paint(&window(seed, 10.0, false, &*atlas), 1, &mut one, None);
+        paint(
+            &window(seed, 10.0 + by, false, &*atlas),
+            2,
+            &mut two,
+            Some((1, &one)),
+        );
+        renderer.frame(&window(seed, 10.0 + by, true, &*atlas), size.0, size.1);
+        renderer.not_painted();
+        let last = window(seed, 10.0 + by, true, &*atlas);
+        renderer.frame(&last, size.0, size.1);
+        let mut canvas = Canvas::new(&mut one, WIDTH as usize, size.0, size.1);
+        renderer.paint(&last, 1, &mut canvas, Some((2, &two)));
+
+        let mut whole = CpuRenderer::new();
+        let atlas = whole.sprite_atlas().clone();
+        let last = window(seed, 10.0 + by, true, &*atlas);
+        whole.frame(&last, size.0, size.1);
+        let mut canvas = Canvas::new(&mut fresh, WIDTH as usize, size.0, size.1);
+        whole.paint(&last, 1, &mut canvas, None);
+        let wrong = one.iter().zip(&fresh).position(|(one, fresh)| one != fresh);
+        let place = wrong.map(|at| (at as i32 % WIDTH, at as i32 / WIDTH));
+        assert_eq!(place, None, "seed {seed}, scrolled by {by}");
+    }
+}
