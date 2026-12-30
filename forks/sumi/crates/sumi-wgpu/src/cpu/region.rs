@@ -45,20 +45,20 @@ impl Rect {
 
     /// The pixels whose middles are inside `bounds`: those a GPU fills, once
     /// it has put the corners on its grid of 1/256 pixel (lavapipe's, and
-    /// most GPUs'). Rounded by casting: `f32::round` is a call on SSE2, and
-    /// this runs for every primitive of every rectangle painted.
+    /// most GPUs'). Every primitive of every rectangle painted comes here,
+    /// so it stays in integers: `ceil((round(256 v) - 128) / 256)`.
     #[inline]
     pub(super) fn filled(bounds: &Bounds<ScaledPixels>) -> Self {
-        let (left, top) = (bounds.origin.x.0, bounds.origin.y.0);
-        let snap = |value: f32| {
-            let steps = value * 256.0;
-            (steps + 0.5_f32.copysign(steps)) as i32 as f32 / 256.0
+        let edge = |value: f32| {
+            let steps = (value * 256.0 + 0.5_f32.copysign(value)) as i32;
+            ((i64::from(steps) + 127) >> 8) as i32
         };
+        let (left, top) = (bounds.origin.x.0, bounds.origin.y.0);
         Self {
-            left: ceil(snap(left) - 0.5),
-            top: ceil(snap(top) - 0.5),
-            right: ceil(snap(left + bounds.size.width.0) - 0.5),
-            bottom: ceil(snap(top + bounds.size.height.0) - 0.5),
+            left: edge(left),
+            top: edge(top),
+            right: edge(left + bounds.size.width.0),
+            bottom: edge(top + bounds.size.height.0),
         }
     }
 
@@ -268,5 +268,8 @@ mod tests {
         assert_eq!(Rect::filled(&bounds(0.4, 2.0)), Rect::new(0, -1, 2, 1));
         assert_eq!(Rect::filled(&bounds(0.6, 2.0)), Rect::new(1, -1, 3, 1));
         assert_eq!(Rect::filled(&bounds(-2.0, 1.0)), Rect::new(-2, -1, -1, 1));
+        assert_eq!(Rect::filled(&bounds(0.501, 1.0)), Rect::new(0, -1, 1, 1));
+        let everything = Rect::filled(&bounds(-f32::MAX, f32::MAX));
+        assert!(everything.left < -1_000_000 && everything.right > -1);
     }
 }
