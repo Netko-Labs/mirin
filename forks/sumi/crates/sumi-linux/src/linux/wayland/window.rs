@@ -1,3 +1,4 @@
+// conventions: >300 lines — upstream Zed's Wayland window with mirin's marked changes; split when next touched
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
@@ -2291,7 +2292,12 @@ impl PlatformWindow for WaylandWindow {
     fn is_subpixel_rendering_supported(&self) -> bool {
         // mirin: the processor paints text in grays (`painter.rs`), whatever
         // another window's GPU context, made for it, can do.
-        if self.borrow().renderer.as_ref().is_some_and(|it| it.is_cpu()) {
+        if self
+            .borrow()
+            .renderer
+            .as_ref()
+            .is_some_and(|it| it.is_cpu())
+        {
             return false;
         }
         let client = self.borrow().client.get_client();
