@@ -1,7 +1,7 @@
 //! mirin: quads' pixels as `fs_quad` works them out, and the parts of a
 //! row that are one colour (`stamp.rs` paints them).
 
-use super::color::{Rgba, mix, over, pixel, rgba};
+use super::color::{PI, Rgba, mix, over, pixel, rgba};
 use super::fill::Fill;
 use super::painter::Target;
 use super::stamp::Span;
@@ -11,8 +11,6 @@ use sumi::{BorderStyle, Quad};
 mod dash;
 
 const AA: f32 = 0.5;
-const PI: f32 = 3.141_592_6;
-
 /// A quad ready to be asked for its pixels.
 pub(super) struct Shape {
     origin: (f32, f32),

@@ -84,6 +84,7 @@ impl Shape {
 
 /// A side without border has no velocity, and `0 / 0` here: the GPU's
 /// `saturate` makes that 0, where `clamp` would keep it NaN.
+#[allow(clippy::manual_clamp)]
 fn dash_alpha(t: f32, period: f32, length: f32, velocity: f32) -> f32 {
     let centered = rem(t + period / 2.0 - length / 2.0, period) - period / 2.0;
     (AA - (centered.abs() - length / 2.0) / velocity)

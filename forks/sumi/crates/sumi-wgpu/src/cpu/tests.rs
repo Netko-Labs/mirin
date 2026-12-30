@@ -162,7 +162,7 @@ fn worst_alone() {
                 }
             }
         }
-        worst.sort_by(|a, b| b.0.cmp(&a.0));
+        worst.sort_by_key(|worst| std::cmp::Reverse(worst.0));
         eprintln!("== {kind:?}: {} primitives over", worst.len());
         for (largest, over, seed, only, at, told) in worst.iter().take(4) {
             eprintln!("{largest} ({over} ch) seed {seed} #{only} at {at:?}: {told}");

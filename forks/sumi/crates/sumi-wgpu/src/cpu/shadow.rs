@@ -1,13 +1,11 @@
 //! mirin: shadows as `fs_shadow` paints them. Where a drop shadow's caster
 //! hides it all, nothing is worked out.
 
-use super::color::{Rgba, pixel, rgba, shown};
+use super::color::{PI, Rgba, pixel, rgba, shown};
 use super::painter::Target;
 use super::quad::{box_sdf, radius};
 use super::region::Rect;
 use sumi::{Bounds, Corners, ScaledPixels, Shadow};
-
-const PI: f32 = 3.141_592_6;
 
 fn erf7(input: f32) -> f32 {
     let x = input.clamp(-10.0, 10.0) * (2.0 / PI.sqrt());

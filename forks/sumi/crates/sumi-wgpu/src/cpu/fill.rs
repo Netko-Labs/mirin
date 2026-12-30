@@ -1,7 +1,7 @@
 //! mirin: backgrounds (`background_color` in `shaders.wgsl`), gradients
 //! through a table of their colours.
 
-use super::color::{Rgba, mix, pixel, rem, rgba};
+use super::color::{PI, Rgba, mix, pixel, rem, rgba};
 use std::rc::Rc;
 use sumi::{Background, BackgroundKind, Bounds, ColorSpace, LinearColorStop, ScaledPixels};
 
@@ -119,9 +119,6 @@ pub(super) enum Fill {
         size: f32,
     },
 }
-
-/// As the shader has it, for the same angles.
-const PI: f32 = 3.141_592_6;
 
 /// Ordered (Bayer 4x4) dithering, from -1 to 1.
 fn dither(x: f32, y: f32) -> f32 {

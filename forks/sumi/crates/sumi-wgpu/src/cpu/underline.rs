@@ -1,10 +1,8 @@
 //! mirin: underlines as `fs_underline` paints them.
 
-use super::color::{pixel, rgba, shown};
+use super::color::{PI, pixel, rgba, shown};
 use super::painter::Target;
 use sumi::Underline;
-
-const PI: f32 = 3.141_592_6;
 
 pub(super) fn paint(underline: &Underline, target: &mut Target) {
     let rect = shown(

@@ -54,6 +54,11 @@ pub(super) fn over(below: Rgba, above: Rgba) -> Rgba {
     [part(0), part(1), part(2), alpha]
 }
 
+/// `shaders.wgsl`'s `M_PI_F`, one step of `f32` below `consts::PI`: the
+/// same angles as the GPU's.
+#[allow(clippy::approx_constant)]
+pub(super) const PI: f32 = 3.141_592_6;
+
 /// `x % y` as the shader has it: in `f32`, which for large `x` is not
 /// Rust's exact `%`. Truncated by casting, not by a call (`trunc` on SSE2).
 #[inline]

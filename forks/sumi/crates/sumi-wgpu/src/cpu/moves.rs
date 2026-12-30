@@ -242,20 +242,17 @@ pub(super) fn sort<T: Moves>(old: &[T], new: &[T], moving: &Move, damage: &mut D
         let extent = damage.rect_of(primitive.extent());
         if drawn_now.contains(bytes(primitive)) {
             if !extent.intersection(rect).is_empty() && !primitive.is_even_over(rect) {
-                if extent.intersection(copied).area() > 50000 {}
                 damage.add_rect(extent.intersection(copied));
                 damage.add_rect(shown_to(extent));
             }
             continue;
         }
-        if extent.area() > 50000 {}
         damage.add_rect(extent);
         damage.add_rect(shown_to(extent));
     }
     for primitive in new {
         if !drawn_moved.contains(bytes(primitive)) && !drawn_before.contains(bytes(primitive)) {
             let extent = damage.rect_of(primitive.extent());
-            if extent.area() > 50000 {}
             damage.add_rect(extent);
         }
     }
