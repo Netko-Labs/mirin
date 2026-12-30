@@ -27,23 +27,13 @@ pub(crate) fn paints_with_cpu() -> bool {
         let chosen = match std::env::var("MIRIN_METAL_CPU_PAINT").as_deref() {
             Ok("1") => true,
             Ok("0") => false,
-            _ => !has_render_node(),
+            _ => !super::render_node::has_gpu(),
         };
         if chosen {
             log::info!("windows are painted by the processor, without a GPU");
         }
         chosen
     })
-}
-
-/// Whether the machine has a GPU that renders (a DRM render node).
-fn has_render_node() -> bool {
-    let Ok(entries) = std::fs::read_dir("/dev/dri") else {
-        return false;
-    };
-    entries
-        .flatten()
-        .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
 }
 
 /// What the GPU renderer would be made with, should the window need it.
