@@ -81,10 +81,12 @@ impl PlatformAtlas for PaintAtlas {
         self.with(|atlas| atlas.release_dmabuf(id));
     }
 
+    /// None while the processor paints: a producer asks before every
+    /// connection, and may send mapped frames, which it paints. Only a
+    /// dmabuf that comes (`import_dmabuf`) hands the window to the GPU.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn dmabuf_modifiers(&self, fourcc: u32) -> Vec<u64> {
         if self.is_cpu() {
-            self.wants_gpu.store(true, Ordering::Relaxed);
             return Vec::new();
         }
         self.with(|atlas| atlas.dmabuf_modifiers(fourcc))
@@ -93,5 +95,30 @@ impl PlatformAtlas for PaintAtlas {
     #[cfg(any(test, feature = "test-support"))]
     fn contains(&self, key: &AtlasKey) -> bool {
         self.with(|atlas| atlas.contains(key))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use sumi::DmaBufImage;
+
+    #[test]
+    fn only_a_dmabuf_that_comes_wants_the_gpu() {
+        let atlas = PaintAtlas::new(Arc::new(CpuAtlas::default()));
+        assert!(atlas.dmabuf_modifiers(DmaBufImage::ARGB8888).is_empty());
+        assert!(!atlas.wants_gpu());
+        let image = DmaBufImage {
+            id: 1,
+            width: 4,
+            height: 4,
+            fourcc: DmaBufImage::ARGB8888,
+            modifier: 0,
+            offset: 0,
+            stride: 16,
+            fd: std::fs::File::open("/dev/null").unwrap().into(),
+        };
+        assert!(atlas.import_dmabuf(&image).unwrap().is_none());
+        assert!(atlas.wants_gpu());
     }
 }
