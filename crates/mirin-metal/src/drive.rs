@@ -272,6 +272,7 @@ pub fn run_deferred(
             })
             .detach();
             crate::trace::log(format_args!("{RESIDENT_MARKER}: deferred host started"));
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
             crate::idle::trim_after_start(cx);
             let messages = bridge(messages, |message| message);
             let (access, asked) = futures::channel::mpsc::unbounded();
