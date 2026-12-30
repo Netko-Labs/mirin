@@ -42,16 +42,12 @@ impl<'a> Canvas<'a> {
         &mut self.pixels[start + left as usize..start + right as usize]
     }
 
-    /// Takes `rect` from `other`, where it is `by` further up and left.
-    pub fn copy(&mut self, other: &Canvas, rect: Rect, by: (i32, i32)) {
+    /// Takes `rect` from `from`, a canvas as large as this one.
+    pub fn copy_from(&mut self, from: &[u32], rect: Rect) {
         let rect = rect.intersection(self.bounds());
-        let rect = rect.intersection(other.bounds().moved(by));
-        if rect.is_empty() {
-            return;
-        }
         for y in rect.top..rect.bottom {
-            let start = (y - by.1) as usize * other.stride + (rect.left - by.0) as usize;
-            let from = &other.pixels[start..start + rect.width() as usize];
+            let start = y as usize * self.stride + rect.left as usize;
+            let from = &from[start..start + rect.width() as usize];
             self.row(y, rect.left, rect.right).copy_from_slice(from);
         }
     }
@@ -312,16 +308,31 @@ mod tests {
     fn moving_within_a_canvas_is_copying_from_a_picture_of_it() {
         for by in [(0, 3), (0, -3), (2, 0), (-2, 0), (3, -2)] {
             let mut memory = some(1, 12 * 10);
-            let mut before = memory.clone();
+            let before = memory.clone();
             let mut expected = memory.clone();
             let rect = Rect::new(2, 1, 9, 9);
-            Canvas::new(&mut expected, 12, 10, 10).copy(
-                &Canvas::new(&mut before, 12, 10, 10),
-                rect,
-                by,
-            );
+            let moved = rect.intersection(Rect::new(0, 0, 10, 10).moved(by));
+            for y in moved.top..moved.bottom {
+                for x in moved.left..moved.right {
+                    let from = (y - by.1) as usize * 12 + (x - by.0) as usize;
+                    expected[y as usize * 12 + x as usize] = before[from];
+                }
+            }
             Canvas::new(&mut memory, 12, 10, 10).shift(rect, by);
             assert_eq!(memory, expected, "{by:?}");
+        }
+    }
+
+    #[test]
+    fn a_copy_takes_only_its_rectangle() {
+        let from = some(3, 12 * 10);
+        let mut memory = some(4, 12 * 10);
+        let before = memory.clone();
+        Canvas::new(&mut memory, 12, 10, 10).copy_from(&from, Rect::new(2, 3, 20, 5));
+        for (at, pixel) in memory.iter().enumerate() {
+            let (x, y) = ((at % 12) as i32, (at / 12) as i32);
+            let is_copied = (2..10).contains(&x) && (3..5).contains(&y);
+            assert_eq!(*pixel, if is_copied { from[at] } else { before[at] });
         }
     }
 }

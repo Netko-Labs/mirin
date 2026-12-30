@@ -203,7 +203,7 @@ impl Fill {
                     x *= width / height;
                 }
                 let extent = if x.abs() > y.abs() { width } else { height };
-                let length = x.hypot(y);
+                let length = (x * x + y * y).sqrt();
                 let span = stops[1].percentage - stops[0].percentage;
                 let offset = 0.5 - stops[0].percentage;
                 let scale = if span == 0.0 { 1e30 } else { 1.0 / span };

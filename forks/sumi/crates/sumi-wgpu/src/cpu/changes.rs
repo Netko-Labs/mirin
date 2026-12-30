@@ -12,7 +12,7 @@ use sumi::{
 };
 
 /// What a frame changes.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Change {
     #[default]
     Nothing,

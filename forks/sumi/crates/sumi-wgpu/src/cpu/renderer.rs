@@ -20,6 +20,10 @@ pub struct CpuRenderer {
     contrast: Contrast,
     /// Each buffer, by the caller's name for it, with what it missed.
     buffers: SmallVec<[(u64, Change); 4]>,
+    /// The buffer painted last, which holds the last frame whole, and what
+    /// the frame being painted changes.
+    painted: Option<u64>,
+    change: Change,
     size: (u32, u32),
     scratch: Vec<u32>,
     coverage: Vec<u8>,
@@ -64,6 +68,8 @@ impl CpuRenderer {
                 parameters.grayscale_enhanced_contrast,
             ),
             buffers: SmallVec::new(),
+            painted: None,
+            change: Change::Nothing,
             size: (0, 0),
             scratch: Vec::new(),
             coverage: Vec::new(),
@@ -94,12 +100,21 @@ impl CpuRenderer {
         for (_, missed) in &mut self.buffers {
             missed.add(&change);
         }
+        self.change = change.clone();
         change
     }
 
     /// Paints `scene`, the one last given to `frame`, into `buffer` where it
-    /// differs from what the buffer holds.
-    pub fn paint(&mut self, scene: &Scene, buffer: u64, canvas: &mut Canvas) {
+    /// differs from what the buffer holds. `shown` is the buffer painted
+    /// before, by name, and its pixels: what this one missed before this
+    /// frame is copied from it rather than painted.
+    pub fn paint(
+        &mut self,
+        scene: &Scene,
+        buffer: u64,
+        canvas: &mut Canvas,
+        shown: Option<(u64, &[u32])>,
+    ) {
         let missed = match self.buffers.iter_mut().find(|(known, _)| *known == buffer) {
             Some((_, missed)) => std::mem::take(missed),
             None => {
@@ -108,8 +123,19 @@ impl CpuRenderer {
             }
         };
         let bounds = canvas.bounds();
+        let shown = shown.filter(|(known, _)| *known != buffer && Some(*known) == self.painted);
+        let painted = match shown {
+            Some((_, pixels)) if missed != self.change => {
+                for rect in missed.rects(bounds) {
+                    canvas.copy_from(pixels, rect);
+                }
+                &self.change
+            }
+            _ => &missed,
+        };
+        self.painted = Some(buffer);
         let atlas = self.atlas.lock();
-        for clip in missed.rects(bounds) {
+        for clip in painted.rects(bounds) {
             let clip = clip.intersection(bounds);
             if clip.is_empty() {
                 continue;
@@ -131,11 +157,15 @@ impl CpuRenderer {
     /// The buffers are gone, or hold what is not known.
     pub fn forget(&mut self) {
         self.buffers.clear();
+        self.painted = None;
         self.last.forget();
     }
 
     /// A buffer that is gone.
     pub fn forget_buffer(&mut self, buffer: u64) {
         self.buffers.retain(|(known, _)| *known != buffer);
+        if self.painted == Some(buffer) {
+            self.painted = None;
+        }
     }
 }

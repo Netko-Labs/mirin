@@ -61,6 +61,8 @@ pub(crate) struct CpuPainter {
     transparent: bool,
     /// What the window shows differs from the last buffer committed here.
     unshown: Change,
+    /// The buffer committed last.
+    shown: Option<u64>,
     surface: wl_surface::WlSurface,
     shm: wl_shm::WlShm,
     qh: QueueHandle<WaylandClientStatePtr>,
@@ -101,6 +103,7 @@ impl WindowPainter {
             ),
             transparent: config.transparent,
             unshown: Change::Whole,
+            shown: None,
             surface: surface.clone(),
             shm: globals.shm.clone(),
             qh: globals.qh.clone(),
@@ -233,12 +236,14 @@ impl CpuPainter {
             self.surface.commit();
             return true;
         }
-        let Some(buffer) = self.buffers.free(&self.shm, &self.qh) else {
+        let Some((buffer, shown)) = self.buffers.free(&self.shm, &self.qh, self.shown) else {
             return false;
         };
         let id = buffer.id;
+        let shown = shown.map(|shown| (shown.id, shown.pixels_shown()));
         let mut canvas = Canvas::new(buffer.pixels(), width as usize, width, height);
-        self.renderer.paint(scene, id, &mut canvas);
+        self.renderer.paint(scene, id, &mut canvas, shown);
+        self.shown = Some(id);
         self.surface.attach(Some(&buffer.buffer), 0, 0);
         for rect in self
             .unshown

@@ -116,6 +116,11 @@ impl Buffer {
         unsafe { std::slice::from_raw_parts_mut(self.mapping.pixels, self.mapping.len) }
     }
 
+    pub(crate) fn pixels_shown(&self) -> &[u32] {
+        // SAFETY: as `pixels`; the compositor only reads it too.
+        unsafe { std::slice::from_raw_parts(self.mapping.pixels, self.mapping.len) }
+    }
+
     /// Hands it to the compositor until it says it is done with it.
     pub(crate) fn lend(&self) {
         self.released.store(false, Ordering::Relaxed);
@@ -148,17 +153,17 @@ impl Buffers {
         self.buffers.drain(..).map(|buffer| buffer.id).collect()
     }
 
-    /// One the compositor does not hold, made if there are not too many.
+    /// One the compositor does not hold, made if there are not too many,
+    /// and the one named `shown` if it is another.
     pub(crate) fn free(
         &mut self,
         shm: &wl_shm::WlShm,
         qh: &QueueHandle<WaylandClientStatePtr>,
-    ) -> Option<&mut Buffer> {
-        let at = self
-            .buffers
-            .iter()
-            .position(|buffer| buffer.released.load(Ordering::Relaxed));
-        let at = match at {
+        shown: Option<u64>,
+    ) -> Option<(&mut Buffer, Option<&Buffer>)> {
+        let is_free =
+            |buffer: &Buffer| buffer.released.load(Ordering::Relaxed) && Some(buffer.id) != shown;
+        let at = match self.buffers.iter().position(is_free) {
             Some(at) => at,
             None if self.buffers.len() < MOST => {
                 self.next_id += 1;
@@ -168,7 +173,13 @@ impl Buffers {
             }
             None => return None,
         };
-        self.buffers.get_mut(at)
+        let (before, rest) = self.buffers.split_at_mut(at);
+        let (free, after) = rest.split_first_mut()?;
+        let shown = before
+            .iter()
+            .chain(after.iter())
+            .find(|buffer| Some(buffer.id) == shown);
+        Some((free, shown))
     }
 
     pub(crate) fn clear(&mut self) {

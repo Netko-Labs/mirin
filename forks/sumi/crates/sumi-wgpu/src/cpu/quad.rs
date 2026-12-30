@@ -4,6 +4,7 @@
 use super::color::{Fill, Rgba, mix, over, pixel, rgba, shown, solid};
 use super::painter::Target;
 use super::region::Rect;
+use smallvec::SmallVec;
 use sumi::{BorderStyle, Quad};
 
 const AA: f32 = 0.5;
@@ -38,7 +39,8 @@ pub(super) fn sdf(ccp: (f32, f32), radius: f32) -> f32 {
     if radius == 0.0 {
         return ccp.0.max(ccp.1);
     }
-    let outside = ccp.0.max(0.0).hypot(ccp.1.max(0.0));
+    let (x, y) = (ccp.0.max(0.0), ccp.1.max(0.0));
+    let outside = (x * x + y * y).sqrt();
     outside + ccp.0.max(ccp.1).min(0.0) - radius
 }
 
@@ -54,7 +56,8 @@ pub(super) fn box_sdf(p: (f32, f32), origin: (f32, f32), size: (f32, f32), radii
 }
 
 fn quarter_ellipse(p: (f32, f32), radii: (f32, f32)) -> f32 {
-    let unit = (p.0 / radii.0).hypot(p.1 / radii.1) - 1.0;
+    let (x, y) = (p.0 / radii.0, p.1 / radii.1);
+    let unit = (x * x + y * y).sqrt() - 1.0;
     unit * (radii.0 + radii.1) * -0.5
 }
 
@@ -248,34 +251,67 @@ impl Shape {
         1.0
     }
 
-    /// The pixels of row `y` from `left` to `right` where only the background shows.
-    fn inside(&self, y: f32, left: i32, right: i32) -> (i32, i32) {
-        let is_inside = |x: i32| self.is_inside(x as f32 + 0.5, y);
-        let middle = left + (right - left) / 2;
-        if right <= left || !is_inside(middle) {
-            return (middle, middle);
-        }
-        let (mut low, mut high) = (left, middle);
-        while low < high {
-            let at = low + (high - low) / 2;
-            if is_inside(at) {
-                high = at
-            } else {
-                low = at + 1
-            }
-        }
-        let start = low;
-        let (mut low, mut high) = (middle, right - 1);
-        while low < high {
-            let at = low + (high - low + 1) / 2;
-            if is_inside(at) {
-                low = at
-            } else {
-                high = at - 1
-            }
-        }
-        (start, low + 1)
+    /// Whether the pixel whose middle is at `x`, `y` looks as every pixel
+    /// of its half of the row from it to the middle does: past the corners,
+    /// and nearer the row's border than the sides'. Only for one colour of
+    /// background and a border not dashed.
+    #[inline]
+    fn is_even(&self, x: f32, y: f32) -> bool {
+        let (_, radius, reduced, corner) = self.place(x, y);
+        let ccp = (corner.0 + radius, corner.1 + radius);
+        ccp.0 < 0.0 && ccp.0 <= ccp.1 && corner.0 + reduced.0 <= corner.1 + reduced.1
     }
+
+    /// The parts of row `y`, between `left` and `right`, that are one
+    /// colour: the background (`None`) or a pixel.
+    fn spans(
+        &self,
+        y: f32,
+        left: i32,
+        right: i32,
+        is_solid: bool,
+    ) -> SmallVec<[(i32, i32, Option<u32>); 2]> {
+        let mut spans = SmallVec::new();
+        if right <= left {
+            return spans;
+        }
+        let middle = ceil(self.origin.0 + self.half.0 - 0.5).clamp(left, right);
+        let at = |x: i32| x as f32 + 0.5;
+        let inside = |x: i32| self.is_inside(at(x), y);
+        let probe = middle.min(right - 1);
+        if inside(probe) {
+            let start = first(left, probe, inside);
+            let end = first(probe, right, |x| !inside(x));
+            spans.push((start, end, None));
+        } else if is_solid && !self.dashed {
+            let even = |x: i32| self.is_even(at(x), y);
+            let start = first(left, middle, even);
+            if start < middle {
+                spans.push((start, middle, Some(self.at(at(middle - 1), y))));
+            }
+            let end = first(middle, right, |x| !even(x));
+            if middle < end {
+                spans.push((middle, end, Some(self.at(at(middle), y))));
+            }
+        }
+        spans
+    }
+}
+
+/// The first of `low..high` where `is` holds, which then holds to `high`; `high` if none.
+#[inline]
+fn first(mut low: i32, mut high: i32, is: impl Fn(i32) -> bool) -> i32 {
+    while low < high {
+        let at = low + (high - low) / 2;
+        if is(at) { high = at } else { low = at + 1 }
+    }
+    low
+}
+
+#[inline]
+fn ceil(value: f32) -> i32 {
+    let whole = value as i32;
+    whole + i32::from((whole as f32) < value)
 }
 
 pub(super) fn paint(quad: &Quad, target: &mut Target) {
@@ -296,25 +332,31 @@ pub(super) fn paint(quad: &Quad, target: &mut Target) {
     let whole = Rect::filled(&quad.bounds);
     for y in rect.top..rect.bottom {
         let middle = y as f32 + 0.5;
-        let (start, end) = shape.inside(middle, whole.left, whole.right);
-        let start = start.clamp(rect.left, rect.right);
-        let end = end.clamp(start, rect.right);
-        for x in (rect.left..start).chain(end..rect.right) {
-            target.blend(x, y, shape.at(x as f32 + 0.5, middle));
-        }
-        if start == end {
-            continue;
-        }
-        match solid {
-            Some(color) => target.rows.paint(target.canvas.row(y, start, end), color),
-            None => {
-                target.scratch.clear();
-                let colors =
-                    (start..end).map(|x| pixel(shape.fill.at(x as f32 + 0.5, middle), 1.0));
-                target.scratch.extend(colors);
-                target
-                    .rows
-                    .over(target.canvas.row(y, start, end), target.scratch);
+        let mut x = rect.left;
+        let spans = shape.spans(middle, whole.left, whole.right, solid.is_some());
+        let ends = spans
+            .iter()
+            .map(|(start, end, color)| (*start, *end, *color));
+        for (start, end, color) in ends.chain([(rect.right, rect.right, None)]) {
+            let (start, end) = (start.clamp(x, rect.right), end.clamp(x, rect.right));
+            for x in x..start {
+                target.blend(x, y, shape.at(x as f32 + 0.5, middle));
+            }
+            x = end;
+            if start == end {
+                continue;
+            }
+            match color.or(solid) {
+                Some(color) => target.rows.paint(target.canvas.row(y, start, end), color),
+                None => {
+                    target.scratch.clear();
+                    let colors =
+                        (start..end).map(|x| pixel(shape.fill.at(x as f32 + 0.5, middle), 1.0));
+                    target.scratch.extend(colors);
+                    target
+                        .rows
+                        .over(target.canvas.row(y, start, end), target.scratch);
+                }
             }
         }
     }
