@@ -59,6 +59,13 @@ impl Buffer {
         size: (u32, u32),
         format: wl_shm::Format,
     ) -> Option<Self> {
+        let Some((stride, bytes)) = layout(size) else {
+            static SAID: AtomicBool = AtomicBool::new(false);
+            if !SAID.swap(true, Ordering::Relaxed) {
+                log::error!("a {}x{} window is past what wl_shm shares", size.0, size.1);
+            }
+            return None;
+        };
         let len = size.0 as usize * size.1 as usize;
         // SAFETY: memfd_create takes a NUL-terminated name and flags; it returns a new fd or -1.
         let fd = unsafe { libc::memfd_create(c"mirin-window".as_ptr(), libc::MFD_CLOEXEC) };
@@ -68,7 +75,7 @@ impl Buffer {
         // SAFETY: the fd was just created and nothing else owns it.
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
         let file = std::fs::File::from(fd);
-        file.set_len(len as u64 * 4).ok()?;
+        file.set_len(bytes as u64).ok()?;
         // SAFETY: a new shared mapping of the whole file, which is that long.
         let pixels = unsafe {
             libc::mmap(
@@ -87,9 +94,8 @@ impl Buffer {
             pixels: pixels.cast(),
             len,
         };
-        let pool = shm.create_pool(file.as_fd(), (len * 4) as i32, qh, ());
+        let pool = shm.create_pool(file.as_fd(), bytes, qh, ());
         let released = Arc::new(AtomicBool::new(true));
-        let stride = size.0 as i32 * 4;
         let buffer = pool.create_buffer(
             0,
             size.0 as i32,
@@ -131,6 +137,13 @@ impl Drop for Buffer {
     fn drop(&mut self) {
         self.buffer.destroy();
     }
+}
+
+/// A buffer's stride and length in bytes, which wl_shm takes as `i32`.
+fn layout(size: (u32, u32)) -> Option<(i32, i32)> {
+    let stride = i32::try_from(size.0).ok()?.checked_mul(4)?;
+    let bytes = stride.checked_mul(i32::try_from(size.1).ok()?)?;
+    Some((stride, bytes))
 }
 
 /// A window's buffers, all of one size and format.
@@ -185,5 +198,17 @@ impl Buffers {
     pub(crate) fn clear(&mut self) {
         self.buffers.clear();
         self.format = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_buffer_past_what_wl_shm_holds_is_refused_not_wrapped() {
+        assert_eq!(super::layout((1200, 720)), Some((4800, 3_456_000)));
+        assert_eq!(super::layout((16384, 16384)), Some((65536, 1 << 30)));
+        assert_eq!(super::layout((23171, 23171)), None);
+        assert_eq!(super::layout((1 << 29, 1)), None);
+        assert_eq!(super::layout((u32::MAX, 1)), None);
     }
 }
