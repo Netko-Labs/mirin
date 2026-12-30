@@ -1565,8 +1565,11 @@ Radeon 890M with Mesa RADV:
   This is for Vulkan on Linux; GL paints whole frames.
   `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
   pixel comes from here.
-- **Without a GPU the processor paints.** Where there is no DRM render node
-  (`/dev/dri/renderD*`), a Wayland window is painted by `sumi-wgpu`'s
+- **Without a GPU the processor paints.** Where no DRM render node
+  (`/dev/dri/renderD*`) has a kernel driver that a Vulkan driver draws on
+  (`render_node.rs`: amdgpu, i915, xe, nouveau, nvidia-drm and the Arm ones;
+  virtio_gpu only with what Venus needs; vgem, simpledrm and the like
+  never), a Wayland window is painted by `sumi-wgpu`'s
   `cpu/` straight into `wl_shm` buffers, only where the frame changed and
   per buffer where it missed frames; Vulkan, lavapipe and LLVM never load.
   It ports `shaders.wgsl` (quads, shadows, sprites, paths, underlines),
@@ -1575,8 +1578,10 @@ Radeon 890M with Mesa RADV:
   from the shown buffer, moved, and only what came into view or changed is
   painted (`cpu/moves.rs`; `cpu/tests/scroll.rs` holds it to painting the
   frame whole, pixel for pixel). A window
-  that shows another process's buffer (an embed, a dmabuf) moves to the GPU
-  renderer, lavapipe there, once, and the log says so.
+  that is sent another process's dmabuf (an embed's GPU frame) moves to the
+  GPU renderer, lavapipe there, once, and the log says so; an embed that
+  sends mapped frames stays with the processor, and so does its text, in
+  grays whatever `MIRIN_METAL_TEXT` asks.
   `MIRIN_METAL_CPU_PAINT=1` forces it and `=0` forbids it. Its pictures
   are held to lavapipe's by `cpu/tests.rs` (±2 of 255; ±3 for stretched
   glyphs and stacked translucent paths). In the race app without a GPU,
