@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use sumi::{px, Point, TestAppContext};
 
 use super::over;
+use super::over_mixed_tests::{is_scrollbar, without_thumb_under};
 use super::over_tests::{assert_same, Page, Random, Step};
 use crate::access::kept_check::KeptAcross;
 
@@ -228,6 +229,12 @@ fn pick(random: &mut Random, at: &mut Point<sumi::Pixels>, doc: &mut Doc) -> Ste
     }
 }
 
+/// The two windows are drawn a moment apart, and a scrollbar fades by the clock.
+fn without_scrollbars(lines: &[String]) -> Vec<String> {
+    let lines = lines.iter().map(|line| without_thumb_under(line));
+    lines.filter(|line| !is_scrollbar(line)).collect()
+}
+
 fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
     let mut other = cx.clone();
     let (mut doc, root) = Doc::page();
@@ -253,8 +260,16 @@ fn agree_at(cx: &mut TestAppContext, scale: f32, seed: u64, steps: usize) {
         }
         let what = format!("scale {scale}, seed {seed}, step {turn}: {step:?}");
         let (one, other) = (kept.drawn(), whole.drawn());
-        assert_same(&one.0, &other.0, &format!("{what}: drawn"));
-        assert_same(&one.1, &other.1, &format!("{what}: stacked"));
+        assert_same(
+            &without_scrollbars(&one.0),
+            &without_scrollbars(&other.0),
+            &format!("{what}: drawn"),
+        );
+        assert_same(
+            &without_scrollbars(&one.1),
+            &without_scrollbars(&other.1),
+            &format!("{what}: stacked"),
+        );
         assert_same(&one.2, &other.2, &format!("{what}: laid out"));
         assert_same(&kept.heard(), &whole.heard(), &format!("{what}: heard"));
         let view = kept.view.clone();
