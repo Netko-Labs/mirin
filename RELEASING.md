@@ -43,7 +43,29 @@ npm lacks once all checks pass, including one an earlier failed run missed.
 because their APIs differ. The branches share version numbers, so take the
 next number npm has free. It packs and verifies every candidate
 before using the repository's `NPM_TOKEN` to publish Metal, then Metal UI.
-The Rust host and platform release remain separate.
+
+## Prebuilt hosts
+
+`@mirinjs/metal-host` carries `mirin-metal-host` for macOS, Linux and Windows,
+one optional dependency per platform. Its version is the crate's: bump
+`version` in `crates/mirin-metal/Cargo.toml` and let Cargo refresh the lockfile.
+CI asks for the bump whenever the crate, the package or a shipped part of
+`forks` changes. Every manifest is generated from that version.
+
+CI builds, installs and starts each host whenever npm lacks the version, also
+on a pull request. `main` then publishes the platforms first and
+`@mirinjs/metal-host` last, under `next`. Rust builds are not reproducible, so
+CI skips a published version instead of comparing it. The source release stays
+separate.
+
+To try one locally, run
+
+```sh
+cargo build --locked --profile dist --manifest-path crates/mirin-metal/Cargo.toml --bin mirin-metal-host
+bun scripts/host-packages.ts platform darwin-arm64 crates/mirin-metal/target/dist/mirin-metal-host hosts
+bun scripts/host-packages.ts main hosts
+bun scripts/check-host-package.ts darwin-arm64 hosts
+```
 
 To preview without publishing, run
 `bun scripts/prepare-library-release.ts BRANCH "$(mktemp -d)/archives"`

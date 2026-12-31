@@ -1,5 +1,6 @@
 // Run from the repository root. CI passes the merge base so one bump covers all commits in a PR.
 import { readFileSync } from "node:fs";
+import { crateVersion, HOST } from "./lib/host-packages.ts";
 import { checkCandidate, libraries } from "./prepare-library-release.ts";
 
 const base = Bun.argv[2];
@@ -24,6 +25,27 @@ function checkBump(dir: string, version: string, ref: string): void {
     throw new Error(`${dir} changed. Bump ${previous} and update consumer pins before merging.`);
 }
 
+/** What reaches the host's binary or its package. The forks' own tests and notes don't. */
+const HOST_PATHS = [
+  "crates/mirin-metal/src",
+  "crates/mirin-metal/Cargo.toml",
+  "crates/mirin-metal/Cargo.lock",
+  "packages/metal-host",
+  "forks",
+  ":(exclude,glob)forks/**/*.md",
+  ":(exclude,glob)forks/**/tests/**",
+  ":(exclude,glob)forks/**/benches/**",
+  ":(exclude,glob)forks/**/examples/**",
+];
+
+function checkHostBump(ref: string): void {
+  if (!git("diff", "--name-only", ref, "--", ...HOST_PATHS)) return;
+  const file = "crates/mirin-metal/Cargo.toml";
+  const previous = crateVersion(git("show", `${ref}:${file}`));
+  if (Bun.semver.order(crateVersion(readFileSync(file, "utf8")), previous) <= 0)
+    throw new Error(`The host changed. Bump ${previous} in ${file} to release ${HOST}.`);
+}
+
 const versions = new Map<string, string>();
 const files = libraries.map((name) => `packages/${name}/package.json`);
 for (const library of libraries) {
@@ -36,6 +58,8 @@ for (const library of libraries) {
   versions.set(name, version);
   if (base) checkBump(`packages/${library}`, version, base);
 }
+
+if (base) checkHostBump(base);
 
 for (const file of files) {
   const pkg = JSON.parse(readFileSync(file, "utf8"));
