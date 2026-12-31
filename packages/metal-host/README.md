@@ -14,7 +14,7 @@ import { hostPath } from "@mirinjs/metal-host";
 render(<Text>hello</Text>, spawnNativeHost(hostPath()));
 ```
 
-Installing picks one binary for your platform, a download of about 5 MB.
+Installing picks one binary for your platform, a download of about 5 MB, or 12 MB on Linux.
 
 | Platform | Needs |
 | --- | --- |
