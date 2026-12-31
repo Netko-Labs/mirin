@@ -82,6 +82,35 @@ impl Blurred {
         let d = positive + p0.0.max(p0.1).min(0.0) - r1;
         scale * (erf7(self.s_inv * (self.min_edge + d)) - erf7(self.s_inv * d))
     }
+
+    /// Whether `c` is on a straight edge above or below the core, where `at`
+    /// is the same along the row on each side of the middle: there `p1.0` is
+    /// zero and the larger of `p0` is `p0.1`.
+    fn is_flat(&self, c: (f32, f32)) -> bool {
+        let r1 = radius(c, self.r1);
+        c.0.abs() - (self.half.0 - r1) <= 0.0 && c.1.abs() - (self.half.1 - r1) >= 0.0
+    }
+}
+
+/// Whether `p` is above or below the straight top or bottom of a box, where
+/// `box_sdf` is the same along the row on each side of its middle.
+fn is_flat_edge(p: (f32, f32), origin: (f32, f32), size: (f32, f32), radii: [f32; 4]) -> bool {
+    let half = (size.0 / 2.0, size.1 / 2.0);
+    let c = (p.0 - origin.0 - half.0, p.1 - origin.1 - half.1);
+    let radius = radius(c, radii);
+    c.0.abs() - half.0 + radius <= 0.0 && c.1.abs() - half.1 + radius >= 0.0
+}
+
+fn is_left_of(p: (f32, f32), origin: (f32, f32), size: (f32, f32)) -> bool {
+    p.0 - origin.0 - size.0 / 2.0 < 0.0
+}
+
+/// A row's pixels found on straight edges, by side: blurred alone, or whole
+/// where the caster's edge is straight there too.
+#[derive(Default)]
+struct Row {
+    alpha: [Option<f32>; 2],
+    pixel: [Option<u32>; 4],
 }
 
 struct Prepared<'a> {
@@ -95,23 +124,63 @@ struct Prepared<'a> {
 
 impl Prepared<'_> {
     fn at(&self, x: f32, y: f32) -> u32 {
-        let shadow = self.shadow;
+        self.finish(self.alpha(x, y), x, y)
+    }
+
+    fn alpha(&self, x: f32, y: f32) -> f32 {
         let (origin, size) = self.shape;
-        let mut alpha = match &self.blurred {
+        match &self.blurred {
             None => (0.5 - box_sdf((x, y), origin, size, self.shape_radii)).clamp(0.0, 1.0),
             Some(blurred) => blurred.at((x - origin.0 - size.0 / 2.0, y - origin.1 - size.1 / 2.0)),
-        };
+        }
+    }
+
+    fn finish(&self, mut alpha: f32, x: f32, y: f32) -> u32 {
+        let shadow = self.shadow;
         if shadow.inset.as_bool() {
             let (origin, size) = parts(&shadow.bounds);
             alpha =
                 (1.0 - alpha) * (0.5 - box_sdf((x, y), origin, size, self.radii)).clamp(0.0, 1.0);
-        } else if shadow.caster_bounds.size.width.0 > 0.0
-            && shadow.caster_bounds.size.height.0 > 0.0
-        {
-            let (origin, size) = parts(&shadow.caster_bounds);
+        } else if let Some((origin, size)) = self.caster() {
             alpha *= (0.5 + box_sdf((x, y), origin, size, self.radii)).clamp(0.0, 1.0);
         }
         pixel(self.color, alpha)
+    }
+
+    fn caster(&self) -> Option<((f32, f32), (f32, f32))> {
+        let caster = &self.shadow.caster_bounds;
+        (caster.size.width.0 > 0.0 && caster.size.height.0 > 0.0).then(|| parts(caster))
+    }
+
+    /// `at`, taken from `row` where it is the same along it.
+    fn at_in(&self, x: f32, y: f32, row: &mut Row) -> u32 {
+        let Some(blurred) = self
+            .blurred
+            .as_ref()
+            .filter(|_| !self.shadow.inset.as_bool())
+        else {
+            return self.at(x, y);
+        };
+        let (origin, size) = self.shape;
+        let c = (x - origin.0 - size.0 / 2.0, y - origin.1 - size.1 / 2.0);
+        if !blurred.is_flat(c) {
+            return self.at(x, y);
+        }
+        let side = usize::from(c.0 < 0.0);
+        let caster_side = match self.caster() {
+            None => Some(0),
+            Some((origin, size)) => is_flat_edge((x, y), origin, size, self.radii)
+                .then(|| usize::from(is_left_of((x, y), origin, size))),
+        };
+        match caster_side {
+            Some(caster_side) => {
+                *row.pixel[side * 2 + caster_side].get_or_insert_with(|| self.at(x, y))
+            }
+            None => {
+                let alpha = *row.alpha[side].get_or_insert_with(|| self.alpha(x, y));
+                self.finish(alpha, x, y)
+            }
+        }
     }
 }
 
@@ -149,6 +218,13 @@ pub(super) fn paint(shadow: &Shadow, target: &mut Target) {
         radii,
     };
     let hidden = hidden(shadow, radii);
+    paint_rows(&prepared, rect, hidden, |x, y, above| {
+        target.blend(x, y, above)
+    });
+}
+
+/// Every pixel of `rect` but those `hidden`, as `Prepared::at` has it.
+fn paint_rows(prepared: &Prepared, rect: Rect, hidden: Rect, mut put: impl FnMut(i32, i32, u32)) {
     for y in rect.top..rect.bottom {
         let middle = y as f32 + 0.5;
         let skip = if (hidden.top..hidden.bottom).contains(&y) {
@@ -156,11 +232,16 @@ pub(super) fn paint(shadow: &Shadow, target: &mut Target) {
         } else {
             0..0
         };
+        let mut row = Row::default();
         for x in rect.left..rect.right {
             if skip.contains(&x) {
                 continue;
             }
-            target.blend(x, y, prepared.at(x as f32 + 0.5, middle));
+            put(x, y, prepared.at_in(x as f32 + 0.5, middle, &mut row));
         }
     }
 }
+
+#[cfg(test)]
+#[path = "shadow_tests.rs"]
+mod tests;
