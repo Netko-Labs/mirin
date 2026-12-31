@@ -490,7 +490,7 @@ fn without_length(event: &str) -> String {
 const THUMB: &str = "background: Solid(Hsla { h: 0.0, s: 0.0, l: 0.5019608";
 
 /// What is drawn over what, but for the scrollbars that are under it.
-fn without_thumb_under(line: &str) -> String {
+pub(super) fn without_thumb_under(line: &str) -> String {
     let Some((above, below)) = line.split_once(" over [") else {
         return line.to_owned();
     };
@@ -502,19 +502,30 @@ fn without_thumb_under(line: &str) -> String {
     format!("{above} over {below:?}")
 }
 
-/// Whether anything of it shows, and it is no scrollbar, which fades by the
-/// clock.
+/// The first four numbers of `from`.
+fn numbers(from: &str) -> Vec<f32> {
+    let numbers = from.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-');
+    numbers
+        .filter_map(|number| number.parse().ok())
+        .take(4)
+        .collect()
+}
+
+/// Whether it is a scrollbar, which fades by the clock: its thumb, or what
+/// takes its presses, as wide as a bar's or narrower.
+pub(super) fn is_scrollbar(line: &str) -> bool {
+    let line = line.strip_prefix("stacked ").unwrap_or(line);
+    let is_narrow = || {
+        let at = line.find("Bounds")?;
+        numbers(&line[at..]).get(2).map(|width| *width < 15.0)
+    };
+    line.contains(THUMB) || (line.starts_with("Hitbox") && is_narrow() == Some(true))
+}
+
+/// Whether anything of it shows, and it is no scrollbar.
 fn is_drawn(line: &str) -> bool {
     let line = line.strip_prefix("stacked ").unwrap_or(line);
-    let numbers = |from: &str| -> Vec<f32> {
-        let numbers = from.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-');
-        numbers
-            .filter_map(|number| number.parse().ok())
-            .take(4)
-            .collect()
-    };
-    let is_hitbox = line.starts_with("Hitbox");
-    let own = if is_hitbox {
+    let own = if line.starts_with("Hitbox") {
         "Bounds"
     } else {
         "bounds: Bounds"
@@ -528,15 +539,7 @@ fn is_drawn(line: &str) -> bool {
         (left, top) = (left.max(x), top.max(y));
         (right, bottom) = (right.min(x + width), bottom.min(y + height));
     }
-    let is_thumb = line.contains(THUMB);
-    // As wide as a bar's, or narrower.
-    let is_bar = is_hitbox
-        && rects[0].is_some_and(|at| {
-            numbers(&line[at..])
-                .get(2)
-                .is_some_and(|width| *width < 15.0)
-        });
-    right - left > 0.001 && bottom - top > 0.001 && !is_thumb && !is_bar
+    right - left > 0.001 && bottom - top > 0.001 && !is_scrollbar(line)
 }
 
 pub(super) fn any_turn(kept: &mut Page, doc: &mut Doc, random: &mut Random) -> Turn {

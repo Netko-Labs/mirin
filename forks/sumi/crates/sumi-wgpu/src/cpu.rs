@@ -26,6 +26,7 @@ mod pixels;
 mod quad;
 mod region;
 mod renderer;
+mod seen;
 mod shadow;
 mod sprite;
 mod stamp;
