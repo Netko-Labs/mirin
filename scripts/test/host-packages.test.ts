@@ -6,6 +6,7 @@ import { hostPath } from "../../packages/metal-host/src/index.ts";
 import { crateLicenses, linked } from "../lib/crate-licenses.ts";
 import {
   crateVersion,
+  isReleaseNeeded,
   mainManifest,
   parseTarget,
   platformManifest,
@@ -45,6 +46,15 @@ test("a platform package installs on its own platform alone", () => {
   expect(platformManifest("darwin-arm64", version).libc).toBeUndefined();
   expect(platformManifest("win32-x64", version).files).toContain("mirin-metal-host.exe");
   expect(() => parseTarget("linux-riscv64")).toThrow();
+});
+
+test("build a version npm lacks, unless the branch is behind", () => {
+  const older = "0.1.0-alpha.4";
+  const newer = "0.1.0-alpha.6";
+  expect(isReleaseNeeded(version, undefined)).toBe(true);
+  expect(isReleaseNeeded(version, { versions: [older], next: older })).toBe(true);
+  expect(isReleaseNeeded(version, { versions: [older, version], next: version })).toBe(false);
+  expect(isReleaseNeeded(version, { versions: [newer], next: newer })).toBe(false);
 });
 
 test("the main package is published after every host it names", () => {

@@ -18,7 +18,7 @@ Installing picks one binary for your platform, a download of about 5 MB.
 
 | Platform | Needs |
 | --- | --- |
-| macOS arm64, x64 | macOS 11 or newer. Signed ad hoc: sign and notarize the app you ship |
+| macOS arm64, x64 | macOS 12 or newer. Signed ad hoc: sign and notarize the app you ship |
 | Linux x64, arm64 | glibc 2.35 or newer, a Vulkan driver, fontconfig, FreeType, xcb and xkbcommon |
 | Windows x64 | Windows 10 or newer |
 

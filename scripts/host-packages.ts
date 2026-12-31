@@ -19,10 +19,12 @@ import {
   binaryName,
   crateVersion,
   HOST,
+  isReleaseNeeded,
   mainManifest,
   parseTarget,
   platformManifest,
   publishOrder,
+  type Release,
 } from "./lib/host-packages.ts";
 import { publication } from "./prepare-library-release.ts";
 
@@ -70,30 +72,22 @@ async function platform(name: string | undefined, binary: string, out: string): 
   });
 }
 
-/** Rust builds differ from run to run, so a published version is left alone, not compared. */
-async function missing(): Promise<{ name: string; file: string }[]> {
-  const wanted: { name: string; file: string }[] = [];
-  for (const entry of publishOrder(version)) {
-    const response = await fetch(`https://registry.npmjs.org/${entry.name.replace("/", "%2f")}`);
-    if (response.status === 404) {
-      wanted.push(entry);
-      continue;
-    }
-    if (!response.ok) throw new Error(`npm returned ${response.status} for ${entry.name}`);
-    const data = (await response.json()) as {
-      versions: Record<string, unknown>;
-      "dist-tags": Record<string, string>;
-    };
-    const versions = Object.keys(data.versions);
-    if (publication(version, versions, "next", data["dist-tags"].next) === "publish")
-      wanted.push(entry);
-  }
-  return wanted;
+async function release(name: string): Promise<Release | undefined> {
+  const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}`);
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error(`npm returned ${response.status} for ${name}`);
+  const data = (await response.json()) as {
+    versions: Record<string, unknown>;
+    "dist-tags": Record<string, string>;
+  };
+  return { versions: Object.keys(data.versions), next: data["dist-tags"].next };
 }
 
 const [command, ...args] = Bun.argv.slice(2);
-if (command === "needed") console.log((await missing()).length > 0);
-else if (command === "platform" && args[1] && args[2]) await platform(args[0], args[1], args[2]);
+if (command === "needed") {
+  const npm = await Promise.all(publishOrder(version).map(({ name }) => release(name)));
+  console.log(npm.some((known) => isReleaseNeeded(version, known)));
+} else if (command === "platform" && args[1] && args[2]) await platform(args[0], args[1], args[2]);
 else if (command === "main" && args[0]) {
   const manifest = await Bun.file(join(source, "package.json")).text();
   await pack(mainManifest(manifest, version), args[0], (folder) => {
@@ -101,7 +95,10 @@ else if (command === "main" && args[0]) {
     copyFileSync(join(source, "README.md"), join(folder, "README.md"));
   });
 } else if (command === "ready" && args[0]) {
-  for (const { name, file } of await missing()) {
+  for (const { name, file } of publishOrder(version)) {
+    const npm = await release(name);
+    // Rust builds differ from run to run, so a published version is left alone, not compared.
+    if (npm && publication(version, npm.versions, "next", npm.next) === "compare") continue;
     const archive = join(args[0], file);
     if (!existsSync(archive)) throw new Error(`${name}@${version} was not built`);
     console.log(archive);

@@ -72,6 +72,15 @@ export function mainManifest(source: string, version: string): Record<string, un
   };
 }
 
+/** What npm says about a package: undefined before its first release. */
+export type Release = { versions: string[]; next: string | undefined };
+
+/** A stale branch has nothing to build. Publishing over a newer `next` is an error instead. */
+export function isReleaseNeeded(version: string, npm: Release | undefined): boolean {
+  if (npm?.versions.includes(version)) return false;
+  return !npm?.next || Bun.semver.order(version, npm.next) > 0;
+}
+
 /** Platforms first: a consumer never sees a main package whose hosts are missing. */
 export function publishOrder(version: string): { name: string; file: string }[] {
   const file = (name: string) => `${name.slice(1).replace("/", "-")}-${version}.tgz`;
