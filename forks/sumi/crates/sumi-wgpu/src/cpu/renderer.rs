@@ -33,6 +33,8 @@ pub struct CpuRenderer {
     scratch: Vec<u32>,
     coverage: Vec<u8>,
     stamps: super::stamp::Stamps,
+    /// What a pixel nothing covers holds: clear, or opaque black on an opaque window.
+    ground: u32,
 }
 
 impl Change {
@@ -82,6 +84,20 @@ impl CpuRenderer {
             scratch: Vec::new(),
             coverage: Vec::new(),
             stamps: Default::default(),
+            ground: 0,
+        }
+    }
+
+    /// Whether the window is opaque: then every pixel is (alpha 255, what
+    /// Xrgb shows), so the buffer's format never has to change with it. A
+    /// compositor may keep a surface's texture across buffers of one size
+    /// whatever their format (smithay 0.7's shm cache): an Xrgb frame first
+    /// made the Argb ones after it opaque, black where glass should show.
+    pub fn set_opaque(&mut self, opaque: bool) {
+        let ground = if opaque { 0xff00_0000 } else { 0 };
+        if ground != self.ground {
+            self.ground = ground;
+            self.forget();
         }
     }
 
@@ -171,6 +187,7 @@ impl CpuRenderer {
                 scratch: &mut self.scratch,
                 coverage: &mut self.coverage,
                 stamps: &mut self.stamps,
+                ground: self.ground,
             };
             painter::paint(scene, &mut target);
         }

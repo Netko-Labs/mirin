@@ -81,7 +81,8 @@ impl WindowPainter {
                 compositor_gpu,
             )?));
         }
-        let renderer = CpuRenderer::new();
+        let mut renderer = CpuRenderer::new();
+        renderer.set_opaque(!config.transparent);
         let atlas = Arc::new(PaintAtlas::new(renderer.sprite_atlas().clone()));
         Ok(Self::Cpu(Box::new(CpuPainter {
             renderer,
@@ -121,7 +122,13 @@ impl WindowPainter {
     pub(crate) fn update_transparency(&mut self, transparent: bool) {
         match self {
             Self::Gpu(renderer) => renderer.update_transparency(transparent),
-            Self::Cpu(cpu) => cpu.transparent = transparent,
+            Self::Cpu(cpu) => {
+                if cpu.transparent != transparent {
+                    cpu.transparent = transparent;
+                    cpu.renderer.set_opaque(!transparent);
+                    cpu.unshown = Change::Whole;
+                }
+            }
         }
     }
 
@@ -213,14 +220,9 @@ impl CpuPainter {
     fn draw(&mut self, scene: &Scene) -> bool {
         let (width, height) = self.size;
         let change = self.renderer.frame(scene, width, height);
-        let format = if self.transparent {
-            wl_shm::Format::Argb8888
-        } else {
-            wl_shm::Format::Xrgb8888
-        };
-        let gone = self.buffers.fit(self.size, format);
+        // Argb whether or not the window is opaque (`CpuRenderer::set_opaque`).
+        let gone = self.buffers.fit(self.size, wl_shm::Format::Argb8888);
         if !gone.is_empty() {
-            // Another format shows the same scene differently.
             self.unshown = Change::Whole;
         }
         for buffer in gone {
