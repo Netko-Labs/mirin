@@ -70,7 +70,9 @@ pub(crate) mod a11y;
 // mirin: share atlas and raster bounds lookups within a draw.
 mod glyph_tiles;
 mod grid_glyphs; // mirin: paint a fixed-cell run with one clip and baseline.
+mod patch; // mirin: draw changed retained subtrees over the last frame.
 mod prompts;
+pub use patch::PatchFrame;
 
 pub use a11y::A11ySubtreeBuilder;
 
@@ -194,6 +196,11 @@ impl WindowInvalidator {
         } else {
             false
         }
+    }
+
+    /// mirin: whether the next draw is to hear of a view `is` holds for.
+    pub(crate) fn awaits(&self, is: impl FnMut(&EntityId) -> bool) -> bool {
+        self.inner.borrow().dirty_views.iter().any(is)
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -742,8 +749,13 @@ pub struct DismissEvent;
 
 type FrameCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 
-pub(crate) type AnyMouseListener =
-    Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
+// mirin: with the event it listens to. An event calls only its own
+// listeners: they are boxed, a few for each view in the window, and one
+// called for another's event only found that out.
+pub(crate) struct AnyMouseListener {
+    event: TypeId,
+    call: Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>,
+}
 
 #[derive(Clone)]
 pub(crate) struct CursorStyleRequest {
@@ -1061,6 +1073,8 @@ pub(crate) struct Frame {
     // hitbox was inserted under (`MaskNode`).
     pub(crate) content_masks: Vec<MaskNode>,
     pub(crate) hitbox_masks: Vec<MaskId>,
+    /// mirin: a cached view was drawn in it (`patch`).
+    pub(crate) cached_views: bool,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -1205,6 +1219,7 @@ impl Frame {
             hitboxes: Vec::new(),
             content_masks: Vec::new(),
             hitbox_masks: Vec::new(),
+            cached_views: false,
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
@@ -1232,6 +1247,7 @@ impl Frame {
         self.hitboxes.clear();
         self.content_masks.clear();
         self.hitbox_masks.clear();
+        self.cached_views = false;
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
@@ -1263,6 +1279,10 @@ impl Frame {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for hitbox in self.hitboxes.iter().rev() {
+            // mirin: most are far from the pointer, and need no clipping.
+            if is_far(&hitbox.bounds, position) {
+                continue;
+            }
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
             if bounds.contains(&position) {
                 hit_test.ids.push(hitbox.id);
@@ -1300,6 +1320,17 @@ impl Frame {
 
         self.scene.finish();
     }
+}
+
+/// mirin: whether no part of `bounds`, clipped or not, has `position`. A little
+/// past its end is left to the clipping, whose rounding decides there.
+fn is_far(bounds: &Bounds<Pixels>, position: Point<Pixels>) -> bool {
+    let is_past = |at: Pixels, start: Pixels, length: Pixels| {
+        let rounding = 1.0 + (start.0.abs() + length.0) * 1e-6;
+        at.0 < start.0 || at.0 > start.0 + length.0 + rounding
+    };
+    is_past(position.x, bounds.origin.x, bounds.size.width)
+        || is_past(position.y, bounds.origin.y, bounds.size.height)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
@@ -1422,6 +1453,9 @@ pub struct Window {
     // kept nodes the frame is.
     pub(crate) retained_binding: usize,
     pub(crate) retained_parking: crate::elements::Parking,
+    pub(crate) retained_aside: crate::elements::Aside,
+    // mirin: what a frame that draws over the last one goes by (`patch`).
+    pub(crate) patching: patch::Patching,
     pub(crate) retained_nested: Vec<Vec<Rc<RefCell<crate::elements::Drawn>>>>,
     // mirin: the retained subtrees being drawn anew, innermost last, and
     // what their painting rounds (`elements::retained`, step 2).
@@ -1743,6 +1777,11 @@ pub(crate) fn cover_device(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<
         false => grid.settle(logical.0 * scale_factor).ceil(),
     };
     let (left, top) = (floor(bounds.left()), floor(bounds.top()));
+    if bounds.right() <= bounds.left() || bounds.bottom() <= bounds.top() {
+        // What lets nothing through covers no pixel, wherever it is in one.
+        let corner = point(ScaledPixels(left), ScaledPixels(top));
+        return Bounds::from_corners(corner, corner);
+    }
     let right = ceil(bounds.right()).max(left);
     let bottom = ceil(bounds.bottom()).max(top);
     Bounds::from_corners(
@@ -2668,6 +2707,8 @@ impl Window {
             retained_detached: 0,
             retained_binding: 0,
             retained_parking: Default::default(),
+            retained_aside: Default::default(),
+            patching: Default::default(),
             retained_nested: Vec::new(),
             retained_recordings: Vec::new(),
             retained_paint_steadiness: Cell::new(None),
@@ -4315,6 +4356,18 @@ impl Window {
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
 
+        // mirin: only what changed is drawn, over the last frame, where that
+        // is known to be what a whole frame draws.
+        if !cx.mode.skip_drawing() && self.patch_frame(cx) {
+            self.needs_present.set(true);
+            #[cfg(feature = "profiler")]
+            self.window_profiler
+                .end_draw(frame_dirty.dirty_at, frame_dirty.invalidations);
+            return arena_scope.exit(&cx.element_arena);
+        }
+
+        self.layout_engine_mut().begin_whole(); // mirin
+        self.cover_window(); // mirin
         // Restore the previously-used input handler.
         // Place it back into a None slot (left by a previous .take()) so that
         // cached paint_range indices in reuse_paint find the handler at the
@@ -4345,39 +4398,12 @@ impl Window {
                 );
             }
         }
+        self.set_aside_retained(cx); // mirin: rows a list scrolled out.
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();
 
-        // Register requested input handler with the platform window.
-        // Use .take() instead of .pop() to preserve Vec length, so that cached
-        // paint_range indices remain valid for reuse_paint on the next frame.
-        // Search backwards to find the last Some entry, since reuse_paint may
-        // have copied None slots from the previous frame. (Fixes #50456)
-        let focused_text_input = if let Some(mut input_handler) = self
-            .next_frame
-            .input_handlers
-            .iter_mut()
-            .rev()
-            .find_map(|h| h.take())
-        {
-            let accepts_text_input = input_handler.accepts_text_input(self, cx);
-            self.platform_window.set_input_handler(input_handler);
-            self.focus.filter(|_| accepts_text_input)
-        } else {
-            None
-        };
-        self.apply_text_input_configuration(cx);
-        let previous = mem::replace(&mut self.focused_text_input, focused_text_input);
-        if previous.is_some() != focused_text_input.is_some() {
-            self.platform_window
-                .text_input_state_changed(if focused_text_input.is_some() {
-                    TextInputStateChange::FocusGained
-                } else {
-                    TextInputStateChange::FocusLost
-                });
-        }
-
-        self.layout_engine.as_mut().unwrap().clear();
+        self.register_input_handler(cx);
+        self.layout_engine.as_mut().unwrap().end_whole(); // mirin
         self.text_system().finish_frame();
         self.next_frame.finish(&mut self.rendered_frame);
 
@@ -4428,6 +4454,7 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.record_entities_accessed(cx);
         self.reset_cursor_style(cx);
+        self.note_whole_frame(); // mirin: what the next may be drawn over.
         self.refreshing = false;
         self.invalidator.set_phase(DrawPhase::None);
         // Focus listeners may move focus (e.g. a dock forwarding focus to its active
@@ -4454,6 +4481,38 @@ impl Window {
         arena_scope.exit(&cx.element_arena)
     }
 
+    /// Register requested input handler with the platform window.
+    /// Use .take() instead of .pop() to preserve Vec length, so that cached
+    /// paint_range indices remain valid for reuse_paint on the next frame.
+    /// Search backwards to find the last Some entry, since reuse_paint may
+    /// have copied None slots from the previous frame. (Fixes #50456)
+    // mirin: apart from `draw`, for `patch_frame` too.
+    pub(super) fn register_input_handler(&mut self, cx: &mut App) {
+        let focused_text_input = if let Some(mut input_handler) = self
+            .next_frame
+            .input_handlers
+            .iter_mut()
+            .rev()
+            .find_map(|h| h.take())
+        {
+            let accepts_text_input = input_handler.accepts_text_input(self, cx);
+            self.platform_window.set_input_handler(input_handler);
+            self.focus.filter(|_| accepts_text_input)
+        } else {
+            None
+        };
+        self.apply_text_input_configuration(cx);
+        let previous = mem::replace(&mut self.focused_text_input, focused_text_input);
+        if previous.is_some() != focused_text_input.is_some() {
+            self.platform_window
+                .text_input_state_changed(if focused_text_input.is_some() {
+                    TextInputStateChange::FocusGained
+                } else {
+                    TextInputStateChange::FocusLost
+                });
+        }
+    }
+
     fn record_entities_accessed(&mut self, cx: &mut App) {
         let entities = cx.entities.take_accessed();
         let handle = self.handle;
@@ -4468,6 +4527,7 @@ impl Window {
 
     fn invalidate_entities(&mut self) {
         let mut views = self.invalidator.take_views();
+        self.patching.hear(views.iter().copied()); // mirin
         for entity in views.drain() {
             self.mark_view_dirty(entity);
         }
@@ -4887,6 +4947,13 @@ impl Window {
         self.rendered_frame.scene.stacking()
     }
 
+    /// mirin: the caret that fades in the last frame drawn, as in
+    /// `last_scene_drawn` (for tests).
+    #[doc(hidden)]
+    pub fn last_scene_fading_caret(&self) -> Option<String> {
+        self.rendered_frame.scene.fading_caret()
+    }
+
     fn frame_drawn(frame: &Frame) -> Vec<String> {
         let mut drawn = frame.scene.describe();
         drawn.extend(
@@ -4954,6 +5021,15 @@ impl Window {
         let bound = layout_engine.end_bind(self, cx);
         self.layout_engine = Some(layout_engine);
         bound
+    }
+
+    /// mirin: lay `id` out in the place of `last`
+    /// (`TaffyLayoutEngine::lay_out_as`).
+    pub(crate) fn lay_out_as(&mut self, id: LayoutId, last: LayoutId, cx: &mut App) -> bool {
+        let mut layout_engine = self.layout_engine.take().unwrap();
+        let holds = layout_engine.lay_out_as(id, last, self, cx);
+        self.layout_engine = Some(layout_engine);
+        holds
     }
 
     /// mirin: whether `range` names a stretch of last frame's prepaint lists
@@ -5096,10 +5172,8 @@ impl Window {
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
-        // mirin: through `reuse_paint_moved`, which can move it; a cached
-        // view or a deferred draw is replayed primitive by primitive, as
-        // upstream does.
-        self.reuse_paint_moved(range, None, false, false);
+        // mirin: through `reuse_paint_moved`, which can move it.
+        self.reuse_paint_moved(range, None, false);
     }
 
     /// mirin: `reuse_prepaint` for a retained subtree's drawing moved `by`
@@ -5116,15 +5190,12 @@ impl Window {
     /// ones) for a retained subtree's drawing copied to where it moved: the
     /// masks pushed inside are copied (`MaskMap`), and every primitive moves
     /// with it, clipped by its mask as that clips here
-    /// (`Scene::replay_placed`). `as_one`: placed in the bounds tree as one
-    /// where it can be (`Scene::replay_as_one`), for a retained subtree;
-    /// `absorbed`: the caller takes in how far the drawing reaches itself
-    /// (`Placing::absorbed`).
+    /// (`Scene::replay_placed`). `absorbed`: the caller takes in how far the
+    /// drawing reaches itself (`Placing::absorbed`).
     pub(crate) fn reuse_paint_moved(
         &mut self,
         range: Range<PaintIndex>,
         moved: Option<Point<f32>>,
-        as_one: bool,
         absorbed: bool,
     ) {
         // Cached elements still exist in the frame even when their paint methods don't run.
@@ -5175,14 +5246,11 @@ impl Window {
             range.start.content_masks_index..range.end.content_masks_index,
             moved,
         );
-        let placing = crate::scene::Placing {
-            map: &map,
-            by: moved.map(|by| point(ScaledPixels(by.x), ScaledPixels(by.y))),
-            absorbed,
-        };
+        let by = moved.map(|by| point(ScaledPixels(by.x), ScaledPixels(by.y)));
+        let placing = map.placing(by, absorbed);
         self.next_frame
             .scene
-            .replay_placed(scenes, &self.rendered_frame.scene, placing, as_one);
+            .replay_placed(scenes, &self.rendered_frame.scene, placing);
     }
 
     /// Push a text style onto the stack, and call a function with that style active.
@@ -6901,7 +6969,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
         // mirin: an input handler knows where its element is.
-        self.pin_recordings();
+        self.pin_input();
 
         if focus_handle.is_focused(self) {
             let cx = self.to_async(cx);
@@ -6964,13 +7032,16 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        self.next_frame.mouse_listeners.push(Some(Box::new(
-            move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
-                    listener(event, phase, window, cx)
-                }
-            },
-        )));
+        self.next_frame.mouse_listeners.push(Some(AnyMouseListener {
+            event: TypeId::of::<Event>(),
+            call: Box::new(
+                move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
+                    if let Some(event) = event.downcast_ref() {
+                        listener(event, phase, window, cx)
+                    }
+                },
+            ),
+        }));
     }
 
     /// Register a key event listener on this node for the next frame. The type of event
@@ -7475,6 +7546,14 @@ impl Window {
     }
 
     /// What is under the pointer in `frame`: nothing while the pointer is outside the window.
+    /// mirin: whether a hitbox is hovered when the pointer is over it: not
+    /// for keys, a touch, a pointer outside or one a hitbox captured.
+    pub(crate) fn hovers_by_pointer(&self) -> bool {
+        self.last_input_modality == InputModality::Mouse
+            && !self.pointer_outside
+            && self.captured_hitbox.is_none()
+    }
+
     fn hit_test_at_pointer(&self, frame: &Frame) -> HitTest {
         if self.pointer_outside {
             HitTest::default()
@@ -7487,12 +7566,18 @@ impl Window {
         self.mouse_hit_test = self.hit_test_at_pointer(&self.rendered_frame);
 
         let mut mouse_listeners = mem::take(&mut self.rendered_frame.mouse_listeners);
+        // mirin: `AnyMouseListener`.
+        let kind = event.type_id();
+        let hears = |listener: &&mut Option<AnyMouseListener>| {
+            listener
+                .as_ref()
+                .is_some_and(|listener| listener.event == kind)
+        };
 
         // Capture phase, events bubble from back to front. Handlers for this phase are used for
         // special purposes, such as detecting events outside of a given Bounds.
-        for listener in &mut mouse_listeners {
-            let listener = listener.as_mut().unwrap();
-            listener(event, DispatchPhase::Capture, self, cx);
+        for listener in mouse_listeners.iter_mut().filter(hears).flatten() {
+            (listener.call)(event, DispatchPhase::Capture, self, cx);
             if !cx.propagate_event {
                 break;
             }
@@ -7500,9 +7585,8 @@ impl Window {
 
         // Bubble phase, where most normal handlers do their work.
         if cx.propagate_event {
-            for listener in mouse_listeners.iter_mut().rev() {
-                let listener = listener.as_mut().unwrap();
-                listener(event, DispatchPhase::Bubble, self, cx);
+            for listener in mouse_listeners.iter_mut().rev().filter(hears).flatten() {
+                (listener.call)(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     break;
                 }
@@ -7827,7 +7911,7 @@ impl Window {
         for node_id in dispatch_path {
             let node = self.rendered_frame.dispatch_tree.node(*node_id);
 
-            for key_listener in node.key_listeners.clone() {
+            for key_listener in node.key_listeners().to_vec() {
                 key_listener(event, DispatchPhase::Capture, self, cx);
                 if !cx.propagate_event {
                     return;
@@ -7839,7 +7923,7 @@ impl Window {
         for node_id in dispatch_path.iter().rev() {
             // Handle low level key events
             let node = self.rendered_frame.dispatch_tree.node(*node_id);
-            for key_listener in node.key_listeners.clone() {
+            for key_listener in node.key_listeners().to_vec() {
                 key_listener(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     return;
@@ -7859,7 +7943,7 @@ impl Window {
         };
         for node_id in dispatch_path.iter().rev() {
             let node = self.rendered_frame.dispatch_tree.node(*node_id);
-            for listener in node.modifiers_changed_listeners.clone() {
+            for listener in node.modifiers_changed_listeners().to_vec() {
                 listener(event, self, cx);
                 if !cx.propagate_event {
                     return;
@@ -8092,7 +8176,7 @@ impl Window {
             for DispatchActionListener {
                 action_type,
                 listener,
-            } in node.action_listeners.clone()
+            } in node.action_listeners().to_vec()
             {
                 let any_action = action.as_any();
                 if action_type == any_action.type_id() {
@@ -8115,7 +8199,7 @@ impl Window {
             for DispatchActionListener {
                 action_type,
                 listener,
-            } in node.action_listeners.clone()
+            } in node.action_listeners().to_vec()
             {
                 let any_action = action.as_any();
                 if action_type == any_action.type_id() {
@@ -8294,7 +8378,7 @@ impl Window {
         dispatch_tree
             .dispatch_path(node_id)
             .iter()
-            .filter_map(move |&node_id| dispatch_tree.node(node_id).context.clone())
+            .filter_map(move |&node_id| dispatch_tree.node(node_id).context().cloned())
             .collect()
     }
 
@@ -8397,7 +8481,7 @@ impl Window {
         let context_stack: Vec<_> = dispatch_tree
             .dispatch_path(node_id)
             .into_iter()
-            .filter_map(|node_id| dispatch_tree.node(node_id).context.clone())
+            .filter_map(|node_id| dispatch_tree.node(node_id).context().cloned())
             .collect();
         Some(context_stack)
     }
@@ -9317,6 +9401,26 @@ mod tests {
         assert_eq!(place_glyph_x(10.0, 0.876).pixel, ScaledPixels(11.0));
     }
 
+    // mirin: `cover_device`. Between two pixels it used to show a line of
+    // what a scroll view's edge cuts off whole.
+    #[test]
+    fn a_mask_that_lets_nothing_through_covers_no_pixel() {
+        let view = Bounds::new(point(px(0.0), px(9.0)), size(px(300.0), px(110.0)));
+        for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+            for top in [119.0f32, 119.3, 323.4, 323.75] {
+                let below = Bounds::new(point(px(8.1), px(top)), size(px(80.0), px(20.0)));
+                let covered = super::cover_device(below.intersect(&view), scale);
+                assert!(covered.is_empty(), "{top} at {scale}: {covered:?}");
+            }
+        }
+        // One that lets a sliver through still does.
+        let sliver = Bounds::new(point(px(8.0), px(9.3)), size(px(80.0), px(0.1)));
+        assert_eq!(
+            super::cover_device(sliver, 1.0).size.height,
+            ScaledPixels(1.0)
+        );
+    }
+
     // mirin: `Window::paint_line_glyph`, down.
     #[test]
     fn a_baseline_near_a_half_moves_with_its_line() {
@@ -9331,6 +9435,46 @@ mod tests {
         // Halves toward zero, as `paint_glyph` rounds them.
         assert_eq!(place_glyph_y(10.0, 0.5), ScaledPixels(10.0));
         assert_eq!(place_glyph_y(10.5, 0.25), ScaledPixels(11.0));
+    }
+
+    // mirin: `Frame::hit_test` leaves far hitboxes out before clipping them.
+    #[test]
+    fn a_hitbox_left_out_as_far_is_one_the_clipping_leaves_out() {
+        let mut state = 7u64;
+        let mut random = |scale: f32| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            px(((state >> 40) as f32 / (1u64 << 24) as f32 - 0.3) * scale)
+        };
+        let (mut far, mut near) = (0, 0);
+        for turn in 0..200_000 {
+            let scale = [3.0, 700.0, 1e5, 1e9][turn % 4];
+            let mut any = |scale| Bounds {
+                origin: point(random(scale), random(scale)),
+                size: size(random(scale), random(scale)),
+            };
+            let (mut bounds, mut mask) = (any(scale), any(700.0));
+            if turn % 8 > 3 {
+                std::mem::swap(&mut bounds, &mut mask);
+            }
+            // At the ends, where rounding decides, as well as anywhere.
+            let end = bounds.intersect(&mask).bottom_right();
+            for at in [
+                end,
+                bounds.origin,
+                bounds.bottom_right(),
+                mask.origin,
+                any(700.0).origin,
+            ] {
+                let is_in = bounds.intersect(&mask).contains(&at);
+                let is_far = super::is_far(&bounds, at);
+                assert!(!(is_in && is_far), "{bounds:?} in {mask:?} at {at:?}");
+                far += usize::from(is_far);
+                near += usize::from(is_in);
+            }
+        }
+        assert!(far > 100_000 && near > 3_000, "{far} far, {near} in");
     }
 
     use crate::{

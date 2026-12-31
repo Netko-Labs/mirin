@@ -263,6 +263,7 @@ pub(crate) fn sync_input(
                     caret_reported: CaretReported::default(),
                     selection,
                     scroll: Rc::default(),
+                    drawn_in: None,
                 },
             );
         }

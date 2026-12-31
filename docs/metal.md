@@ -467,8 +467,9 @@ patches change it in place, in order (section "Patches").
   caret; `textAlign` on the TextInput). A one-line text longer than its field
   is drawn shifted to keep the caret in view, the least move, never past
   either end of the text (`src/follow.rs`); one that fits is never shifted. The
-  shift is checked after each paint, so a caret that leaves the view comes
-  back one frame later. The renderer owns the
+  shift is found as the text is placed, so the letter that moves the caret out
+  of view is drawn with it in view; a text at the right is checked after its
+  paint, and shifts one frame later. The renderer owns the
   editing buffer, caret, selection, and focus (`window::InputState`); a
   different `value` in a later tree resets the buffer (controlled-input
   semantics), and so does a new `revision`: the caret goes to the end, or to
@@ -1564,6 +1565,15 @@ Radeon 890M with Mesa RADV:
   This is for Vulkan on Linux; GL paints whole frames.
   `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
   pixel comes from here.
+- **A frame that needs nothing new goes round wgpu.** When everything it draws
+  with exists already and nothing is uploaded, `sumi-wgpu` records the same
+  draws straight into Vulkan (`wgpu_direct.rs`, and `DirectFrames` in
+  `forks/wgpu`): one submission instead of two, no staging buffers and no
+  tracking. A headless frame of 40 quads went from about 240 to 120 µs of
+  CPU, and a hover in the race app from about 2.3 to 2.1 ms. New glyphs or images, a new size, a changed swapchain
+  and embeds take wgpu's way; the two never overlap on the GPU.
+  `MIRIN_METAL_DIRECT=0` sends every frame through wgpu, to see whether a
+  wrong pixel comes from here.
 - **One frame for an action and its answer.** A letter or a press changes
   the window at once, and again when the driver's patch for it arrives,
   about a millisecond later. On Wayland the first frame waits for that patch
@@ -2666,13 +2676,11 @@ A held frame may still require cloning a shared vector. A structural edit,
 a changed scroll view, a possible wrapper change or an invalid path uses
 full synchronization.
 
-The [retained drawing update](../crates/mirin-metal/src/retain/patch.rs)
-can use these same paths. Each cached walk records both a view's own
-retention traits and its subtree's combined traits. For an uninterrupted
-generation of small sets, the host first checks every target's type,
-position and local rules for retention, movement and skipping. Only
-then does it advance the affected versions once per retained ancestor.
-A changed rule, a structural edit or a rollback uses the usual walk.
+The [retained drawing update](../crates/mirin-metal/src/retain/bumped.rs)
+walks these same paths when a patch only sets nodes: each kept subtree on
+the way to a node set gets a version of its own, once, and keeps its traits
+or the walk gives up. The rest of the table is asked about as a frame
+renders it (`retain/table.rs`), as after any other change.
 
 Both `bench/native.tsx` and `bench/stress.tsx` can sample a visible
 macOS host. They use `ps` for process CPU and resident memory. The
@@ -3034,6 +3042,30 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   tree's; now it keeps a hash of each row's id and the generation it was
   brought in line with, and reads the rows from the tree (`list/sync.rs`).
   That is 19 M of a switch, and the memory.
+- A page that comes back, built with less (2026-12-27; release hosts, the
+  same wall and list, memoised, one or two runs of each host; instructions of the
+  app and the host together, of which the app's own React is about 79 M):
+
+  | per step, instructions | before | after |
+  | --- | --- | --- |
+  | a tab switch | 160.9 M | 122.3 M |
+  | a resize step | 23.8 M | 13.8 M |
+  | a scrolled step, wall and list | 12.8, 3.1 M | 10.8, 2.7 M |
+  | a hover | 6.5 M | 5.9 M |
+
+  - Taffy solves a plain box (lengths, one line, in flow) with a solver of
+    its own that answers to the bit what the general one does, and nodes of
+    one style share it (`forks/taffy-next/MIRIN.md`).
+  - A view or text that only draws is a `sumi::plain_box`, not a `Div`: no
+    listeners, no element state, and a look worked out once for all nodes
+    that share their props (`render/boxes.rs`). `render/boxes_tests.rs`
+    compares the two on random trees. Whatever makes a view more than a box
+    has to be told to `only_draws`.
+  - The bounds tree keeps small bounds in a grid of 64 px cells, and in its
+    tree only what is large or crowded (`bounds_tree/cells.rs`).
+  - A patch is walked once for what it adds and what the pointer may hover
+    in it, and the retained subtrees it touched are brought in line without
+    a walk of the tree (`retain/table.rs`).
 - A glyph placed from its line, down as across (2026-12-23; release hosts,
   a wall of 2,500 cards scrolled 15 px a step by a real pointer in a nested
   session, 500 steps, two runs of each host in turns). A card's subtitle
@@ -3576,6 +3608,46 @@ Findings and fixes (2026-10-29, release host, 866-node tree, medians):
   The wire is the same to the byte: `bench/app-driver.tsx record` (179
   lines over every scene, and with `--whole`), `bench/driver.tsx --record`
   and the wall's session (91 lines, 22 MB) before and after.
+
+- **A line as bytes (2026-12-26).** The same switch, its parts memoized,
+  compiled ahead of time as an app ships, on a stand-in host in a process
+  of its own; means over both ways, all threads, collections in:
+
+  | | before | after |
+  | --- | --- | --- |
+  | M instructions | 61 | 47 |
+  | M cycles | 32 | 21 |
+  | ms, a switch each 10 ms | 7.3 | 5.1 |
+  | ms, a switch each 130 ms (a slower clock, pages given back) | 11.6 | 8.7 |
+
+  - *A line is written, not added up* (`lib/line.ts`). It was a string of
+    some fifty thousand pieces, flattened, copied for its newline and again
+    as UTF-8. Now it is bytes in one buffer kept for the next line (let go
+    above 4 MB). A look that repeats is kept as bytes too. `spawnNativeHost`
+    takes the bytes (`lib/outlet.ts`); a transport of an app's own, or one
+    whose `send` was replaced, gets the string as before. The buffer may be
+    written again at once: Bun's pipe copies what the host has not read
+    (`test/outlet.test.ts`).
+  - *React's own walk forgets a node.* What events look up by id was
+    cleared by a second walk through a removed page; React calls
+    `detachDeletedInstance` for each node anyway, a moment after the
+    commit. Until then an event finds the node and sees it is in no root.
+  - *The tree sync is three files*: when to send what (`lib/tree-sync.ts`),
+    what the host holds and how a node is written (`lib/sent-tree.ts`), a
+    commit as ops (`lib/patch-line.ts`).
+
+  What is left of the 47 M: React 18, the collector 7 (fibers, elements,
+  inline styles), comparing looks 8, writing and the rest of ours 14.
+  Tried and dropped: finding a look when React creates the node (the same
+  cache misses, earlier), `Bun.deepEquals` for the compare (as much as
+  the loop at best, six times it for a text's three keys).
+
+  Not landed, for they change what every app is started with (section 6):
+  `BUN_JSC_useConcurrentGC=0` takes 5% off the CPU of switches in a row and
+  nothing off spaced ones, and holds 44 MB for 74 in use; a full collection
+  then stops the app for about 0.3 ms per MB of live heap.
+  `MIMALLOC_PURGE_DELAY=3000` saves about 1 ms of page faults on a switch
+  after a pause, for some 50 MB more held while in use.
 
 - Scrolling between pixels, other scale factors, rows that come back
   (2026-11-11; release host, `bench/stress.tsx`, medians of two runs each

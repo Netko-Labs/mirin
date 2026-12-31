@@ -780,6 +780,24 @@ impl LineLayoutCache {
         current_frame.used_wrapped_lines.clear();
     }
 
+    /// mirin: what was laid out since the last frame joins its layouts: a
+    /// part of that frame was drawn over (`Window::patch_frame`), and it
+    /// stays the last one.
+    pub(crate) fn join_frame(&self) {
+        let _font_generation = self.clear_if_font_generation_changed();
+        let LineLayoutCacheState {
+            previous_frame,
+            current_frame,
+            ..
+        } = &mut *self.state.borrow_mut();
+        previous_frame.lines.extend(current_frame.lines.drain());
+        previous_frame
+            .wrapped_lines
+            .extend(current_frame.wrapped_lines.drain());
+        current_frame.used_lines.clear();
+        current_frame.used_wrapped_lines.clear();
+    }
+
     pub fn layout_wrapped_line<Text>(
         &self,
         text: Text,

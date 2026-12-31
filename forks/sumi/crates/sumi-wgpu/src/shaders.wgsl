@@ -1443,6 +1443,8 @@ struct PolySpriteVarying {
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) sprite_id: u32,
     @location(2) @interpolate(flat) opacity: f32,
+    // mirin: the middles of its tile's first and last texels.
+    @location(3) @interpolate(flat) tile_within: vec4<f32>,
 }
 
 @vertex
@@ -1454,6 +1456,11 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     let clipped = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
     out.position = to_device_position_impl(clipped.position);
     out.tile_position = to_tile_position(clipped.unit_vertex, sprite.tile);
+    let half_texel = 0.5 / vec2<f32>(sprite.tile.bounds.size);
+    out.tile_within = vec4<f32>(
+        to_tile_position(half_texel, sprite.tile),
+        to_tile_position(vec2<f32>(1.0) - half_texel, sprite.tile),
+    );
     let simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
     out.sprite_id = instance_id | select(0u, SIMPLE_PRIMITIVE_FLAG, simple);
     out.opacity = sprite.opacity;
@@ -1462,7 +1469,10 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    var color = textureSample(t_sprite, s_sprite, input.tile_position);
+    // mirin: tiles lie side by side, and past the middle of a tile's last
+    // texel the sampler mixes in its neighbour's.
+    let within = clamp(input.tile_position, input.tile_within.xy, input.tile_within.zw);
+    var color = textureSample(t_sprite, s_sprite, within);
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(color, input.opacity);
     }

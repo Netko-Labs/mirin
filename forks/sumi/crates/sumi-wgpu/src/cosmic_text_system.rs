@@ -28,6 +28,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::emoji::Presentation; // mirin: emoji presentation
 
+mod outlines; // mirin: a glyph hinted once for its places in a pixel
 mod words; // mirin: bounded reuse of uniform, left-to-right words
 
 pub struct CosmicTextSystem {
@@ -69,6 +70,7 @@ struct CosmicTextSystemState {
     scratch: ShapeBuffer,
     words: words::Words, // mirin:
     swash_scale_context: ScaleContext,
+    outlines: outlines::Outlines, // mirin:
     pending_glyph_images: HashMap<RenderGlyphParams, swash::scale::image::Image>,
     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
     loaded_fonts: Vec<LoadedFont>,
@@ -245,6 +247,7 @@ impl CosmicTextSystem {
                 scratch: ShapeBuffer::default(),
                 words: words::Words::default(), // mirin:
                 swash_scale_context: ScaleContext::new(),
+                outlines: Default::default(),
                 pending_glyph_images: HashMap::default(),
                 loaded_fonts: Vec::new(),
                 loaded_font_ids_by_key: HashMap::default(),
@@ -287,6 +290,7 @@ impl CosmicTextSystem {
                 scratch: ShapeBuffer::default(),
                 words: words::Words::default(), // mirin:
                 swash_scale_context: ScaleContext::new(),
+                outlines: Default::default(),
                 pending_glyph_images: HashMap::default(),
                 loaded_fonts: Vec::new(),
                 loaded_font_ids_by_key: HashMap::default(),
@@ -813,16 +817,42 @@ impl CosmicTextSystemState {
             params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
         );
 
+        // mirin: hinted before at this size: drawn from that (`outlines.rs`).
+        let glyph_id: u16 = params.glyph_id.0.try_into()?;
+        let format = if params.subpixel_rendering {
+            // There seems to be a bug in Swash where the B and R values are swapped.
+            Format::subpixel_bgra()
+        } else {
+            Format::Alpha
+        };
+        let device_size = pixel_size * params.scale_factor;
+        let key = outlines::Outlines::key(params.font_id, glyph_id, device_size);
+        if !params.is_emoji
+            && let Some(image) = self.outlines.draw(&key, format, subpixel_offset)
+        {
+            return Ok(image);
+        }
+
         // mirin: at the id's weight. Without the coordinates a variable font
         // is drawn at its default weight; they are given for every font, as
         // the context keeps the last font's otherwise.
         let mut scaler = self
             .swash_scale_context
             .builder(font_ref)
-            .size(pixel_size * params.scale_factor)
+            .size(device_size)
             .hint(true)
             .normalized_coords(&loaded_font.coords)
             .build();
+        // mirin: a face with bitmaps may have one for this size, which goes first.
+        if !params.is_emoji
+            && !scaler.has_bitmaps()
+            && let Some(outline) = scaler.scale_outline(glyph_id)
+        {
+            self.outlines.keep(key, outline);
+            if let Some(image) = self.outlines.draw(&key, format, subpixel_offset) {
+                return Ok(image);
+            }
+        }
 
         let sources: &[Source] = if params.is_emoji {
             &[
@@ -835,16 +865,7 @@ impl CosmicTextSystemState {
         };
 
         let mut renderer = Render::new(sources);
-        if params.subpixel_rendering {
-            // There seems to be a bug in Swash where the B and R values are swapped.
-            renderer
-                .format(Format::subpixel_bgra())
-                .offset(subpixel_offset);
-        } else {
-            renderer.format(Format::Alpha).offset(subpixel_offset);
-        }
-
-        let glyph_id: u16 = params.glyph_id.0.try_into()?;
+        renderer.format(format).offset(subpixel_offset);
         renderer
             .render(&mut scaler, glyph_id)
             .with_context(|| format!("unable to render glyph via swash for {params:?}"))

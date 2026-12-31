@@ -20,8 +20,8 @@
 //!   (`plan`): what the mask around it hid and the drawing left out stays
 //!   hidden (what it hides within 256 px is kept unshown), what it rounds
 //!   rounds the same there (`steady`, on the device grid: `grid`), nothing
-//!   in it knows where it is, and the pointer was over it neither when it
-//!   was drawn nor is now; each primitive, border strip and hitbox is
+//!   in it knows where it is, and the pointer is over the hitboxes in it
+//!   that it was over when it was drawn (`pointed`); each primitive, border strip and hitbox is
 //!   clipped by its mask (copied, moved, under the one around it there) as
 //!   that clips there (`masks`);
 //! - where nothing of it shows, when the caller says it may be
@@ -53,7 +53,7 @@
 //! Its elements' states live in its own state (`ElementStateScope`), not
 //! the frame's, so a copied or left-out subtree carries them as one; a
 //! copied drawing goes into the bounds tree as one
-//! (`Scene::replay_as_one`).
+//! (`Scene::replay_placed`).
 //!
 //! A copied drawing's masks are copied with it, moved, under the mask
 //! around it where it lands (`masks`, the fork's mask map), so a drawing
@@ -76,20 +76,25 @@ use crate::{
     window::{ElementStateScope, ElementStates},
 };
 
+mod aside; // mirin: subtrees that left and may come back.
 mod clip; // mirin: per-recording content mask.
 mod grid;
+mod live; // mirin: one that takes keys, drawn over alone.
 mod masks;
 mod parked;
 mod plan;
+mod pointed; // mirin: one that moves under the pointer.
 mod recording;
+mod spot; // mirin: one drawn over in the last frame.
 mod steady;
 
+pub(crate) use aside::{Aside, Notices};
 pub(crate) use grid::{Grid, is_exact_scale};
-pub(crate) use masks::MaskMap;
 pub(crate) use parked::Parking;
 pub(crate) use plan::Drawn;
-use plan::{Allowed, Place, Plan, plan};
+use plan::{Allowed, Around, Moved, Place, Plan, plan};
 pub(crate) use recording::{Recorded, Recording};
+pub(crate) use spot::{Spot, is_in_live};
 pub(crate) use steady::{Steadiness, is_exact};
 
 type Build = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -116,6 +121,8 @@ pub struct Retained {
     movable: bool,
     skippable: bool,
     stretchable: bool,
+    patchable: bool,
+    live: bool,
 }
 
 /// How a retained subtree was drawn this frame.
@@ -159,6 +166,8 @@ pub fn retained(
         movable: false,
         skippable: false,
         stretchable: false,
+        patchable: false,
+        live: false,
     }
 }
 
@@ -204,16 +213,37 @@ impl Retained {
         self.stretchable = stretchable;
         self
     }
+
+    /// Whether it may be drawn anew alone, over its last drawing, when only
+    /// it was notified (`Window::on_patch_frame`): its `view` names it and
+    /// nothing else, and `build` is kept and run again without the elements
+    /// around it.
+    pub fn patchable(mut self, patchable: bool) -> Self {
+        self.patchable = patchable;
+        self
+    }
+
+    /// Whether it is built in every whole frame, as what is in no retained
+    /// subtree is: it is kept only to be drawn over its last drawing alone
+    /// (`patchable`), laid out anew in the box it has. It may then hold what
+    /// takes focus, keys and text input, and draw another number of
+    /// primitives. In no retained subtree that is not live itself.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
 }
 
 /// What a subtree is laid out and drawn under, apart from where: a change
-/// builds it again.
+/// builds it again. Not the opacity (`RetainedState::opacity`): layout knows
+/// none, and a subtree built again as it is drawn is asked for its layout
+/// under the real one.
 #[derive(PartialEq)]
 struct Statics {
     text_style: TextStyle,
     scale_factor: f32,
     rem_size: Pixels,
-    opacity: u32,
+    image_caches: usize,
 }
 
 impl Statics {
@@ -222,7 +252,7 @@ impl Statics {
             text_style: window.text_style(),
             scale_factor: window.scale_factor(),
             rem_size: window.rem_size(),
-            opacity: window.element_opacity().to_bits(),
+            image_caches: window.image_cache_stack.len(),
         }
     }
 }
@@ -263,30 +293,8 @@ fn each_told<F: FnMut(&mut Drawn)>(drawn: &mut Drawn, f: &mut F) {
     }
 }
 
-/// `each_told`, but not into the records inside one left out of the frame
-/// (no drawing in it): what is inside one is in its parked drawing, which a
-/// copy of the drawing around it does not carry. It keeps them as they were
-/// when it was parked, and `unpark` puts it back with its own record as it
-/// was then.
-// mirin: a name cell left out of a row kept its name's record, and a move
-// of the row shifted that record but not the parked drawing; the name, put
-// back and copied by its record, landed rows away (Dashi's Activity Monitor
-// while it re-sorted and scrolled).
-fn each_told_drawn<F: FnMut(&mut Drawn)>(drawn: &mut Drawn, f: &mut F) {
-    let told = drawn.take_carried();
-    for record in &drawn.nested {
-        let mut inside = record.borrow_mut();
-        if let Some(told) = &told {
-            told.tell(&mut inside);
-        }
-        f(&mut inside);
-        if inside.prepaint.is_some() {
-            each_told_drawn(&mut inside, f);
-        }
-    }
-}
-
 struct RetainedState {
+    view: EntityId,
     version: u64,
     /// Its taffy subtree's root, kept across frames.
     root: LayoutId,
@@ -298,10 +306,9 @@ struct RetainedState {
     statics: Statics,
     // mirin: the opacity its drawing was made under (`f32::to_bits`).
     // Opacity is set around an element's prepaint and paint, not its
-    // layout, so `Statics`, read as it is laid out, always sees 1: a
-    // subtree first drawn inside a view at opacity 0 (an overlay measuring
-    // itself before it shows) kept that invisible drawing when the view
-    // became opaque.
+    // layout, so it is no part of `Statics`: a subtree first drawn inside
+    // a view at opacity 0 (an overlay measuring itself before it shows)
+    // kept that invisible drawing when the view became opaque.
     opacity: u32,
     /// Its last drawing, and with it the retained subtrees right inside
     /// (`Drawn::nested`).
@@ -310,6 +317,13 @@ struct RetainedState {
     /// Its nodes can't be built onto again (`rebuild`): made anew the next
     /// time it is laid out.
     remake: bool,
+    /// The entity that names it, where nothing of it needs it in the frame:
+    /// it is set aside when it leaves (`aside`).
+    may_return: Option<EntityId>,
+    /// The frame that laid it out and did not place it (a list measures rows
+    /// it does not draw). Its drawing was in the lists of the one before, so
+    /// what it knows of where that is names something else in the next.
+    unplaced: Option<u64>,
     /// Its elements' states (and with them the retained subtrees' inside)
     /// as last drawn: they stay here while it is copied or left out
     /// (`ElementStateScope`).
@@ -317,6 +331,8 @@ struct RetainedState {
     /// While it is drawn anew this frame: its elements' states between
     /// phases.
     drawing: Option<ElementStateScope>,
+    /// What builds it, to draw it over its last drawing (`spot`).
+    patch: Option<Build>,
 }
 
 impl Drop for RetainedState {
@@ -426,13 +442,24 @@ impl Element for Retained {
         let binding = window.retained_binding > 0 && window.retained_detached == 0;
         let (view, version) = (self.view, self.version);
         let build = self.build.clone();
+        let patchable = self.patchable;
+        let live = self.live;
         window.with_element_state::<RetainedState, _>(global_id, |mut state, window| {
+            let frame = window.retained_aside.frame;
             if let Some(state) = &mut state {
                 state.settle_states();
+                if state.unplaced.replace(frame).is_some_and(|it| it != frame) {
+                    state.drawn.borrow_mut().lose();
+                }
             }
             let statics = Statics::of(window);
+            // mirin: it left the frame and is back (`aside`).
+            if state.is_none() {
+                state = window.take_retained_back(global_id, view, version, &statics);
+            }
             let unchanged = state.as_ref().is_some_and(|state| {
                 state.version == version
+                    && !live
                     && !state.remake
                     && state.statics == statics
                     && !window.dirty_views.contains(&view)
@@ -482,13 +509,26 @@ impl Element for Retained {
                             build_layout(&build, !detached, window, cx)
                         })
                     });
+                    if live && patchable && !detached {
+                        window.layout_engine_mut().watch(root);
+                    }
                     let released = window.layout_engine_mut().released();
-                    let drawn = state
-                        .as_ref()
-                        .map_or_else(Record::default, |state| state.drawn.clone());
+                    let drawn = match &state {
+                        Some(state) => state.drawn.clone(),
+                        None => {
+                            let drawn = Record::default();
+                            drawn.borrow_mut().id = Some(global_id.clone());
+                            if patchable {
+                                window.patching.know(view, &drawn);
+                            }
+                            drawn
+                        }
+                    };
+                    drawn.borrow_mut().live = live;
                     // The state before goes, and its nodes with it (`Drop`).
                     drop(state);
                     let state = RetainedState {
+                        view,
                         version,
                         root,
                         owned,
@@ -501,6 +541,9 @@ impl Element for Retained {
                         states: ElementStates::default(),
                         drawing: Some(drawing),
                         remake: false,
+                        may_return: None,
+                        unplaced: Some(frame),
+                        patch: patchable.then(|| build.clone()),
                     };
                     let layout = RetainedLayout {
                         element: Some(element),
@@ -535,6 +578,8 @@ impl Element for Retained {
             window.with_element_state::<RetainedState, _>(global_id, |state, window| {
                 let mut state =
                     state.expect("a retained subtree is laid out before it is prepainted");
+                state.may_return = (movable && skippable).then_some(view);
+                state.unplaced = None;
                 let mask = window.content_mask();
                 let place = Place::of(root, window);
                 // A view inside it that was notified must be drawn: one left
@@ -550,6 +595,7 @@ impl Element for Retained {
                     movable,
                     skippable: skippable && !notified,
                     below_same,
+                    dragging: cx.has_active_drag(),
                 };
                 // mirin: only its root was resized, and its root draws
                 // nothing from its size: the drawing is of this layout.
@@ -653,28 +699,8 @@ impl Element for Retained {
                                 element
                             }
                         };
-                        let start = window.prepaint_index();
-                        window.retained_nested.push(Vec::new());
-                        window.begin_recording(None);
-                        let drawing = state.drawing.take().unwrap_or_default();
-                        let ((_, accessed), drawing) = with_scope(drawing, window, |window| {
-                            cx.detect_accessed_entities(|cx| element.prepaint(window, cx))
-                        });
-                        state.drawing = Some(drawing);
-                        let recorded = window.end_recording();
-                        let nested = window.retained_nested.pop().unwrap_or_default();
-                        state.accessed_entities = accessed;
-                        let end = window.prepaint_index();
-                        let mut drawn = state.drawn.borrow_mut();
-                        drawn.nested = nested;
-                        drawn.prepaint = Some(start..end);
-                        drawn.bounds = bounds;
-                        drawn.mask = Some(mask);
-                        drawn.place = place;
-                        drawn.epoch = window.layout_engine_mut().epoch();
-                        // Known once it is painted.
-                        drawn.recorded = None;
-                        drop(drawn);
+                        let recorded =
+                            state.prepaint_anew(&mut element, bounds, mask, place, window, cx);
                         RetainedPrepaint::Drawn(element, recorded)
                     }
                 };
@@ -684,8 +710,9 @@ impl Element for Retained {
                 // of every record at any depth cost a subtree drawn anew a
                 // count taken and given back per record inside it, however
                 // they were drawn (2,600 a frame under the stress grid).
-                if let Some(around) = window.retained_nested.last_mut() {
-                    around.push(state.drawn.clone());
+                match window.retained_nested.last_mut() {
+                    Some(around) => around.push(state.drawn.clone()),
+                    None => state.drawn.borrow_mut().around = Around::Window,
                 }
                 cx.entities.extend_accessed([view]);
                 (prepaint, state)
@@ -712,16 +739,10 @@ impl Element for Retained {
                 let start = window.paint_index();
                 match prepaint {
                     RetainedPrepaint::Drawn(element, recorded) => {
-                        window.begin_recording(Some(*recorded));
-                        let drawing = state.drawing.take().unwrap_or_default();
-                        let (((), accessed), drawing) = with_scope(drawing, window, |window| {
-                            cx.detect_accessed_entities(|cx| element.paint(window, cx))
-                        });
-                        // What it no longer uses goes (`drawing.prev`).
-                        state.states = drawing.next;
-                        let recorded = window.end_recording();
-                        state.accessed_entities.extend(accessed);
-                        state.drawn.borrow_mut().recorded = Some(recorded);
+                        state.paint_anew(element, *recorded, window, cx);
+                        if state.drawn.borrow().live {
+                            window.next_frame.scene.leave_room(live::ROOM);
+                        }
                     }
                     RetainedPrepaint::Reused => state.copy_paint(None, window),
                     RetainedPrepaint::Moved { by, .. } => state.copy_paint(Some(*by), window),
@@ -740,6 +761,19 @@ impl Element for Retained {
                 {
                     drawn.inert = window.drawing_is_inert(prepaint, &(start.clone()..end.clone()));
                 }
+                match prepaint {
+                    RetainedPrepaint::Drawn(..) => {
+                        let extent = drawn.recorded.and_then(|recorded| recorded.extent);
+                        drawn.pointed = match &drawn.prepaint {
+                            Some(prepaint) => window.hovered_in(prepaint, extent),
+                            None => Default::default(),
+                        };
+                    }
+                    RetainedPrepaint::Reused | RetainedPrepaint::Moved { .. } => {
+                        window.check_pointed(&drawn, view)
+                    }
+                    RetainedPrepaint::Skipped => {}
+                }
                 if !matches!(prepaint, RetainedPrepaint::Skipped) {
                     drawn.paint = Some(start..end);
                     drawn.pointer = window.mouse_position();
@@ -748,6 +782,7 @@ impl Element for Retained {
                 // what this one's drawing is; one not known can't be moved.
                 let recorded = drawn.recorded.unwrap_or(Recorded {
                     pinned: true,
+                    held: true,
                     ..Recorded::default()
                 });
                 drop(drawn);
@@ -766,6 +801,67 @@ impl RetainedState {
             self.states.extend(drawing.prev);
             self.states.extend(drawing.next);
         }
+    }
+
+    /// Prepaint `element`, built for it anew; what that recorded.
+    fn prepaint_anew(
+        &mut self,
+        element: &mut AnyElement,
+        bounds: Bounds<Pixels>,
+        mask: ContentMask<Pixels>,
+        place: Option<Place>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Recorded {
+        let start = window.prepaint_index();
+        window.retained_nested.push(Vec::new());
+        window.begin_recording(None);
+        let drawing = self.drawing.take().unwrap_or_default();
+        let ((_, accessed), drawing) = with_scope(drawing, window, |window| {
+            cx.detect_accessed_entities(|cx| element.prepaint(window, cx))
+        });
+        self.drawing = Some(drawing);
+        let recorded = window.end_recording();
+        let nested = window.retained_nested.pop().unwrap_or_default();
+        self.accessed_entities = accessed;
+        let end = window.prepaint_index();
+        for inside in &nested {
+            inside.borrow_mut().around = Around::Retained(Rc::downgrade(&self.drawn));
+        }
+        let mut drawn = self.drawn.borrow_mut();
+        drawn.nested = nested;
+        // What was parked is from before this drawing, and would stay where
+        // this one can't be parked.
+        drawn.parked = None;
+        drawn.prepaint = Some(start..end);
+        drawn.bounds = bounds;
+        drawn.offset = window.element_offset();
+        drawn.mask = Some(mask);
+        drawn.place = place;
+        drawn.epoch = window.layout_engine_mut().epoch();
+        // Known once it is painted.
+        drawn.recorded = None;
+        recorded
+    }
+
+    /// Paint the element `prepaint_anew` prepainted, with what it recorded.
+    fn paint_anew(
+        &mut self,
+        element: &mut AnyElement,
+        recorded: Recorded,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.begin_recording(Some(recorded));
+        let drawing = self.drawing.take().unwrap_or_default();
+        let (((), accessed), drawing) = with_scope(drawing, window, |window| {
+            cx.detect_accessed_entities(|cx| element.paint(window, cx))
+        });
+        // What it no longer uses goes (`drawing.prev`).
+        self.states = drawing.next;
+        let recorded = window.end_recording();
+        self.accessed_entities.extend(accessed);
+        self.drawn.borrow_mut().recorded = Some(recorded);
     }
 
     /// Leave it undrawn at `bounds`: its drawing, with the ones inside,
@@ -866,32 +962,48 @@ impl RetainedState {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        match self.bind(build, view, false, window, cx) {
+            Some(element) => element,
+            None => self.build_apart(build, window, cx),
+        }
+    }
+
+    /// Build its element onto the nodes it kept, if they answer it. For a
+    /// `changed` content they must also be laid out as they are.
+    fn bind(
+        &mut self,
+        build: &Build,
+        view: EntityId,
+        changed: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
         let engine = window.layout_engine_mut();
         if engine.any_asked_since(&self.owned, self.made) {
             // What its texts hold is not what a layout from nothing leaves
             // them with: built apart now, and made anew next time it is laid
             // out, so later frames can build onto its nodes again.
             self.remake = true;
-        } else {
-            engine.begin_bind(self.owned.clone());
-            window.retained_binding += 1;
-            let (element, root) = window.with_rendered_view(view, |window| {
-                let mut element = build(window, cx);
-                let root = element.request_layout(window, cx);
-                (element, root)
-            });
-            window.retained_binding -= 1;
-            let bound = window.end_bind(cx);
-            if bound && root == self.root {
-                return element;
-            }
-            // What it kept from its last drawing, whichever half the try took.
-            if let Some(scope) = window.element_state_scopes.last_mut() {
-                let used = std::mem::take(&mut scope.next);
-                scope.prev.extend(used);
-            }
+            return None;
         }
-        self.build_apart(build, window, cx)
+        engine.begin_bind(self.owned.clone(), changed);
+        window.retained_binding += 1;
+        let (element, root) = window.with_rendered_view(view, |window| {
+            let mut element = build(window, cx);
+            let root = element.request_layout(window, cx);
+            (element, root)
+        });
+        window.retained_binding -= 1;
+        let bound = window.end_bind(cx);
+        if bound && root == self.root {
+            return Some(element);
+        }
+        // What it kept from its last drawing, whichever half the try took.
+        if let Some(scope) = window.element_state_scopes.last_mut() {
+            let used = std::mem::take(&mut scope.next);
+            scope.prev.extend(used);
+        }
+        None
     }
 
     /// Build its element again, apart from the tree, laid out as its kept
@@ -930,15 +1042,19 @@ impl RetainedState {
         let mut drawn = self.drawn.borrow_mut();
         // mirin: the records inside are not gone over for where the copy is
         // in the frame's lists and where the pointer is: that is kept for
-        // when they are next looked at (`plan::Carried`). One that moved
-        // moves each of them, and tells them on the way.
+        // when they are next looked at (`plan::Carried`), and how far it
+        // moved.
         drawn.carry_prepaint(&old.start, &start, pointer);
         drawn.prepaint = Some(start..end);
         if let Some((by, by_layout, old_mask)) = moved {
-            each_told_drawn(&mut drawn, &mut |nested| {
-                nested.shift(by, by_layout, scale, (old_mask, &mask));
-            });
-            drawn.shift(by, by_layout, scale, (old_mask, &mask));
+            let moved = Moved {
+                by,
+                by_layout,
+                scale,
+                masks: (*old_mask, mask),
+            };
+            drawn.shift(&moved);
+            drawn.carry_moved(moved);
         }
     }
 
@@ -955,7 +1071,7 @@ impl RetainedState {
         // move rounds in order); elsewhere the two are a float step apart.
         let absorbed =
             self.drawn.borrow().recorded.is_some() && Grid::new(window.scale_factor()).is_exact();
-        window.reuse_paint_moved(old.clone(), moved, true, absorbed);
+        window.reuse_paint_moved(old.clone(), moved, absorbed);
         // mirin: the records inside hear of it when they are next looked at.
         self.drawn.borrow_mut().carry_paint(&old.start, &start);
     }

@@ -103,6 +103,7 @@ mod tests {
             offset: Cell::new(0),
             own,
             subtree: own,
+            memo: Cell::new(None),
         }
     }
 

@@ -8,6 +8,8 @@ mod pages;
 pub(super) use pages::Index;
 
 use super::error::{error, PatchError};
+use super::Touched;
+use crate::retain::Subtree;
 use crate::tree::{NodeId, NodeSpec};
 
 /// Where a node is (its parent's id; none for the root, or under a node with
@@ -21,6 +23,8 @@ pub(super) struct Entry {
     pub(super) own: u64,
     /// The update anything in its subtree (itself included) last changed in.
     pub(super) subtree: u64,
+    /// What `retain.rs` worked out about its subtree, until that changes.
+    pub(super) memo: Cell<Option<Subtree>>,
 }
 
 /// Every node with an id, where it is. Ids must be unique, and the root must
@@ -34,16 +38,21 @@ pub(super) fn build_index(root: &NodeSpec, generation: u64) -> Result<Index, Pat
     Ok(index)
 }
 
-/// Build and check in one walk. A duplicate stops the commit before the tree
-/// changes. The caller discards the partial index on every error.
+/// Build and check in one walk, which also says what the subtree concerns. A
+/// duplicate stops the commit before the tree changes. The caller discards
+/// the partial index on every error.
 pub(super) fn add_subtree(
     index: &mut Index,
     node: &NodeSpec,
     parent: Option<&NodeId>,
     generation: u64,
     offset: usize,
-) -> Result<(), PatchError> {
-    let key = node.key().map(NodeId::from);
+) -> Result<Touched, PatchError> {
+    let key = match node {
+        NodeSpec::View { props, .. } => props.id.clone(),
+        NodeSpec::Text { props, .. } => props.id.clone(),
+        _ => node.key().map(NodeId::from),
+    };
     if let Some(key) = &key {
         let old = index.insert(
             key,
@@ -52,29 +61,34 @@ pub(super) fn add_subtree(
                 offset: Cell::new(offset),
                 own: generation,
                 subtree: generation,
+                memo: Cell::new(None),
             },
         );
         if old.is_some() {
             return Err(error(format!("id {key:?} is already in the tree")));
         }
     }
+    let mut touched = Touched::of_node(node);
     if let NodeSpec::View { children, .. } = node {
         for (at, child) in children.iter().enumerate() {
-            add_subtree(index, child, key.as_ref(), generation, at)?;
+            touched |= add_subtree(index, child, key.as_ref(), generation, at)?;
         }
     }
-    Ok(())
+    Ok(touched)
 }
 
-pub(super) fn remove_entries(index: &mut Index, node: &NodeSpec) {
+/// Forget a subtree that left, and say what it concerned.
+pub(super) fn remove_entries(index: &mut Index, node: &NodeSpec) -> Touched {
     if let Some(key) = node.key() {
         index.remove(key);
     }
+    let mut touched = Touched::of_node(node);
     if let NodeSpec::View { children, .. } = node {
         for child in children {
-            remove_entries(index, child);
+            touched |= remove_entries(index, child);
         }
     }
+    touched
 }
 
 /// The ids from the root's child down to `id` (empty for the root).
@@ -196,15 +210,31 @@ pub(super) fn touch(index: &mut Index, id: &str, generation: u64) {
 /// Mark `id` and its ancestors as having changed below in `generation`,
 /// stopping at the first ancestor already marked (its own are too).
 pub(super) fn propagate(index: &mut Index, id: NodeId, generation: u64) {
+    climb(index, id, |entry| {
+        let is_new = entry.subtree != generation;
+        entry.subtree = generation;
+        is_new
+    });
+}
+
+/// `propagate`, for nodes whose subtrees are no longer what `retain.rs`
+/// remembers. Before any `propagate` of the same generation, so that every
+/// ancestor this finds marked has forgotten too.
+pub(super) fn propagate_reshaped(index: &mut Index, id: NodeId, generation: u64) {
+    climb(index, id, |entry| {
+        let is_new = entry.subtree != generation;
+        entry.subtree = generation;
+        entry.memo.set(None);
+        is_new
+    });
+}
+
+fn climb(index: &mut Index, id: NodeId, mut goes_on: impl FnMut(&mut Entry) -> bool) {
     let mut current = Some(id);
-    while let Some(id) = current {
-        let Some(entry) = index.get_mut(&id) else {
-            return;
-        };
-        if entry.subtree == generation {
+    while let Some(entry) = current.and_then(|id| index.get_mut(&id)) {
+        if !goes_on(entry) {
             return;
         }
-        entry.subtree = generation;
         current = entry.parent.clone();
     }
 }

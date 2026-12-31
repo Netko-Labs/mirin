@@ -895,6 +895,11 @@ impl WindowTextSystem {
         self.line_layout_cache.finish_frame()
     }
 
+    /// mirin: `LineLayoutCache::join_frame`.
+    pub(crate) fn join_frame(&self) {
+        self.line_layout_cache.join_frame()
+    }
+
     /// mirin: shape one cell-grid row with its already resolved faces.
     /// The grid positions and colours glyphs after shaping.
     #[doc(hidden)]

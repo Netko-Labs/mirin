@@ -1,6 +1,7 @@
 //! Window shell: open a GPU-rendered GPUI window that renders a driver-owned
 //! element tree, applies streamed tree updates, keeps the editing state of
 //! `input` nodes, and reports interaction events.
+// conventions: >300 lines — the root view's state and its render; split when next touched
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -160,6 +161,8 @@ pub(crate) struct InputState {
     pub(crate) selection: SelectionState,
     /// How far a one-line text is drawn shifted to keep the caret in view (`follow.rs`).
     pub(crate) scroll: Rc<std::cell::Cell<f32>>,
+    /// The live subtree it was last drawn in (`RootView::live`).
+    pub(crate) drawn_in: Option<sumi::EntityId>,
 }
 
 /// The root view: renders whatever tree the driver last sent.
@@ -202,6 +205,8 @@ pub(crate) struct RootView {
     /// While a view's children are rendered: the group its texts' hover
     /// color follows, when it is theirs (`render/looks.rs`).
     pub(crate) text_group: Option<sumi::SharedString>,
+    /// The styles of the views and texts that only draw (`render/boxes.rs`).
+    pub(crate) boxes: crate::render::Boxes,
     /// Font and shape lookups shared by fixed-cell rows built in this frame.
     pub(crate) grid: crate::text_grid::Frame,
     /// Virtualized long lists, by id (`list.rs`).
@@ -244,8 +249,15 @@ pub(crate) struct RootView {
     pub(crate) focus: crate::focus::FocusState,
     /// The subtrees GPUI keeps across frames (`retain.rs`).
     pub(crate) boundaries: crate::retain::Boundaries,
+    /// A frame that draws a few of them over the last one (`retain/over.rs`).
+    pub(crate) over: crate::retain::over::Over,
     /// While a retained subtree is built: its group (`sim::LayoutMap`).
     pub(crate) group: Option<u64>,
+    /// While a retained subtree that holds a field is built: what
+    /// notifications name it by, for what changes in the field alone.
+    pub(crate) live: Option<sumi::EntityId>,
+    /// That of the field the caret was last drawn in.
+    pub(crate) caret_in: Option<sumi::EntityId>,
     /// Views whose opacity loops, and the timer for their next step (`pulse.rs`).
     pub(crate) pulses: crate::pulse::Pulses,
     /// What other processes draw into this window, by node id (`embed.rs`).
@@ -290,6 +302,7 @@ impl RootView {
             embeds: crate::embed::Embeds::default(),
             keeps_length: false,
             text_group: None,
+            boxes: Default::default(),
             grid: Default::default(),
             lists: HashMap::new(),
             key_targets: HashMap::new(),
@@ -313,12 +326,15 @@ impl RootView {
             idle: crate::idle::IdleTrim::default(),
             focus: crate::focus::FocusState::new(cx),
             boundaries: crate::retain::Boundaries::default(),
+            over: Default::default(),
             group: None,
+            live: None,
+            caret_in: None,
             pulses: crate::pulse::Pulses::default(),
             caret_blink: crate::caret::blink::Blink::default(),
             caret_wake: Default::default(),
         };
-        view.boundaries.sync(None, &view.tree, false, cx);
+        view.boundaries.sync(None, &view.tree, cx);
         view.focus.sync(&view.tree, cx);
         view.sync_inputs(cx);
         view.sync_key_targets(cx);
@@ -336,27 +352,37 @@ impl RootView {
 
     /// Replace the tree and reconcile input state with it.
     pub(crate) fn set_tree(&mut self, tree: NodeSpec, cx: &mut App) {
+        self.settle_rows();
         // A whole tree: retained subtrees are compared with the old one (retain.rs).
+        self.boundaries.settle(&self.tree);
         let old = Rc::clone(self.tree.tree());
         self.tree.replace(tree);
-        self.boundaries.sync(Some(&old), &self.tree, false, cx);
+        self.boundaries.sync(Some(&old), &self.tree, cx);
         self.placeholder = false;
         self.tree_changed(&Applied::everything(), Some(&old), cx);
     }
 
     /// Change the tree in place (`patch/`) and reconcile input state with
     /// it. On an error the document rolls back and the driver resends the tree.
+    /// Whether it changed only what `notify_changed` may have drawn alone.
     pub(crate) fn apply_patch(
         &mut self,
         ops: Vec<PatchOp>,
         cx: &mut App,
-    ) -> Result<(), PatchError> {
+    ) -> Result<bool, PatchError> {
+        if !ops.iter().all(|op| matches!(op, PatchOp::Set { .. })) {
+            self.settle_rows();
+        }
         let applied = self.tree.apply(ops);
-        // A patch: the generations say which retained subtrees changed (retain.rs).
-        self.boundaries
+        let bumped = self
+            .boundaries
             .sync_patch(&self.tree, applied.as_ref().ok(), cx);
         self.placeholder = false;
         match &applied {
+            Ok(applied) if self.hold_changed(applied, bumped, cx) => {
+                self.keep_hover_target(applied.touched);
+                return Ok(true);
+            }
             Ok(applied) => self.tree_changed(applied, None, cx),
             Err(_) => {
                 // Rolled back: every generation is new, no node is.
@@ -364,7 +390,7 @@ impl RootView {
                 self.tree_changed(&Applied::everything(), Some(&old), cx)
             }
         }
-        applied.map(|_| ())
+        applied.map(|_| false)
     }
 
     /// Bring the renderer's own state (focus, fields, key views, lists,
@@ -379,15 +405,12 @@ impl RootView {
         if touched.contains(Touched::INPUTS) {
             self.sync_inputs(cx);
         } else {
-            for id in &applied.fields {
-                if let Some(NodeSpec::Input { props }) = self.tree.find(id) {
-                    sync_input(&mut self.inputs, &self.events, props, cx);
-                }
-            }
+            self.sync_fields(applied, cx);
         }
         if touched.contains(Touched::KEYS) {
             self.sync_key_targets(cx);
         }
+        self.keep_hover_target(touched);
         self.image_errors.prune(|id| self.tree.contains(id));
         // A list forgets the heights of rows that changed inside (its generation).
         let generation = self.tree.generation();
@@ -409,6 +432,15 @@ impl RootView {
             self.scrolls.retain(|id, _| ids.contains(id));
             self.scroll_activity.retain(|id, _| ids.contains(id));
             self.scroll_reports.retain(|id, _| ids.contains(id));
+        }
+    }
+
+    /// The fields whose props a patch changed.
+    pub(crate) fn sync_fields(&mut self, applied: &Applied, cx: &mut App) {
+        for id in &applied.fields {
+            if let Some(NodeSpec::Input { props }) = self.tree.find(id) {
+                sync_input(&mut self.inputs, &self.events, props, cx);
+            }
         }
     }
 
@@ -487,7 +519,7 @@ impl RootView {
             access.borrow_mut().refresh(
                 &self.tree,
                 &self.layout,
-                &|id| self.boundaries.group(id),
+                &|id| self.boundaries.group(id, &self.tree),
                 self.focused(window),
                 window.is_window_active(),
             );
@@ -507,6 +539,10 @@ impl RootView {
             move |_, (), window, cx| {
                 layout.end_frame();
                 if let Some(view) = view.upgrade() {
+                    // Live subtrees are built after the view renders.
+                    view.update(cx, |view, cx| {
+                        view.caret_wake.set(view.caret_blink.end(), cx);
+                    });
                     view.read(cx).refresh_access(window);
                 }
             },
@@ -514,6 +550,15 @@ impl RootView {
         .absolute()
         .size_0()
         .into_any_element()
+    }
+
+    /// A frame was drawn over the last one (`retain/over.rs`).
+    pub(crate) fn frame_drawn_over(&self, window: &Window, cx: &App) {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        self.idle.frame_drawn(cx);
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        let _ = cx;
+        self.refresh_access(window);
     }
 
     /// Honour pending `autofocus` requests. Runs outside of rendering.
@@ -565,6 +610,7 @@ impl Render for RootView {
         self.idle.frame_drawn(cx);
         // By where the last frame painted them, before this one moves anything.
         self.reveal_pending(window);
+        self.settle_rows();
         self.layout.begin_frame();
         self.layout.set_scale(window.scale_factor());
         self.say_scale(window.scale_factor());
@@ -581,13 +627,15 @@ impl Render for RootView {
         let content = render_node(&tree, self, window, cx);
         self.embeds.keep(&tree);
         self.pulses.schedule(cx);
-        self.caret_wake.set(self.caret_blink.end(), cx);
         record_root_bounds(&self.layout, &self.events, &tree, window.viewport_size());
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         let root = crate::focus::key_root(capture_root(content, cx), self, cx);
         self.report_typing(window);
         self.report_focus(window);
         let first = std::mem::take(&mut self.first_frame);
+        if first {
+            crate::retain::over::begin(window, cx);
+        }
         // The first frame with the driver's tree in it: what a person
         // opening the app first sees of it (traced).
         let first_content = !self.placeholder && !self.content_painted;
@@ -706,7 +754,7 @@ pub(crate) fn scene_traced() -> Option<Option<&'static std::path::Path>> {
 }
 
 /// Append a frame's drawing to the scene dump (`scene_traced`).
-fn dump_scene(path: &std::path::Path, digest: u64, drawn: &[String]) {
+pub(crate) fn dump_scene(path: &std::path::Path, digest: u64, drawn: &[String]) {
     use std::io::Write;
     let file = std::fs::OpenOptions::new()
         .create(true)

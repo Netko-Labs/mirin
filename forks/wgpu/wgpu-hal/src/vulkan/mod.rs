@@ -29,6 +29,7 @@ mod command;
 pub mod conv;
 mod descriptor;
 mod device;
+mod direct; // mirin:
 mod drm;
 mod instance;
 mod pnext_chain;
@@ -37,6 +38,7 @@ mod semaphore_list;
 mod swapchain;
 
 pub use adapter::PhysicalDeviceFeatures;
+pub use direct::{take_made, DirectDepth, DirectFrames, DirectPass, Made}; // mirin:
 pub(crate) use pnext_chain::PnextChain;
 
 use alloc::{boxed::Box, ffi::CString, sync::Arc, vec::Vec};
@@ -254,6 +256,23 @@ impl Surface {
                 .downcast_ref::<swapchain::NativeSwapchain>()?
                 .as_raw(),
         )
+    }
+
+    /// mirin: every submission that used an image of this swapchain is done,
+    /// so the next acquire need not wait for one. The frames after it can
+    /// then count by another fence (`DirectFrames`, or wgpu-core's again).
+    ///
+    /// # Safety
+    ///
+    /// - They are done, by whichever fence they signalled.
+    pub unsafe fn forget_submissions(&self) {
+        let mut swapchain = self.swapchain.write();
+        let native = swapchain
+            .as_mut()
+            .and_then(|swapchain| swapchain.as_any_mut().downcast_mut());
+        if let Some(native) = native {
+            swapchain::NativeSwapchain::forget_submissions(native);
+        }
     }
 
     /// Set the present timing information which will be used for the next [presentation](crate::Queue::present()) of this surface,
@@ -756,6 +775,9 @@ pub struct Queue {
     ///
     /// Set only through [`Queue::set_next_submit_chain()`].
     next_submit_chain: Mutex<Option<PnextChain>>,
+    /// mirin: held for each submit and present. wgpu-core has a lock of its
+    /// own for that, which `DirectFrames` does not take.
+    exclusive: Mutex<()>,
 }
 
 impl fmt::Debug for Queue {
@@ -767,6 +789,7 @@ impl fmt::Debug for Queue {
             relay_semaphores: _,
             signal_semaphores: _,
             wait_semaphores: _,
+            exclusive: _, // mirin:
             next_submit_chain: _,
         } = self;
         f.debug_struct("Queue")
@@ -1657,6 +1680,7 @@ impl crate::Queue for Queue {
         }
 
         profiling::scope!("vkQueueSubmit");
+        let _exclusive = self.exclusive.lock(); // mirin:
         unsafe {
             self.device
                 .raw

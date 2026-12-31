@@ -2,6 +2,8 @@
 //! and how a frame that finds it clean draws it ([`plan`]): copied where it
 //! was, copied moved by whole device pixels, or drawn again.
 
+// conventions: >300 lines — what is kept and how it is drawn, which other branches in flight change; split when next touched
+
 use std::ops::Range;
 
 use crate::{
@@ -26,6 +28,10 @@ pub(crate) struct Drawn {
     pub(super) recorded: Option<Recorded>,
     /// Nothing in it takes keys, actions, focus or tab stops.
     pub(super) inert: bool,
+    /// Built every whole frame (`Retained::live`).
+    pub(super) live: bool,
+    /// The element offset it was drawn under, not snapped.
+    pub(super) offset: Point<Pixels>,
     /// The layout its drawing was made for (`TaffyLayoutEngine::epoch`).
     pub(super) epoch: u64,
     /// Left out, its last drawing, kept until it shows again or what a
@@ -34,11 +40,27 @@ pub(crate) struct Drawn {
     /// Where the pointer was for its hover styles and listeners: when it
     /// was drawn, or copied where they were what they had been.
     pub(super) pointer: Point<Pixels>,
+    /// The hitboxes in it that were hovered when it was painted.
+    pub(super) pointed: super::pointed::Pointed,
     /// The records of the retained subtrees right inside it when it was
     /// last drawn anew, in the order they were drawn; each keeps its own.
     pub(super) nested: Vec<std::rc::Rc<std::cell::RefCell<Drawn>>>,
     /// What copying it did that the records inside have not been told.
     pub(super) carried: Carried,
+    /// The subtree's element.
+    pub(super) id: Option<crate::GlobalElementId>,
+    /// What it was last drawn right inside.
+    pub(super) around: Around,
+}
+
+/// mirin: what a retained subtree was last drawn right inside, for a frame
+/// that starts at it (`Window::patch_frame`).
+#[derive(Default)]
+pub(super) enum Around {
+    #[default]
+    Unknown,
+    Window,
+    Retained(std::rc::Weak<std::cell::RefCell<Drawn>>),
 }
 
 /// mirin: what copies of a drawing did to the drawings inside it that their
@@ -60,6 +82,39 @@ pub(super) struct Carried {
     paint_from: Option<PaintIndex>,
     /// Where the pointer was at the last copy.
     pointer: Option<Point<Pixels>>,
+    /// How far the copies moved it.
+    moved: Option<Moved>,
+}
+
+/// mirin: a drawing moved as one (`Drawn::shift`).
+#[derive(Clone, Copy)]
+pub(super) struct Moved {
+    /// In device pixels, `by_layout` of them in its layout.
+    pub(super) by: Point<f32>,
+    pub(super) by_layout: Point<f32>,
+    pub(super) scale: f32,
+    /// The mask it was under, and the one it is under now.
+    pub(super) masks: (ContentMask<Pixels>, ContentMask<Pixels>),
+}
+
+impl Moved {
+    /// The two as one move, where that is what one after the other gives:
+    /// whole pixels, exact scaling, the second from under the mask the first
+    /// ended under.
+    fn then(&self, next: &Self) -> Option<Self> {
+        let is_whole = |by: Point<f32>| by.x.fract() == 0. && by.y.fract() == 0.;
+        (self.scale == next.scale
+            && Grid::new(self.scale).is_exact()
+            && self.masks.1 == next.masks.0
+            && is_whole(self.by_layout)
+            && is_whole(next.by_layout))
+        .then(|| Self {
+            by: self.by + next.by,
+            by_layout: self.by_layout + next.by_layout,
+            scale: self.scale,
+            masks: (self.masks.0, next.masks.1),
+        })
+    }
 }
 
 /// What `Carried` holds, with where the drawing begins now.
@@ -67,9 +122,23 @@ pub(super) struct Told {
     prepaint: Option<(PrepaintStateIndex, PrepaintStateIndex)>,
     paint: Option<(PaintIndex, PaintIndex)>,
     pointer: Option<Point<Pixels>>,
+    moved: Option<Moved>,
 }
 
 impl Drawn {
+    /// It moved, and the drawings inside with it: kept for their records,
+    /// which each frame of a scroll told one by one before.
+    pub(super) fn carry_moved(&mut self, moved: Moved) {
+        let as_one = match &self.carried.moved {
+            Some(before) => before.then(&moved),
+            None => Some(moved),
+        };
+        if as_one.is_none() {
+            super::tell_inside(self);
+        }
+        self.carried.moved = as_one.or(Some(moved));
+    }
+
     /// Its prepaint was copied from `old` on to `new` in the frame's lists,
     /// with the pointer at `pointer`: kept for the records inside.
     pub(super) fn carry_prepaint(
@@ -82,6 +151,18 @@ impl Drawn {
             self.carried.prepaint_from = Some(old.clone());
         }
         self.carried.pointer = Some(pointer);
+    }
+
+    /// The records inside count from these places in the next frame's lists
+    /// (it was drawn there, and its drawing was then put where its own
+    /// ranges say: `Window::patch_frame`).
+    pub(super) fn carry_from(&mut self, prepaint: &PrepaintStateIndex, paint: &PaintIndex) {
+        self.carried = Carried {
+            prepaint_from: Some(prepaint.clone()),
+            paint_from: Some(paint.clone()),
+            pointer: None,
+            moved: None,
+        };
     }
 
     /// Its paint was copied from `old` on to `new` in the frame's lists.
@@ -107,8 +188,33 @@ impl Drawn {
             prepaint,
             paint,
             pointer: carried.pointer,
+            moved: carried.moved,
         };
-        (told.prepaint.is_some() || told.paint.is_some() || told.pointer.is_some()).then_some(told)
+        let is_owed = told.prepaint.is_some()
+            || told.paint.is_some()
+            || told.pointer.is_some()
+            || told.moved.is_some();
+        is_owed.then_some(told)
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.live
+    }
+
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.prepaint.is_some() && self.paint.is_some()
+    }
+
+    /// Its drawing is in no frame's lists, nor are the ones inside.
+    pub(super) fn lose(&mut self) {
+        self.prepaint = None;
+        self.paint = None;
+        self.forget_carried();
+        super::each_inside(&self.nested, &mut |inside| {
+            inside.prepaint = None;
+            inside.paint = None;
+            inside.forget_carried();
+        });
     }
 
     /// Nothing is owed to the records inside (their drawings are gone, or
@@ -138,6 +244,18 @@ impl Told {
         if let Some(pointer) = self.pointer {
             inside.pointer = pointer;
             inside.carried.pointer = Some(pointer);
+        }
+        if let Some(moved) = &self.moved {
+            inside.shift(moved);
+            // What is inside one left out of the frame is in its parked
+            // drawing, which a copy of the drawing around it does not carry.
+            // It stays as it was when it was parked, and `unpark` puts it
+            // back with its own record as it was then. Told, a name cell left
+            // out of a row landed rows away when it was put back (Dashi's
+            // Activity Monitor while it re-sorted and scrolled).
+            if inside.prepaint.is_some() {
+                inside.carry_moved(*moved);
+            }
         }
     }
 }
@@ -249,16 +367,14 @@ impl Drawn {
         })
     }
 
-    /// The drawing moved as one, `by` device pixels (`by_layout` of them in
-    /// its layout), with a subtree around it that was under the mask
-    /// `masks.0` and is now under `masks.1`.
-    pub(super) fn shift(
-        &mut self,
-        by: Point<f32>,
-        by_layout: Point<f32>,
-        scale: f32,
-        masks: (&ContentMask<Pixels>, &ContentMask<Pixels>),
-    ) {
+    /// The drawing moved as one, with a subtree around it.
+    pub(super) fn shift(&mut self, moved: &Moved) {
+        let Moved {
+            by,
+            by_layout,
+            scale,
+            masks,
+        } = *moved;
         let offset = point(px(by.x / scale), px(by.y / scale));
         // On the device grid, as laying it out there does (`Grid`).
         let grid = Grid::new(scale);
@@ -272,8 +388,8 @@ impl Drawn {
             place.offset = place.offset + (by - whole);
         }
         if let Some(mask) = &mut self.mask {
-            *mask = if mask == masks.0 {
-                *masks.1
+            *mask = if *mask == masks.0 {
+                masks.1
             } else {
                 ContentMask {
                     bounds: grid.moved_bounds(mask.bounds, by),
@@ -302,6 +418,8 @@ pub(super) struct Allowed {
     /// Nothing below its root was laid out anew since its drawing was made
     /// (its root may have been resized).
     pub(super) below_same: bool,
+    /// Something is dragged: what is under the pointer may show it.
+    pub(super) dragging: bool,
 }
 
 /// How to draw a clean subtree at `bounds`, under `mask`, laid out at
@@ -379,7 +497,7 @@ pub(super) fn plan(
             Plan::Redraw
         };
     }
-    match moved_by(drawn, bounds, mask, place, movable, window) {
+    match moved_by(drawn, bounds, mask, place, allowed, window) {
         Some((by, by_layout)) => Plan::Move { by, by_layout },
         None => Plan::Redraw,
     }
@@ -392,7 +510,7 @@ fn moved_by(
     bounds: Bounds<Pixels>,
     mask: &ContentMask<Pixels>,
     place: Option<Place>,
-    movable: bool,
+    allowed: Allowed,
     window: &Window,
 ) -> Option<(Point<f32>, Point<f32>)> {
     let scale = window.scale_factor();
@@ -402,7 +520,11 @@ fn moved_by(
     else {
         return None;
     };
-    if !movable || recorded.pinned || drawn.bounds.size != bounds.size || before.node != now.node {
+    if !allowed.movable
+        || recorded.pinned
+        || drawn.bounds.size != bounds.size
+        || before.node != now.node
+    {
         return None;
     }
     let by_layout = now.layout - before.layout;
@@ -432,10 +554,12 @@ fn moved_by(
         return None;
     }
     if let Some(extent) = recorded.extent {
-        // A hover style is painted from what is under the pointer: it was
-        // over neither where it was, nor is where it is now.
+        // A hover style is painted from what is under the pointer: over
+        // neither where it was nor where it is now, or over the same in it.
         let (before, now) = (drawn.pointer, window.mouse_position());
-        if extent.contains(&before) || (extent + offset).contains(&now) {
+        if (extent.contains(&before) || (extent + offset).contains(&now))
+            && (allowed.dragging || !window.hovers_same(drawn, by, mask.bounds))
+        {
             return None;
         }
     }

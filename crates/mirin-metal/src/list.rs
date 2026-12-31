@@ -19,7 +19,7 @@ use rows::{children, find_rows, only_shows, Spacing};
 pub(crate) use rows::{might_wrap_rows, virtualizes, MAX_WRAPPERS};
 use sync::RowKey;
 
-pub(crate) use patch::sync_patch;
+pub(crate) use patch::{sync_patch, sync_set};
 pub(crate) use sync::sync;
 
 use std::cell::Cell;

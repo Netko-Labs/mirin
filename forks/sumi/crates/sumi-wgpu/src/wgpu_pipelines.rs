@@ -9,6 +9,7 @@
 //! alpha mode it draws to; the shader modules and bind group layouts are
 //! made once per context.
 
+use crate::wgpu_raw::Pipeline;
 use crate::wgpu_renderer::WgpuBindGroupLayouts;
 use parking_lot::Mutex;
 use std::sync::{Arc, OnceLock};
@@ -151,14 +152,14 @@ pub(crate) struct WgpuPipelines {
     layouts: Arc<WgpuBindGroupLayouts>,
     shaders: Arc<Shaders>,
     key: PipelineKey,
-    quads: OnceLock<wgpu::RenderPipeline>,
-    opaque_quads: OnceLock<wgpu::RenderPipeline>,
-    shadows: OnceLock<wgpu::RenderPipeline>,
-    path_tiles: OnceLock<wgpu::RenderPipeline>,
-    underlines: OnceLock<wgpu::RenderPipeline>,
-    mono_sprites: OnceLock<wgpu::RenderPipeline>,
-    subpixel_sprites: OnceLock<Option<wgpu::RenderPipeline>>,
-    poly_sprites: OnceLock<wgpu::RenderPipeline>,
+    quads: OnceLock<Pipeline>,
+    opaque_quads: OnceLock<Pipeline>,
+    shadows: OnceLock<Pipeline>,
+    path_tiles: OnceLock<Pipeline>,
+    underlines: OnceLock<Pipeline>,
+    mono_sprites: OnceLock<Pipeline>,
+    subpixel_sprites: OnceLock<Option<Pipeline>>,
+    poly_sprites: OnceLock<Pipeline>,
 }
 
 impl WgpuPipelines {
@@ -172,13 +173,13 @@ impl WgpuPipelines {
         premultiplies(self.key.alpha_mode)
     }
 
-    pub fn quads(&self) -> &wgpu::RenderPipeline {
+    pub fn quads(&self) -> &Pipeline {
         self.quads
             .get_or_init(|| self.build_color("quads", "vs_quad", "fs_quad", false, self.module()))
     }
 
     /// The opaque pass: no blending, and the one pipeline that writes depth.
-    pub fn opaque_quads(&self) -> &wgpu::RenderPipeline {
+    pub fn opaque_quads(&self) -> &Pipeline {
         self.opaque_quads.get_or_init(|| {
             self.build(
                 "opaque_quads",
@@ -197,7 +198,7 @@ impl WgpuPipelines {
         })
     }
 
-    pub fn path_tiles(&self) -> &wgpu::RenderPipeline {
+    pub fn path_tiles(&self) -> &Pipeline {
         self.path_tiles.get_or_init(|| {
             self.build(
                 "path_tiles",
@@ -212,13 +213,13 @@ impl WgpuPipelines {
         })
     }
 
-    pub fn shadows(&self) -> &wgpu::RenderPipeline {
+    pub fn shadows(&self) -> &Pipeline {
         self.shadows.get_or_init(|| {
             self.build_color("shadows", "vs_shadow", "fs_shadow", false, self.module())
         })
     }
 
-    pub fn underlines(&self) -> &wgpu::RenderPipeline {
+    pub fn underlines(&self) -> &Pipeline {
         self.underlines.get_or_init(|| {
             self.build_color(
                 "underlines",
@@ -230,7 +231,7 @@ impl WgpuPipelines {
         })
     }
 
-    pub fn mono_sprites(&self) -> &wgpu::RenderPipeline {
+    pub fn mono_sprites(&self) -> &Pipeline {
         self.mono_sprites.get_or_init(|| {
             self.build_color(
                 "mono_sprites",
@@ -242,7 +243,7 @@ impl WgpuPipelines {
         })
     }
 
-    pub fn poly_sprites(&self) -> &wgpu::RenderPipeline {
+    pub fn poly_sprites(&self) -> &Pipeline {
         self.poly_sprites.get_or_init(|| {
             self.build_color(
                 "poly_sprites",
@@ -255,7 +256,7 @@ impl WgpuPipelines {
     }
 
     /// None without dual-source blending (the caller draws mono sprites).
-    pub fn subpixel_sprites(&self) -> Option<&wgpu::RenderPipeline> {
+    pub fn subpixel_sprites(&self) -> Option<&Pipeline> {
         self.subpixel_sprites
             .get_or_init(|| {
                 if !self.dual_source_blending() {
@@ -351,7 +352,7 @@ impl WgpuPipelines {
         fs_entry: &str,
         textured: bool,
         module: &wgpu::ShaderModule,
-    ) -> wgpu::RenderPipeline {
+    ) -> Pipeline {
         self.build(
             name,
             vs_entry,
@@ -378,55 +379,56 @@ impl WgpuPipelines {
         color_target: wgpu::ColorTargetState,
         depth_write_enabled: bool,
         module: &wgpu::ShaderModule,
-    ) -> wgpu::RenderPipeline {
+    ) -> Pipeline {
         let started = std::time::Instant::now();
         let mut bind_group_layouts = vec![Some(&self.layouts.globals), Some(data_layout)];
         bind_group_layouts.extend(texture_layout.map(Some));
-        let pipeline_layout = self
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(&format!("{name}_layout")),
-                bind_group_layouts: &bind_group_layouts,
-                immediate_size: 0,
-            });
+        let pipeline = Pipeline::new(|| {
+            let pipeline_layout =
+                self.device
+                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(&format!("{name}_layout")),
+                        bind_group_layouts: &bind_group_layouts,
+                        immediate_size: 0,
+                    });
 
-        let pipeline = self
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(name),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some(vs_entry),
-                    buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(fs_entry),
-                    targets: &[Some(color_target)],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    unclipped_depth: false,
-                    conservative: false,
-                },
-                depth_stencil: self.key.depth.then(|| wgpu::DepthStencilState {
-                    format: crate::wgpu_renderer::DEPTH_FORMAT,
-                    depth_write_enabled: Some(depth_write_enabled),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            self.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some(vs_entry),
+                        buffers: &[],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some(fs_entry),
+                        targets: &[Some(color_target)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleStrip,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        unclipped_depth: false,
+                        conservative: false,
+                    },
+                    depth_stencil: self.key.depth.then(|| wgpu::DepthStencilState {
+                        format: crate::wgpu_renderer::DEPTH_FORMAT,
+                        depth_write_enabled: Some(depth_write_enabled),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        });
         log::info!(
             target: "mirin::startup",
             "pipeline {name} built in {:.1}ms",

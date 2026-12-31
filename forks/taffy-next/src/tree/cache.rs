@@ -271,7 +271,8 @@ impl Cache {
             }
             RunMode::ComputeSize => {
                 for (index, entry) in self.measure_entries.iter().enumerate() {
-                    let Some(entry) = entry else { continue };
+                    // mirin: the entries fill up in order.
+                    let Some(entry) = entry else { break };
                     if entry.key.kd_available_space == key.kd_available_space
                         && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
                         && (entry.key.x_axis_parent_size() == key.x_axis_parent_size())
@@ -296,6 +297,11 @@ impl Cache {
     /// mirin: `store`, with the width above which the result holds at any
     /// other width (`get_stretched`), when the flexbox algorithm found one.
     pub fn store_stretchable(&mut self, input: &LayoutInput, layout_output: LayoutOutput, stretch: Option<f32>) {
+        self.store_output(input, &layout_output, stretch);
+    }
+
+    /// mirin: `store_stretchable`, which copies only what it keeps.
+    pub(crate) fn store_output(&mut self, input: &LayoutInput, layout_output: &LayoutOutput, stretch: Option<f32>) {
         if input.run_mode == RunMode::PerformHiddenLayout {
             return;
         }
@@ -312,7 +318,7 @@ impl Cache {
         match input.run_mode {
             RunMode::PerformLayout => {
                 self.is_empty = false;
-                self.final_layout_entry = Some(CacheEntry { key, content: layout_output, stretch })
+                self.final_layout_entry = Some(CacheEntry { key, content: layout_output.clone(), stretch })
             }
             RunMode::ComputeSize => {
                 // Measure entries only store the size, and cache hits are reconstructed with

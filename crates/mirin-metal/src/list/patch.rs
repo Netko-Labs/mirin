@@ -18,6 +18,17 @@ pub(crate) fn sync_patch(
     }
 }
 
+/// The nodes at `slots` were set, and nothing else changed.
+pub(crate) fn sync_set(
+    lists: &mut HashMap<String, VirtualList>,
+    doc: &Document,
+    slots: &[Vec<usize>],
+) {
+    if sync_rows(lists, doc, slots).is_none() {
+        sync(lists, doc, None);
+    }
+}
+
 struct Update<'a> {
     id: &'a str,
     changed: Vec<usize>,

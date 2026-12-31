@@ -205,6 +205,13 @@ impl EntityMap {
         );
     }
 
+    /// mirin: whether something still holds `entity`.
+    pub(crate) fn is_held(&self, entity: EntityId) -> bool {
+        let ref_counts = self.ref_counts.read();
+        let count = ref_counts.counts.get(entity);
+        count.is_some_and(|count| count.load(SeqCst) > 0)
+    }
+
     /// Records entities accessed by a reused draw. Entities released since it
     /// recorded them are skipped, because the window would otherwise subscribe
     /// to them again after `App` has cleaned up their subscriptions, and

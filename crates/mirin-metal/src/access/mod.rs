@@ -26,6 +26,8 @@
 mod act;
 mod follow;
 mod fragment;
+#[cfg(test)]
+pub(crate) mod kept_check;
 #[cfg(target_os = "linux")]
 mod linux;
 mod names;

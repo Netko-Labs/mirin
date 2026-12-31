@@ -1,12 +1,15 @@
 //! The layout map: what is painted where, what left, and which places it
 //! says changed.
 
+// conventions: >300 lines — one map against the one before it; split when next touched
+
 mod old;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sumi::{point, px, size, Bounds, Pixels};
 
+use super::state::PRUNE_EVERY;
 use super::{Frame, LayoutMap, Placed};
 use old::OldMap;
 
@@ -280,7 +283,7 @@ fn any_run_of_frames_paints_what_the_old_map_did() {
     };
     let mut rng = Rng(11);
     let mut quiet = 0;
-    for frame in 0..3000 {
+    for frame in 0..10 * PRUNE_EVERY {
         for _ in 0..rng.below(3) {
             let (group, node) = (rng.below(model.groups.len()), rng.below(model.nodes.len()));
             match rng.below(6) {
@@ -350,4 +353,61 @@ fn a_node_moved_with_its_group_is_where_laying_it_out_there_puts_it() {
             }
         }
     }
+}
+
+/// What a drawing given up recorded is as if it never was: a watcher hears
+/// of the place the whole frame after gives, if that is another.
+#[test]
+fn what_was_held_and_given_up_is_taken_back() {
+    let layout = LayoutMap::default();
+    layout.begin_frame();
+    layout.record("a", at(0.), None);
+    layout.end_frame();
+    let place = || layout.bounds("a").map(|bounds| f32::from(bounds.origin.x));
+
+    layout.hold();
+    assert!(layout.record("a", at(5.), None) && layout.tells_later("a"));
+    assert!(layout.record("new", at(5.), None) && layout.tells_later("new"));
+    assert!(layout.release(false).is_empty());
+    assert!(!layout.tells_later("a"));
+    assert_eq!((place(), layout.bounds("new")), (Some(0.), None));
+
+    layout.begin_frame();
+    assert!(!layout.record("a", at(0.), None));
+    assert!(layout.record("new", at(5.), None));
+    layout.end_frame();
+
+    layout.hold();
+    assert!(layout.record("a", at(5.), None) && layout.tells_later("a"));
+    assert_eq!(layout.release(true).len(), 1);
+    assert_eq!(place(), Some(5.));
+}
+
+/// Drawings laid over a frame are part of it: a subtree one of them visited
+/// goes along when a later one moves only what it is in.
+#[test]
+fn what_a_drawing_over_visited_moves_with_a_later_one() {
+    let layout = LayoutMap::default();
+    let origin = |x: f32| at(x).origin;
+    layout.begin_frame();
+    layout.touch_group(1, None, origin(0.), true);
+    layout.touch_group(2, Some(1), origin(10.), true);
+    layout.record("inner", at(15.), Some(2));
+    layout.end_frame();
+    let place = || {
+        layout
+            .bounds("inner")
+            .map(|bounds| f32::from(bounds.origin.x))
+    };
+
+    layout.hold();
+    layout.touch_group(1, None, origin(100.), true);
+    layout.touch_group(2, Some(1), origin(110.), false);
+    layout.release(true);
+    assert_eq!(place(), Some(115.));
+
+    layout.hold();
+    layout.touch_group(1, None, origin(200.), false);
+    layout.release(true);
+    assert_eq!(place(), Some(215.));
 }

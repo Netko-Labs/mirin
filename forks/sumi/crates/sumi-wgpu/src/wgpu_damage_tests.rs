@@ -1,9 +1,11 @@
+// conventions: >300 lines — one set of dice, primitives and tiles for every random window; split when next touched
+
 use super::*;
 use std::borrow::Cow;
 use sumi::{
     AtlasKey, AtlasTile, BorderStyle, ContentMask, Corners, DevicePixels, Edges, Hsla, ImageId,
-    PathBuilder, PlatformHeadlessRenderer as _, Primitive, RenderImageParams, Scene, point, px,
-    size,
+    PathBuilder, PlatformHeadlessRenderer as _, Primitive, RenderImageParams, Scene, Size, point,
+    px, size,
 };
 
 fn area(left: u32, top: u32, right: u32, bottom: u32) -> Area {
@@ -221,6 +223,8 @@ fn image_tile(
     shade: u8,
 ) -> anyhow::Result<AtlasTile> {
     let size = size(DevicePixels(16), DevicePixels(16));
+    // Up to its edges: tiles lie side by side, and a scaled sprite shows
+    // nothing of what its tile's neighbour holds, now or later.
     let pixels = (0..16 * 16).flat_map(|pixel| [pixel as u8, shade, 255 - pixel as u8, 255]);
     let mut build = || Ok(Some((size, Cow::Owned(pixels.clone().collect()))));
     let tile = renderer
@@ -249,7 +253,7 @@ fn a_window_painted_in_parts_looks_as_one_painted_whole() -> anyhow::Result<()> 
         // Past the quads that bring a depth buffer in later rounds.
         let count = [6, 40, 400][round % 3];
         let mut drawn: Vec<_> = (0..count).map(|_| dice.primitive(&tiles)).collect();
-        for frame in 0..40 {
+        for frame in 0..60 {
             for _ in 0..dice.roll(3) {
                 let at = dice.roll(drawn.len());
                 match dice.roll(4) {
@@ -266,7 +270,7 @@ fn a_window_painted_in_parts_looks_as_one_painted_whole() -> anyhow::Result<()> 
                 let id = round * 10 + dice.roll(3);
                 for renderer in [&parts, &whole] {
                     renderer.sprite_atlas().remove(&image_key(id));
-                    image_tile(renderer, id, frame as u8 * 6)?;
+                    image_tile(renderer, id, frame as u8 * 4)?;
                 }
             }
             let mut scene = Scene::default();
@@ -274,11 +278,128 @@ fn a_window_painted_in_parts_looks_as_one_painted_whole() -> anyhow::Result<()> 
                 scene.insert_primitive(primitive.clone());
             }
             scene.finish();
+            // Unread, so the frames after it do not wait for the GPU.
+            if dice.roll(3) > 0 {
+                parts.render_scene(&scene, image_size)?;
+                continue;
+            }
             let expected = whole.render_scene_to_image(&scene, image_size)?;
             let painted = parts.render_scene_to_image(&scene, image_size)?;
             let mut pixels = painted.enumerate_pixels();
             let wrong = pixels.find(|(x, y, pixel)| expected.get_pixel(*x, *y) != *pixel);
             assert!(wrong.is_none(), "round {round}, frame {frame}: {wrong:?}");
+        }
+    }
+    assert_eq!(whole.direct_frames, 0);
+    if parts.draws_directly() {
+        let directly = parts.direct_frames;
+        assert!(directly > 100, "{directly} frames went round wgpu");
+    }
+    Ok(())
+}
+
+/// Two windows that share a device and a queue each draw their own frames,
+/// unread ones in between: of other sizes, with more to write than one
+/// `vkCmdUpdateBuffer` takes, and with images that go without another in
+/// their place. Each looks as one painted whole by wgpu.
+#[cfg(target_os = "linux")]
+#[test]
+fn windows_that_change_size_and_lose_images_look_as_ones_painted_whole() -> anyhow::Result<()> {
+    struct Window {
+        parts: crate::WgpuHeadlessRenderer,
+        whole: crate::WgpuHeadlessRenderer,
+        drawn: Vec<Primitive>,
+        tiles: Vec<AtlasTile>,
+        next_image: usize,
+        size: Size<DevicePixels>,
+    }
+    let mut dice = Dice(std::env::var("DICE").map_or(11, |seed| seed.parse().unwrap()));
+    let mut windows = Vec::new();
+    for count in [30, 1500] {
+        let mut window = Window {
+            parts: crate::WgpuHeadlessRenderer::new()?,
+            whole: crate::WgpuHeadlessRenderer::new()?,
+            drawn: Vec::new(),
+            tiles: Vec::new(),
+            next_image: 3,
+            size: size(DevicePixels(120), DevicePixels(80)),
+        };
+        window.whole.paint_whole();
+        for id in 0..3 {
+            window.tiles.push(image_tile(&window.parts, id, 40)?);
+            image_tile(&window.whole, id, 40)?;
+        }
+        window.drawn = (0..count).map(|_| dice.primitive(&window.tiles)).collect();
+        windows.push(window);
+    }
+    for frame in 0..500 {
+        let window = &mut windows[dice.roll(2)];
+        let Window {
+            parts,
+            whole,
+            drawn,
+            tiles,
+            ..
+        } = window;
+        match dice.roll(24) {
+            0 => {
+                let [width, height] = [100 + dice.roll(40), 60 + dice.roll(40)];
+                window.size = size(DevicePixels(width as i32), DevicePixels(height as i32));
+            }
+            // The frames after it still draw with the tile, as a kept view does.
+            1 => {
+                let id = window.next_image - 1 - dice.roll(3);
+                for renderer in [&*parts, &*whole] {
+                    renderer.sprite_atlas().remove(&image_key(id));
+                }
+            }
+            2 => {
+                let id = window.next_image;
+                window.next_image += 1;
+                tiles.push(image_tile(parts, id, frame as u8)?);
+                image_tile(whole, id, frame as u8)?;
+            }
+            3 => {
+                for _ in 0..drawn.len() / 2 {
+                    let at = dice.roll(drawn.len());
+                    drawn[at] = dice.primitive(tiles);
+                }
+            }
+            4 => drawn.truncate(drawn.len() - drawn.len() / 10),
+            5 => drawn.extend((0..drawn.len() / 9).map(|_| dice.primitive(tiles))),
+            _ => {
+                let at = dice.roll(drawn.len());
+                drawn[at] = dice.primitive(tiles);
+            }
+        }
+        let mut scene = Scene::default();
+        for primitive in &*drawn {
+            scene.insert_primitive(primitive.clone());
+        }
+        scene.finish();
+        if dice.roll(4) > 0 {
+            parts.render_scene(&scene, window.size)?;
+            continue;
+        }
+        let expected = whole.render_scene_to_image(&scene, window.size)?;
+        let painted = parts.render_scene_to_image(&scene, window.size)?;
+        let pixels = painted.enumerate_pixels();
+        let wrong: Vec<_> = pixels
+            .map(|(x, y, pixel)| (x, y, *pixel, *expected.get_pixel(x, y)))
+            .filter(|(_, _, painted, expected)| painted != expected)
+            .collect();
+        let (quads, count) = (scene.quads.len(), wrong.len());
+        assert_eq!(
+            count,
+            0,
+            "frame {frame}, {quads} quads: {:?}",
+            &wrong[..count.min(6)]
+        );
+    }
+    for window in &windows {
+        if window.parts.draws_directly() {
+            let directly = window.parts.direct_frames;
+            assert!(directly > 100, "{directly} frames went round wgpu");
         }
     }
     Ok(())

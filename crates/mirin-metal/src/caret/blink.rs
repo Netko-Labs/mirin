@@ -27,6 +27,7 @@
 //! while an input method composes, and under a check (whose frames must
 //! settle), the caret is steady. A host that does this says
 //! `"caretBlink":true` in its `protocol` line.
+// conventions: >300 lines — the cycle and who restarts it are one state; split when next touched
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
@@ -210,6 +211,8 @@ pub(crate) struct Blink {
     since: Option<Instant>,
     /// What the caret drawn this frame needs next.
     next: Option<Next>,
+    /// Whether this frame drew the fields around it anew, caret or none.
+    is_known: bool,
 }
 
 impl Blink {
@@ -217,6 +220,7 @@ impl Blink {
     pub(crate) fn begin(&mut self) {
         self.this_frame = None;
         self.next = None;
+        self.is_known = false;
     }
 
     /// A key came in, or a press in a field: steady, and blinking again later.
@@ -231,6 +235,7 @@ impl Blink {
             self.since = Some(now);
         }
         self.this_frame = Some(place);
+        self.is_known = true;
         let since = *self.since.get_or_insert(now);
         let (opacity, next) = opacity(now.saturating_duration_since(since), mode);
         self.next = Some(match next {
@@ -244,6 +249,17 @@ impl Blink {
             alpha: opacity,
             fading_since: matches!(next, Next::FadeUntil(_)).then_some(since),
         }
+    }
+
+    /// The fields where it was last drawn are drawn anew.
+    pub(crate) fn look(&mut self) {
+        self.is_known = true;
+    }
+
+    /// Whether this frame says if a caret shows: one that draws other parts
+    /// of the window over the last leaves it as it was.
+    pub(crate) fn is_known(&self) -> bool {
+        self.is_known
     }
 
     /// The frame is built: what the caret needs next (delays from now).

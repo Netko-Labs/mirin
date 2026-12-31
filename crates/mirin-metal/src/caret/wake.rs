@@ -47,7 +47,9 @@ impl Wake {
             }
             looks_at.set(None);
             // The window may be gone by then: nothing to render.
-            let _ = this.update(cx, |_, cx| cx.notify());
+            let _ = this.update(cx, |view, cx| {
+                crate::retain::over::draw_live(view.caret_in, cx)
+            });
         }));
     }
 

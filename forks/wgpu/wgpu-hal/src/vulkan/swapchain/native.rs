@@ -679,6 +679,7 @@ impl Swapchain for NativeSwapchain {
 
         let suboptimal = {
             profiling::scope!("vkQueuePresentKHR");
+            let _exclusive = queue.exclusive.lock(); // mirin:
             unsafe { self.functor.queue_present(queue.raw, &vk_info) }.map_err(|error| {
                 match error {
                     vk::Result::ERROR_OUT_OF_DATE_KHR => crate::SurfaceError::Outdated,
@@ -712,6 +713,13 @@ impl Swapchain for NativeSwapchain {
 impl NativeSwapchain {
     pub(crate) fn as_raw(&self) -> vk::SwapchainKHR {
         self.raw
+    }
+
+    /// mirin: see `Surface::forget_submissions`.
+    pub(crate) fn forget_submissions(&mut self) {
+        for semaphore in &self.acquire_semaphores {
+            semaphore.lock().set_used_fence_value(0);
+        }
     }
 
     pub fn set_next_present_time(&mut self, present_timing: vk::PresentTimeGOOGLE) {

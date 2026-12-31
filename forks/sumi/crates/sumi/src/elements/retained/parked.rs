@@ -15,6 +15,8 @@
 //! What is kept is bounded ([`BUDGET`]): past it, the drawings parked
 //! longest ago are dropped, and those subtrees are drawn anew, as before.
 
+// conventions: >300 lines — the parked drawings and their budget; split when next touched
+
 use std::{
     any::TypeId,
     cell::{Cell, RefCell},
@@ -26,7 +28,7 @@ use std::{
 use crate::{
     Bounds, ContentMask, GlobalElementId, Hitbox, PaintIndex, Pixels, PrepaintStateIndex, Window,
     key_dispatch::DispatchNode,
-    scene::PaintOperation,
+    scene::ParkedPieces,
     text_system::ParkedLayouts,
     window::{AnyMouseListener, CursorStyleRequest, MaskId, MaskNode},
 };
@@ -65,7 +67,7 @@ pub(crate) struct Parked {
     masks: [Vec<MaskNode>; 2],
     hitbox_masks: Vec<MaskId>,
     dispatch: Vec<DispatchNode>,
-    operations: Vec<PaintOperation>,
+    operations: ParkedPieces,
     mouse_listeners: Vec<Option<AnyMouseListener>>,
     cursor_styles: Vec<CursorStyleRequest>,
     #[cfg(any(test, feature = "test-support"))]
@@ -146,11 +148,7 @@ impl Window {
         let hitboxes = prepaint.start.hitboxes_index..prepaint.end.hitboxes_index;
         let operations = paint.start.scene_index..paint.end.scene_index;
         let listeners = paint.start.mouse_listeners_index..paint.end.mouse_listeners_index;
-        // mirin: a single operation may own a whole row of glyphs.
-        let drawings = self.rendered_frame.scene.paint_operations[operations.clone()]
-            .iter()
-            .map(PaintOperation::parking_cost)
-            .sum::<usize>();
+        let drawings = self.rendered_frame.scene.parking_cost(operations.clone());
         let cost = hitboxes.len() + drawings + listeners.len();
         if cost > BUDGET / 2 {
             return None;
@@ -209,16 +207,7 @@ impl Window {
             dispatch: frame
                 .dispatch_tree
                 .park_nodes(prepaint.start.dispatch_tree_index..prepaint.end.dispatch_tree_index),
-            operations: frame.scene.paint_operations[operations]
-                .iter()
-                .map(|operation| {
-                    let mut operation = operation.clone();
-                    if let Some(id) = operation.mask_id_mut() {
-                        *id = relative(*id, &segments[1]);
-                    }
-                    operation
-                })
-                .collect(),
+            operations: frame.scene.park(operations, &segments[1]),
             mouse_listeners: frame.mouse_listeners[listeners]
                 .iter_mut()
                 .map(Option::take)
@@ -311,12 +300,8 @@ impl Window {
                 given: node.given,
                 parent: absolute(node.parent, start),
             }));
-        for operation in &mut parked.operations {
-            if let Some(id) = operation.mask_id_mut() {
-                *id = absolute(*id, start);
-            }
-        }
-        frame.scene.paint_operations.append(&mut parked.operations);
+        let operations = std::mem::take(&mut parked.operations);
+        frame.scene.unpark(operations, start);
         #[cfg(any(test, feature = "test-support"))]
         frame.debug_bounds_records.append(&mut parked.debug_bounds);
         frame.mouse_listeners.append(&mut parked.mouse_listeners);
