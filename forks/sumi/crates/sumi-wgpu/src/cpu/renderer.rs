@@ -136,13 +136,19 @@ impl CpuRenderer {
         let shown = shown.filter(|(known, _)| *known != buffer && Some(*known) == self.painted);
         let painted = match shown {
             Some((_, pixels)) => {
-                if missed != self.change {
+                // A move counted as the whole window still leaves what is around it.
+                let is_all_painted =
+                    missed == self.change && (self.moved.is_none() || missed != Change::Whole);
+                let copied = self.moved.map(|moving| moving.copied()).unwrap_or_default();
+                if !is_all_painted {
                     for rect in missed.rects(bounds) {
-                        canvas.copy_from(pixels, rect);
+                        for rect in rect.minus(copied) {
+                            canvas.copy_from(pixels, rect);
+                        }
                     }
                 }
                 if let Some(moving) = self.moved {
-                    canvas.copy_moved_from(pixels, moving.copied(), moving.by);
+                    canvas.copy_moved_from(pixels, copied, moving.by);
                 }
                 &self.painting
             }
