@@ -38,6 +38,8 @@ repository unless a deeper entry file overrides them.
   `mirin-metal-host` binary, with its own Cargo lockfile, tests and examples.
 - `packages/metal` is `@mirinjs/metal`, the React renderer, host
   transport and `mirin-metal run` launcher. It includes demos and benchmarks.
+- `packages/metal-host` is `@mirinjs/metal-host`, the prebuilt host for each
+  platform. Its version is the crate's.
 - `packages/metal-ui` is `@mirinjs/metal-ui`, unstyled UI parts,
   behaviors, theme, Tailwind support, icons and a gallery.
 - `forks/sumi` is the engine workspace. The other forks support the host and

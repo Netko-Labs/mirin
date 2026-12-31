@@ -1,0 +1,16 @@
+{
+  "name": "@mirinjs/metal-host",
+  "private": true,
+  "description": "Prebuilt mirin-metal-host binaries: the native window, input and GPU renderer behind @mirinjs/metal.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "bun": ">=1.2.0"
+  }
+}
