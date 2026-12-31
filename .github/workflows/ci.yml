@@ -228,6 +228,16 @@ jobs:
           # Show each maintenance exception and its reason in the job log.
           command-arguments: --warn advisory-ignored advisories
 
+  # Builds only when npm lacks the crate's version, so a pull request that bumps it tries every platform.
+  hosts:
+    name: Hosts
+    needs: [static, metal, windows, security]
+    uses: ./.github/workflows/hosts.yml
+    with:
+      publish: ${{ github.repository == 'Netko-Labs/mirin' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
   publish-libraries:
     name: Publish changed libraries to npm
     needs: [static, metal, windows, security]
