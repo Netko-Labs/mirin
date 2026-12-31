@@ -23,6 +23,8 @@ pub(super) struct Target<'a, 'b> {
     pub(super) scratch: &'a mut Vec<u32>,
     pub(super) coverage: &'a mut Vec<u8>,
     pub(super) stamps: &'a mut Stamps,
+    /// What the clip starts as (`CpuRenderer::set_opaque`).
+    pub(super) ground: u32,
 }
 
 impl Target<'_, '_> {
@@ -73,7 +75,7 @@ fn hides(quad: &Quad) -> bool {
     is_plain(quad) && super::fill::solid(&quad.background).is_some_and(|pixel| pixel >> 24 == 255)
 }
 
-/// Paints `scene` within `target.clip`, which starts transparent.
+/// Paints `scene` within `target.clip`, which starts as `target.ground`.
 pub(super) fn paint(scene: &Scene, target: &mut Target) {
     let clip = target.clip;
     // The topmost opaque quad that covers all of it: what is under it never shows.
@@ -91,7 +93,7 @@ pub(super) fn paint(scene: &Scene, target: &mut Target) {
         for y in clip.top..clip.bottom {
             target
                 .rows
-                .fill(target.canvas.row(y, clip.left, clip.right), 0);
+                .fill(target.canvas.row(y, clip.left, clip.right), target.ground);
         }
     }
     for batch in scene.batches() {

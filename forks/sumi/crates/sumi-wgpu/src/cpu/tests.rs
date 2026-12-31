@@ -187,3 +187,59 @@ fn worst_alone() {
         }
     }
 }
+
+/// Every pixel of `renderer`'s picture of a random scene, from a buffer of garbage.
+fn raw(renderer: &mut CpuRenderer, kind: Kind, seed: u64) -> Vec<u32> {
+    renderer.forget();
+    let atlas: Arc<dyn PlatformAtlas> = renderer.sprite_atlas().clone();
+    let (scene, _) = scene(kind, seed, &*atlas, None);
+    let mut pixels = vec![0x5a5a_5a5a; (WIDTH * HEIGHT) as usize];
+    renderer.frame(&scene, WIDTH as u32, HEIGHT as u32);
+    let mut canvas = Canvas::new(&mut pixels, WIDTH as usize, WIDTH as u32, HEIGHT as u32);
+    renderer.paint(&scene, 1, &mut canvas, None);
+    pixels
+}
+
+#[test]
+fn an_opaque_window_paints_what_xrgb_showed_at_alpha_255() {
+    let (mut clear, mut opaque) = (CpuRenderer::new(), CpuRenderer::new());
+    opaque.set_opaque(true);
+    for (kind, _) in KINDS {
+        for seed in 0..8 {
+            let (under, over) = (raw(&mut clear, kind, seed), raw(&mut opaque, kind, seed));
+            for (at, (clear, opaque)) in under.iter().zip(&over).enumerate() {
+                assert_eq!(opaque >> 24, 255, "{kind:?}, seed {seed}, pixel {at}");
+                assert_eq!(
+                    clear & 0xff_ffff,
+                    opaque & 0xff_ffff,
+                    "{kind:?}, seed {seed}, pixel {at}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_turned_clear_copies_nothing_from_its_opaque_buffer() {
+    let mut renderer = CpuRenderer::new();
+    renderer.set_opaque(true);
+    let scene = sumi::Scene::default();
+    let size = (WIDTH * HEIGHT) as usize;
+    let (mut first, mut second) = (vec![0u32; size], vec![0x5a5a_5a5a; size]);
+    renderer.frame(&scene, WIDTH as u32, HEIGHT as u32);
+    renderer.paint(
+        &scene,
+        1,
+        &mut Canvas::new(&mut first, WIDTH as usize, WIDTH as u32, HEIGHT as u32),
+        None,
+    );
+    assert!(first.iter().all(|&pixel| pixel == 0xff00_0000));
+    renderer.set_opaque(false);
+    renderer.frame(&scene, WIDTH as u32, HEIGHT as u32);
+    let mut canvas = Canvas::new(&mut second, WIDTH as usize, WIDTH as u32, HEIGHT as u32);
+    renderer.paint(&scene, 2, &mut canvas, Some((1, &first)));
+    assert!(
+        second.iter().all(|&pixel| pixel == 0),
+        "glass shows through a clear window"
+    );
+}
