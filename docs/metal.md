@@ -1565,6 +1565,28 @@ Radeon 890M with Mesa RADV:
   This is for Vulkan on Linux; GL paints whole frames.
   `MIRIN_METAL_WHOLE_FRAMES=1` paints whole frames, to see whether a wrong
   pixel comes from here.
+- **Without a GPU the processor paints.** Where no DRM render node
+  (`/dev/dri/renderD*`) has a kernel driver that a Vulkan driver draws on
+  (`render_node.rs`: amdgpu, i915, xe, nouveau, nvidia-drm and the Arm ones;
+  virtio_gpu only with what Venus needs; vgem, simpledrm and the like
+  never), a Wayland window is painted by `sumi-wgpu`'s
+  `cpu/` straight into `wl_shm` buffers, only where the frame changed and
+  per buffer where it missed frames; Vulkan, lavapipe and LLVM never load.
+  It ports `shaders.wgsl` (quads, shadows, sprites, paths, underlines),
+  with row loops built for AVX2 and SSE2 and chosen at run time. A scroll
+  (most quads of a content mask moved by the same whole pixels) is copied
+  from the shown buffer, moved, and only what came into view or changed is
+  painted (`cpu/moves.rs`; `cpu/tests/scroll.rs` holds it to painting the
+  frame whole, pixel for pixel). A window
+  that is sent another process's dmabuf (an embed's GPU frame) moves to the
+  GPU renderer, lavapipe there, once, and the log says so; an embed that
+  sends mapped frames stays with the processor, and so does its text, in
+  grays whatever `MIRIN_METAL_TEXT` asks.
+  `MIRIN_METAL_CPU_PAINT=1` forces it and `=0` forbids it. Its pictures
+  are held to lavapipe's by `cpu/tests.rs` (±2 of 255; ±3 for stretched
+  glyphs and stacked translucent paths). In the race app without a GPU,
+  instructions per action fell from 52 to 5.7 M typing, 194 to 21 M
+  scrolling the wall and 259 to 125 M switching tabs.
 - **A frame that needs nothing new goes round wgpu.** When everything it draws
   with exists already and nothing is uploaded, `sumi-wgpu` records the same
   draws straight into Vulkan (`wgpu_direct.rs`, and `DirectFrames` in
@@ -4332,7 +4354,13 @@ Where it went, and what changed (fork changes in `forks/gpui/MIRIN.md` and
   counter's start and 1.7 MB after the browser's. Other targets skip
   the frame counter, timer and background task entirely. The
   [idle test](../crates/mirin-metal/src/window/idle_tests.rs) checks
-  both the first frame and a redraw after a quiet spell.
+  both the first frame and a redraw after a quiet spell. A deferred host,
+  which draws nothing until it opens, trims once three seconds after its
+  start (2026-12-30). Before the engine starts, the host also sets glibc to
+  two arenas and a fixed 128 KB mmap threshold (`idle::shape_heap`; a
+  `GLIBC_TUNABLES` with malloc settings wins). The race app's host then
+  ends at 69.4 MB dirty, against 75.9, with no more instructions an action
+  (no GPU, two rounds each).
 - **The rest of the start.** The compose table (~2 ms) is read at the first
   key press. Where the session doesn't set `VK_LOADER_DRIVERS_SELECT`
   (Dashi's does), the probe of the Vulkan loader finding above cost 18 ms of
@@ -4400,6 +4428,17 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test                      # headless: GPUI's test platform, no display
 ```
+
+A host to ship, such as a cloud image's, builds with
+`RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relocs" cargo build --locked
+--profile dist --bin mirin-metal-host` (fat LTO, one codegen unit; ~4 min
+on 24 cores against 1.4 for release). Without a GPU it was 30.8 to 24.6 MB
+stripped and opened in 151 against 182–200 ms, with the same instructions
+per action within the bench's noise (2026-12-30). `panic = "abort"` would
+take 3 MB more but stays out: a native menu's event catches a panic
+(`desktop/tray.rs`). For the edit loop, `CARGO_INCREMENTAL=1` rebuilds a
+release host after a one-line change in 4.9 s against 15.7, and the host
+it makes measured as fast.
 
 The engine and the forks live at the repository root (`forks/sumi`, `forks/taffy-next`,
 `forks/wgpu`, `forks/gpu-allocator`, `forks/accesskit_unix`,

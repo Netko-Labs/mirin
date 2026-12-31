@@ -582,7 +582,7 @@ As they are in `forks/sumi/crates` since step 3 (a package is named with
 | `sumi` | `gpui` | Retention becomes the frame (step 4). The persistent layout tree is the only layout tree. The inspector, hot reload, screen capture and `http_client` are gone; actions and keymaps stay until step 4 (section 7). |
 | `sumi-macros` | `gpui_macros` | The derive and attribute macros, without the bench and inspector ones. |
 | `sumi-util`, `sumi-shared-string` | `gpui_util`, `gpui_shared_string` | Unchanged. |
-| `sumi-wgpu` | `gpui_wgpu` | Vulkan on Linux. Our memory and startup work (2 MiB blocks, pipelines on first use, no indirect validation) is in it. No web arm. |
+| `sumi-wgpu` | `gpui_wgpu` | Vulkan on Linux. Our memory and startup work (2 MiB blocks, pipelines on first use, no indirect validation) is in it. Without a GPU, `cpu/` paints the same scene on the processor (`docs/metal.md`, Linux). No web arm. |
 | `sumi-apple` | `gpui_apple` | The Metal renderer and CoreText, for macOS. |
 | `sumi-linux` | `gpui_linux` | Wayland first, X11 behind its feature. `dashi` module and feature. No keyring, notifications, file-chooser or OpenURI portal, and no accessibility adapter of its own (Metal publishes its tree). |
 | `sumi-macos`, `sumi-windows` | `gpui_macos`, `gpui_windows` | Close to upstream. |
@@ -1031,6 +1031,16 @@ same objects are then allocated on the main thread, in the heap everything
 else reuses. A host kept warm without it is 18 MB, since it has loaded no
 driver, which is the 40 MB a warm host exists to have ready. The
 preparation stays: it is 20 ms of a start.
+
+Where software Vulkan is all there is (a cloud VM, lavapipe), it is skipped
+(2026-12-30): `prepare` keeps hardware adapters only and readied nothing,
+but loading the drivers had mapped lavapipe's LLVM, which never unloads.
+A host kept warm went from 6.8 to 2.8 MB private and 48 to 24 MB RSS (four
+hosts, two rounds, no GPU). It counts as software when the chosen driver
+files or `VK_LOADER_DRIVERS_SELECT` name only lavapipe, or when there is
+no render node and no NVIDIA device; a cloud image should set
+`VK_DRIVER_FILES` to lavapipe's manifest, as its virtio GPU has a render
+node but no 3D.
 
 What was cheap, and is done: **the subpixel shaders are parsed ahead only
 for a host that asked for subpixel text** (`MIRIN_METAL_TEXT=subpixel`).

@@ -5,8 +5,11 @@ mod dashi; // mirin: Dashi's own protocols, behind the `dashi` feature.
 mod display;
 mod drag_icon; // mirin: a file drag's icon.
 mod glass; // mirin: a window's panes of glass, sent with its frame.
+mod painter; // mirin: windows painted by the GPU or, without one, the processor.
 mod popup;
+mod render_node; // mirin: whether a render node is a GPU Vulkan draws on.
 mod serial;
+mod shm; // mirin: the shared memory a window painted by the processor shows.
 mod window;
 
 /// Contains Types for configuring layer_shell surfaces.

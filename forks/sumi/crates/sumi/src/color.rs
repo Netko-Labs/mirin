@@ -810,6 +810,49 @@ impl std::fmt::Debug for Background {
 }
 
 impl Eq for Background {}
+
+/// mirin: what a [`Background`] is, for a renderer without shaders.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(missing_docs)]
+pub enum BackgroundKind {
+    Solid(Hsla),
+    LinearGradient {
+        angle: f32,
+        stops: [LinearColorStop; 2],
+        color_space: ColorSpace,
+    },
+    /// Stripes, their width and gap packed in one number as the shaders take it.
+    PatternSlash {
+        color: Hsla,
+        height: f32,
+    },
+    Checkerboard {
+        color: Hsla,
+        size: f32,
+    },
+}
+
+impl Background {
+    /// mirin: what it is made of.
+    pub fn kind(&self) -> BackgroundKind {
+        match self.tag {
+            BackgroundTag::Solid => BackgroundKind::Solid(self.solid),
+            BackgroundTag::LinearGradient => BackgroundKind::LinearGradient {
+                angle: self.gradient_angle_or_pattern_height,
+                stops: self.colors,
+                color_space: self.color_space,
+            },
+            BackgroundTag::PatternSlash => BackgroundKind::PatternSlash {
+                color: self.solid,
+                height: self.gradient_angle_or_pattern_height,
+            },
+            BackgroundTag::Checkerboard => BackgroundKind::Checkerboard {
+                color: self.solid,
+                size: self.gradient_angle_or_pattern_height,
+            },
+        }
+    }
+}
 impl Default for Background {
     fn default() -> Self {
         Self {

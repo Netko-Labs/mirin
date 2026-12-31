@@ -1,3 +1,4 @@
+// conventions: >300 lines — upstream Zed's renderer with mirin's marked changes; split when next touched
 use crate::wgpu_atlas::Rewritten;
 use crate::wgpu_damage::{Area, Damage, Images};
 use crate::wgpu_instances::{Gpu, Instances};
@@ -1597,6 +1598,13 @@ impl WgpuHeadlessRenderer {
         })
     }
 
+    /// mirin: whether it renders in software (lavapipe), what `cpu`'s
+    /// pictures are held to.
+    #[cfg(test)]
+    pub(crate) fn is_software(&self) -> bool {
+        self.context.adapter.get_info().device_type == wgpu::DeviceType::Cpu
+    }
+
     #[cfg(test)]
     pub(crate) fn draws_directly(&self) -> bool {
         self.core.direct.is_on()
@@ -1937,14 +1945,15 @@ where
     Ok(created)
 }
 
-struct RenderingParameters {
-    gamma_ratios: [f32; 4],
-    grayscale_enhanced_contrast: f32,
+pub(crate) struct RenderingParameters {
+    // mirin: for `cpu`
+    pub(crate) gamma_ratios: [f32; 4],
+    pub(crate) grayscale_enhanced_contrast: f32,
     subpixel_enhanced_contrast: f32,
 }
 
 impl RenderingParameters {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         use std::env;
 
         let gamma = env::var("ZED_FONTS_GAMMA")

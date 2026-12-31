@@ -1043,6 +1043,17 @@ impl PaintedPath {
         self.tiles.curves().len()
     }
 
+    /// mirin: its tiles, their curves (by a tile's `curve_start`) and its
+    /// paint, for a renderer without shaders.
+    pub fn parts(&self) -> (&[PathTile], &[PathCurve], &PathPaint) {
+        (self.tiles.tiles(), self.tiles.curves(), &self.paint)
+    }
+
+    /// mirin: where it is in its scene's order.
+    pub fn order(&self) -> DrawOrder {
+        self.order
+    }
+
     /// mirin: the pixels it may paint.
     pub fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
         self.bounds.intersect(&self.paint.content_mask.bounds)
