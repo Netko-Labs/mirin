@@ -154,6 +154,7 @@ impl DirectFrames {
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(0);
         let semaphore_info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline);
+        // SAFETY: the device is alive, and has timeline semaphores (asked above).
         let done = unsafe { raw.create_semaphore(&semaphore_info, None) }
             .map_err(map_host_device_oom_err)?;
         let mut frames = Self {
@@ -169,12 +170,14 @@ impl DirectFrames {
             follows_core: true,
             has_updates: false,
         };
+        // SAFETY: the family is the one the device was made with.
         frames.pool = unsafe { raw.create_command_pool(&pool_info, None) }
             .map_err(map_host_device_oom_err)?;
         let info = vk::CommandBufferAllocateInfo::default()
             .command_pool(frames.pool)
             .level(vk::CommandBufferLevel::PRIMARY)
             .command_buffer_count(SLOTS as u32);
+        // SAFETY: the pool was just made from this device, and nothing else uses it.
         let commands =
             unsafe { raw.allocate_command_buffers(&info) }.map_err(map_host_device_oom_err)?;
         let slots = commands.into_iter();
@@ -241,6 +244,7 @@ impl DirectFrames {
     pub unsafe fn forget_targets(&mut self) {
         self.settled_depth = vk::ImageView::null();
         for target in self.targets.drain(..) {
+            // SAFETY: made by this device in `target`; the caller says no frame uses them any more.
             unsafe {
                 self.device
                     .raw
@@ -262,6 +266,7 @@ impl DirectFrames {
         self.has_updates = false;
         let info = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        // SAFETY: the GPU is done with this buffer (`ready`), and its pool lets each be reset alone.
         unsafe { self.device.raw.begin_command_buffer(self.commands(), &info) }
             .map_err(map_host_device_oom_err)
     }
@@ -274,6 +279,7 @@ impl DirectFrames {
     ) {
         let none = vk::DependencyFlags::empty();
         let commands = self.commands();
+        // SAFETY: the buffer is recording and outside a pass at every call here, and the images are the pass's.
         unsafe {
             let raw = &self.device.raw;
             raw.cmd_pipeline_barrier(commands, from, to, none, memory, &[], images)
@@ -300,6 +306,7 @@ impl DirectFrames {
         }
         for (index, part) in bytes.chunks(UPDATE_SIZE).enumerate() {
             let offset = offset + (index * UPDATE_SIZE) as u64;
+            // SAFETY: the caller's contract, and no part is over `vkCmdUpdateBuffer`'s limit.
             unsafe {
                 let raw = &self.device.raw;
                 raw.cmd_update_buffer(self.commands(), buffer, offset, part)
@@ -380,6 +387,8 @@ impl DirectFrames {
             .render_area(pass.area)
             .clear_values(&clear[..1 + pass.depth.is_some() as usize]);
         let commands = self.commands();
+        // SAFETY: the buffer is recording; `target` made the pass and framebuffer for
+        // these very images, now in its layouts.
         unsafe {
             let raw = &self.device.raw;
             raw.cmd_set_scissor(commands, 0, &[pass.area]);
@@ -392,6 +401,7 @@ impl DirectFrames {
     ///
     /// - `pass` is the one that was begun.
     pub unsafe fn end_pass(&mut self, pass: &DirectPass) -> Result<(), crate::DeviceError> {
+        // SAFETY: `begin_pass` began one, as the caller says.
         unsafe { self.device.raw.cmd_end_render_pass(self.commands()) };
         let (stage, access) = if pass.after == vk::ImageLayout::PRESENT_SRC_KHR {
             // Presenting waits for a semaphore, which makes the image visible.
@@ -410,6 +420,7 @@ impl DirectFrames {
             .new_layout(pass.after);
         let color = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
         self.barrier((color, stage), &[], &[after]);
+        // SAFETY: the buffer is recording, and its pass was just ended.
         unsafe { self.device.raw.end_command_buffer(self.commands()) }
             .map_err(map_host_device_oom_err)
     }
@@ -443,6 +454,8 @@ impl DirectFrames {
         let info = SemaphoreList::add_to_submit(&mut waits, &mut signals, info, &mut timeline);
         let fence = vk::Fence::null();
         let exclusive = queue.exclusive.lock();
+        // SAFETY: the buffer was ended and is not in flight; the lock is what the queue
+        // asks for, and the semaphores live as long as the swapchain and `self`.
         unsafe { self.device.raw.queue_submit(queue.raw, &[info], fence) }
             .map_err(map_host_device_oom_and_lost_err)?;
         drop(exclusive);
@@ -492,6 +505,7 @@ impl DirectFrames {
             .format(format)
             .subresource_range(whole(vk::ImageAspectFlags::COLOR));
         let raw = &self.device.raw;
+        // SAFETY: the image is alive and of this format, as `begin_pass`'s caller says.
         let view =
             unsafe { raw.create_image_view(&view_info, None) }.map_err(map_host_device_oom_err)?;
         let views = [view, depth];
@@ -501,7 +515,9 @@ impl DirectFrames {
             .width(pass.extent.width)
             .height(pass.extent.height)
             .layers(1);
+        // SAFETY: the views and the pass are of this device, and of the formats the pass was made for.
         let framebuffer = unsafe { raw.create_framebuffer(&info, None) }.map_err(|error| {
+            // SAFETY: just made, and no framebuffer took it.
             unsafe { raw.destroy_image_view(view, None) };
             map_device_oom_err(error)
         })?;
@@ -518,9 +534,11 @@ impl DirectFrames {
 
 impl Drop for DirectFrames {
     fn drop(&mut self) {
-        // An error is a lost device, which uses nothing any more.
-        let _ = self.finish(Duration::from_secs(5));
-        // SAFETY: just finished.
+        // Still busy after so long: left to the device, not freed under the GPU.
+        if let Ok(false) = self.finish(Duration::from_secs(5)) {
+            return;
+        }
+        // SAFETY: every frame is finished, or the device is lost and uses nothing any more.
         unsafe {
             self.forget_targets();
             self.device.raw.destroy_command_pool(self.pool, None);
