@@ -146,7 +146,7 @@ fn a_shadow_painted_by_rows_is_every_pixel_painted_alone() {
                 prepared
                     .blurred
                     .as_ref()
-                    .is_some_and(|blurred| blurred.is_flat(c)),
+                    .is_some_and(|blurred| blurred.is_flat_row(c) || blurred.is_flat_column(c)),
             );
         }
     }
