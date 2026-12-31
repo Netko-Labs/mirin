@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { crateVersion, HOST, parseTarget, publishOrder } from "./lib/host-packages.ts";
 
 const target = parseTarget(Bun.argv[2]);
@@ -14,12 +15,16 @@ try {
     if (name !== HOST && name !== `${HOST}-${target}`) continue;
     const into = join(folder, "node_modules", name);
     mkdirSync(into, { recursive: true });
-    const tar = Bun.spawnSync(["tar", "-xzf", file, "-C", into, "--strip-components=1"], {
-      cwd: out,
+    // Through stdin: Git Bash's tar reads the C: of a Windows path as a remote host.
+    const tar = Bun.spawnSync(["tar", "-xz", "-f", "-", "--strip-components=1"], {
+      cwd: into,
+      stdin: await Bun.file(join(out, file)).bytes(),
     });
     if (tar.exitCode !== 0) throw new Error(tar.stderr.toString());
   }
-  const { hostPath } = await import(join(folder, "node_modules", HOST, "src/index.ts"));
+  const { hostPath } = await import(
+    pathToFileURL(join(folder, "node_modules", HOST, "src/index.ts")).href
+  );
   // Deferred: it announces itself and waits for a tree, without a window.
   const host = Bun.spawn([hostPath(target)], {
     env: { ...process.env, MIRIN_METAL_DEFERRED: "1" },
@@ -41,5 +46,6 @@ try {
     throw new Error(`Expected host ${version}, got ${text.slice(0, 200)}`);
   console.log(`${target} host ${version} installs and starts`);
 } finally {
-  rmSync(folder, { recursive: true, force: true });
+  // Windows can hold the executable for a moment after it exits.
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
