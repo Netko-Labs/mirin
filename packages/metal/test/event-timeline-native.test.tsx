@@ -104,10 +104,15 @@ test.skipIf(!binary)(
       const id = root.nodeId("draft");
       if (!id) throw new Error("Missing draft");
       host.simulate({ kind: "settext", id, text: "private edit" });
-      // Let the host settle both its edit and the driver's new character count.
-      await settle();
-      await settle();
-      const entry = timeline.inspect(root, "draft").find(({ type }) => type === "change");
+      // Both the edit and the driver's new character count have to settle. The
+      // frame is read from stderr, which can trail the settled event on stdout.
+      const change = () => timeline.inspect(root, "draft").find(({ type }) => type === "change");
+      const deadline = Date.now() + 5_000;
+      do {
+        await settle();
+        await settle();
+      } while (!change()?.frame && Date.now() < deadline);
+      const entry = change();
       expect(entry?.nodeId).toBe(id);
       expect(entry?.bounds?.height).toBeGreaterThan(0);
       expect(entry?.frame?.latencyMs).toBeGreaterThanOrEqual(0);
