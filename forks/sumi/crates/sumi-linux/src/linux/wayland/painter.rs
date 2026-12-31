@@ -218,8 +218,13 @@ impl CpuPainter {
         } else {
             wl_shm::Format::Xrgb8888
         };
-        for gone in self.buffers.fit(self.size, format) {
-            self.renderer.forget_buffer(gone);
+        let gone = self.buffers.fit(self.size, format);
+        if !gone.is_empty() {
+            // Another format shows the same scene differently.
+            self.unshown = Change::Whole;
+        }
+        for buffer in gone {
+            self.renderer.forget_buffer(buffer);
         }
         add(&mut self.unshown, change);
         if self.unshown == Change::Nothing {

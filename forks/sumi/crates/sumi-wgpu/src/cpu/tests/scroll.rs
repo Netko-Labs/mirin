@@ -44,13 +44,25 @@ fn quad(bounds: Bounds<ScaledPixels>, mask: Bounds<ScaledPixels>, random: &mut R
 /// A window with a list in a mask, scrolled down by `scroll`; `changed`
 /// recolours one of its rows besides.
 fn window(seed: u64, scroll: f32, changed: bool, atlas: &dyn PlatformAtlas) -> Scene {
+    let mask = rect(10.0, 20.0, 120.0, 80.0);
+    window_around(mask, 0.1, seed, scroll, changed, atlas)
+}
+
+/// It, its list in `mask` and its ground as light as `ground`.
+fn window_around(
+    mask: Bounds<ScaledPixels>,
+    ground: f32,
+    seed: u64,
+    scroll: f32,
+    changed: bool,
+    atlas: &dyn PlatformAtlas,
+) -> Scene {
     let mut random = Random(seed + 1);
     let mut scene = Scene::default();
     let whole = rect(0.0, 0.0, WIDTH as f32, HEIGHT as f32);
-    let mask = rect(10.0, 20.0, 120.0, 80.0);
     let mut back = quad(whole, whole, &mut random);
     (back.background, back.corner_radii, back.border_widths) = (
-        sumi::hsla(0.6, 0.2, 0.1, 1.0).into(),
+        sumi::hsla(0.6, 0.2, ground, 1.0).into(),
         Default::default(),
         Default::default(),
     );
@@ -189,4 +201,46 @@ fn a_frame_no_buffer_took_is_painted_with_the_next() {
         let place = wrong.map(|at| (at as i32 % WIDTH, at as i32 / WIDTH));
         assert_eq!(place, None, "seed {seed}, scrolled by {by}");
     }
+}
+
+/// A list under a thin bar is nearly all of the window, so its scroll counts
+/// as a change of the whole: the bar is still the buffer's own to catch up on.
+#[test]
+fn a_scroll_of_nearly_the_whole_window_leaves_nothing_stale_around_it() {
+    let mask = rect(1.0, 6.0, WIDTH as f32 - 2.0, HEIGHT as f32 - 7.0);
+    let length = (WIDTH * HEIGHT) as usize;
+    let size = (WIDTH as u32, HEIGHT as u32);
+    let mut copied = 0;
+    for seed in 0..20 {
+        let by = 1.0 + (seed % 7) as f32;
+        let mut renderer = CpuRenderer::new();
+        let atlas = renderer.sprite_atlas().clone();
+        let scene =
+            |step: f32, ground| window_around(mask, ground, seed, 10.0 + by * step, false, &*atlas);
+        let mut paint = |scene: &Scene, id, into: &mut [u32], shown: Option<(u64, &[u32])>| {
+            renderer.frame(scene, size.0, size.1);
+            let mut canvas = Canvas::new(into, WIDTH as usize, size.0, size.1);
+            renderer.paint(scene, id, &mut canvas, shown);
+            usize::from(renderer.has_moved())
+        };
+        let mut buffers = [(); 3].map(|()| vec![0; length]);
+        let [one, two, three] = &mut buffers;
+        paint(&scene(0.0, 0.1), 1, one, None);
+        paint(&scene(1.0, 0.3), 2, two, Some((1, one)));
+        copied += paint(&scene(2.0, 0.3), 1, one, Some((2, two)));
+        copied += paint(&scene(3.0, 0.3), 3, three, Some((1, one)));
+        for (step, buffer) in [(2.0, &*one), (3.0, &*three)] {
+            let mut whole = CpuRenderer::new();
+            let atlas = whole.sprite_atlas().clone();
+            let scene = window_around(mask, 0.3, seed, 10.0 + by * step, false, &*atlas);
+            let mut fresh = vec![0; length];
+            whole.frame(&scene, size.0, size.1);
+            let mut canvas = Canvas::new(&mut fresh, WIDTH as usize, size.0, size.1);
+            whole.paint(&scene, 1, &mut canvas, None);
+            let wrong = buffer.iter().zip(&fresh).position(|(is, be)| is != be);
+            let place = wrong.map(|at| (at as i32 % WIDTH, at as i32 / WIDTH));
+            assert_eq!(place, None, "seed {seed}, step {step}");
+        }
+    }
+    assert!(copied >= 20, "only {copied} of 40 scrolls were copied");
 }
