@@ -8,8 +8,9 @@
 
 use super::changes::Damage;
 use super::region::{Rect, Region};
+use super::seen::{Seen, set_of};
 use crate::wgpu_damage::{Drawn, bytes_of};
-use collections::{FxHashMap, FxHashSet, FxHasher};
+use collections::{FxHashMap, FxHasher};
 use smallvec::SmallVec;
 use std::hash::Hasher;
 use sumi::{
@@ -221,9 +222,6 @@ pub(super) fn sort<T: Moves>(old: &[T], new: &[T], moving: &Move, damage: &mut D
     let (mask, rect) = (&moving.mask, moving.rect);
     let copied = moving.copied();
     let shown_to = |extent: Rect| extent.moved((0, moving.by)).intersection(copied);
-    fn bytes<T>(primitive: &T) -> &[u8] {
-        bytes_of(std::slice::from_ref(primitive))
-    }
     let lowered: Vec<Option<T>> = old
         .iter()
         .map(|primitive| {
@@ -232,15 +230,21 @@ pub(super) fn sort<T: Moves>(old: &[T], new: &[T], moving: &Move, damage: &mut D
                 .flatten()
         })
         .collect();
-    let drawn_moved: FxHashSet<&[u8]> = lowered.iter().flatten().map(bytes).collect();
-    let drawn_now: FxHashSet<&[u8]> = new.iter().map(bytes).collect();
-    let drawn_before: FxHashSet<&[u8]> = old.iter().map(bytes).collect();
-    for (primitive, moved) in old.iter().zip(&lowered) {
-        if moved.is_some_and(|moved| drawn_now.contains(bytes(&moved))) {
+    let seen_moved: Vec<Option<Seen>> = lowered
+        .iter()
+        .map(|moved| moved.as_ref().map(Seen::of))
+        .collect();
+    let seen_old: Vec<Seen> = old.iter().map(Seen::of).collect();
+    let seen_new: Vec<Seen> = new.iter().map(Seen::of).collect();
+    let drawn_moved = set_of(seen_moved.iter().flatten().copied(), old.len());
+    let drawn_now = set_of(seen_new.iter().copied(), new.len());
+    let drawn_before = set_of(seen_old.iter().copied(), old.len());
+    for ((primitive, moved), before) in old.iter().zip(&seen_moved).zip(&seen_old) {
+        if moved.is_some_and(|moved| drawn_now.contains(&moved)) {
             continue;
         }
         let extent = damage.rect_of(primitive.extent());
-        if drawn_now.contains(bytes(primitive)) {
+        if drawn_now.contains(before) {
             if !extent.intersection(rect).is_empty() && !primitive.is_even_over(rect) {
                 damage.add_rect(extent.intersection(copied));
                 damage.add_rect(shown_to(extent));
@@ -250,8 +254,8 @@ pub(super) fn sort<T: Moves>(old: &[T], new: &[T], moving: &Move, damage: &mut D
         damage.add_rect(extent);
         damage.add_rect(shown_to(extent));
     }
-    for primitive in new {
-        if !drawn_moved.contains(bytes(primitive)) && !drawn_before.contains(bytes(primitive)) {
+    for (primitive, now) in new.iter().zip(&seen_new) {
+        if !drawn_moved.contains(now) && !drawn_before.contains(now) {
             let extent = damage.rect_of(primitive.extent());
             damage.add_rect(extent);
         }
