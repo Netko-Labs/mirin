@@ -1577,7 +1577,14 @@ Radeon 890M with Mesa RADV:
   (most quads of a content mask moved by the same whole pixels) is copied
   from the shown buffer, moved, and only what came into view or changed is
   painted (`cpu/moves.rs`; `cpu/tests/scroll.rs` holds it to painting the
-  frame whole, pixel for pixel). A window
+  frame whole, pixel for pixel); what it asks of each primitive is hashed
+  once a frame (`cpu/seen.rs`). A shadow's blur is worked out once a row
+  on its straight top and bottom edges and once a column on its left and
+  right, and not at all inside its caster, where the cut shows nothing
+  (`cpu/shadow.rs`; `shadow_tests.rs` holds it to the pixel-by-pixel
+  answer, bit for bit). In race 2's app without a GPU that took switching
+  pages from 163 to 129 M instructions, the sheet from 122 to 102 M and a
+  resize from 83 to 70 M. A window
   that is sent another process's dmabuf (an embed's GPU frame) moves to the
   GPU renderer, lavapipe there, once, and the log says so; an embed that
   sends mapped frames stays with the processor, and so does its text, in
