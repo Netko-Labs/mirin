@@ -1572,6 +1572,11 @@ Radeon 890M with Mesa RADV:
   never), a Wayland window is painted by `sumi-wgpu`'s
   `cpu/` straight into `wl_shm` buffers, only where the frame changed and
   per buffer where it missed frames; Vulkan, lavapipe and LLVM never load.
+  Every buffer is Argb8888; an opaque window's pixels start at opaque black,
+  which shows what Xrgb would. smithay 0.7 (dashi-comp) keeps a surface's
+  texture across buffers of one size whatever their format: a window whose
+  first frame was Xrgb drew its later Argb frames without alpha, black
+  where its glass should show.
   It ports `shaders.wgsl` (quads, shadows, sprites, paths, underlines),
   with row loops built for AVX2 and SSE2 and chosen at run time. A scroll
   (most quads of a content mask moved by the same whole pixels) is copied
