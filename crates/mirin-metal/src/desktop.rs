@@ -149,10 +149,13 @@ impl Desktop {
                 let Some(window) = window else {
                     return answer(Err(DesktopError::Unavailable));
                 };
-                let popups = self.popups.clone();
-                cx.spawn(async move |cx| answer(popups.show(menu, items, at, window, cx).await))
-                    .detach();
-                return;
+                match self.popups.show(menu, &items, at, window, cx) {
+                    Ok(closed) => {
+                        cx.spawn(async move |_| answer(Ok(closed.await))).detach();
+                        return;
+                    }
+                    Err(error) => Err(error),
+                }
             }
             #[cfg(target_os = "macos")]
             Operation::UpdatePopupMenu { menu, items } => self.popups.update(menu, &items),

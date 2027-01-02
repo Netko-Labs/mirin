@@ -4,6 +4,7 @@
 //! that queue would run while it shows, and the window would freeze.
 
 use std::cell::{Cell, RefCell};
+use std::future::Future;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -57,15 +58,16 @@ struct Open {
 pub(in crate::desktop) struct PopupMenus(Rc<RefCell<Option<Rc<Open>>>>);
 
 impl PopupMenus {
-    /// Shows a menu and waits for it to close: the chosen row's id, or none.
-    pub(in crate::desktop) async fn show(
+    /// Shows a menu. An update or a close can name it from here on; what this
+    /// returns waits for it to close, with the chosen row's id or none.
+    pub(in crate::desktop) fn show(
         &self,
         name: u64,
-        rows: Vec<Row>,
+        rows: &[Row],
         at: At,
         window: WindowHandle<RootView>,
         cx: &mut AsyncApp,
-    ) -> Result<Payload, DesktopError> {
+    ) -> Result<impl Future<Output = Payload> + use<>, DesktopError> {
         let main = MainThreadMarker::new().ok_or(DesktopError::Unavailable)?;
         let native = window
             .update(cx, |_, window, _| crate::desktop::appkit_window(window))
@@ -81,16 +83,13 @@ impl PopupMenus {
         };
         let menu = NSMenu::new(main);
         menu.setAutoenablesItems(false);
-        fill(&menu, &rows, &target, main);
+        fill(&menu, rows, &target, main);
         let open = Rc::new(Open {
             name,
             menu,
             target,
             is_closed: Cell::new(false),
         });
-        if let Some(previous) = self.0.replace(Some(open.clone())) {
-            previous.close();
-        }
         let (done, closed) = oneshot::channel();
         let (shown, done) = (open.clone(), Cell::new(Some(done)));
         when_idle(RcBlock::new(move || {
@@ -100,13 +99,18 @@ impl PopupMenus {
             }
             let _ = done.send(());
         }))?;
-        let _ = closed.await;
-        let mut current = self.0.borrow_mut();
-        if current.as_ref().is_some_and(|now| Rc::ptr_eq(now, &open)) {
-            *current = None;
+        if let Some(previous) = self.0.replace(Some(open.clone())) {
+            previous.close();
         }
-        let chosen = open.target.ivars().take();
-        Ok(Payload::Text(chosen))
+        let shown = self.0.clone();
+        Ok(async move {
+            let _ = closed.await;
+            let mut current = shown.borrow_mut();
+            if current.as_ref().is_some_and(|now| Rc::ptr_eq(now, &open)) {
+                *current = None;
+            }
+            Payload::Text(open.target.ivars().take())
+        })
     }
 
     /// Replaces the rows of menu `name` while it shows.
