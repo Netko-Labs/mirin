@@ -63,6 +63,11 @@ export interface DesktopServices {
   setApplicationMenu(menus: readonly ApplicationMenu[]): Promise<void>;
   /** Listen for enabled commands in the current menu. Returns an unsubscribe function. */
   onApplicationMenu(listener: (id: string) => void): () => void;
+  /**
+   * Show a native menu with its corner at a point of the window, in logical pixels from its top
+   * left (an `onContextMenu` event's `x` and `y`). A newer menu closes an older one. macOS only.
+   */
+  popupMenu(items: readonly PopupMenuItem[], at: { x: number; y: number }): PopupMenu;
   /** Replace this host's tray entry, or remove it with null. */
   setTray(options: TrayOptions | null): Promise<void>;
   /** Listen for tray activation. Returns an unsubscribe function. */
@@ -98,6 +103,31 @@ export type ApplicationMenuItem =
       checked?: boolean;
       disabled?: boolean;
     };
+
+/** A menu opened by `popupMenu`. */
+export interface PopupMenu {
+  /** The chosen command's ID, or null when the menu closed without one. */
+  chosen: Promise<string | null>;
+  /** Replace its rows while it shows. Does nothing once it has closed. */
+  update(items: readonly PopupMenuItem[]): Promise<void>;
+  close(): Promise<void>;
+}
+
+export type PopupMenuItem =
+  | { type: "separator" }
+  /** A group's title. */
+  | { type: "header"; label: string }
+  | {
+      type: "command";
+      /** Up to 64 ASCII letters, digits, underscores and hyphens. Unique in the whole menu. */
+      id: string;
+      label: string;
+      /** Shown beside the label, and runs the command while the menu is open: Cmd+Ctrl+Alt+Shift+K, any modifiers in that order. */
+      shortcut?: string;
+      checked?: boolean;
+      disabled?: boolean;
+    }
+  | { type: "submenu"; label: string; disabled?: boolean; items: readonly PopupMenuItem[] };
 
 export interface TrayOptions {
   title: string;

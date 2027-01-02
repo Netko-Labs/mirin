@@ -105,6 +105,18 @@ produces `{"type":"applicationMenu","revision":4,"id":"save"}`, where
 the revision is the request ID of the installation. The driver discards
 stale revisions and unknown or disabled IDs.
 
+`"popupMenu":true` with `"desktop":1` enables menus at a point of the window
+on macOS. The driver numbers each menu. `popupMenu` is answered when that menu
+closes, with the chosen ID or null. `updatePopupMenu` and `closePopupMenu`
+name the same number, and do nothing once it has closed.
+
+```json
+{"desktop":{"id":6,"op":"popupMenu","menu":1,"at":{"x":40,"y":90},"items":[{"type":"command","id":"open","label":"Open","shortcut":"Cmd+O","checked":false,"disabled":false}]}}
+{"desktop":{"id":7,"op":"closePopupMenu","menu":1}}
+{"type":"desktop","id":7,"result":null}
+{"type":"desktop","id":6,"result":null}
+```
+
 `"windowPlacement":true` with `"desktop":1` enables `windowBounds`,
 `setWindowBounds` and `setAlwaysOnTop`. A frame uses named fields and
 logical pixels relative to its display. Display IDs can be zero. Requests
@@ -2342,6 +2354,7 @@ with version 1. Cursor (4) and text input (5) use the same layouts.
 | 7 | No payload. Stop the current stream and clear the previous page |
 | 8 | Start sharing textures. Three little-endian `u32` values (producer PID, physical width and height) and a fresh random 16-byte token |
 | 9 | Remote Core Animation tree. Little-endian nonzero context ID, physical width and height (three `u32`s) followed by a nonzero `u64` sequence |
+| 10 | No payload. Ask where the embed is on the desktop |
 
 The host accepts at most 16 MiB per socket packet. JPEG and IOSurface
 frames are limited to 8192 pixels per dimension and 16,777,216 pixels per
@@ -2367,6 +2380,15 @@ carry the AppKit contact and momentum phase masks respectively
 Zero means no phase information. Preserve zero-distance phase changes.
 Deltas already follow the system scrolling direction and use logical
 pixels at every display scale. Discrete wheels keep the original format.
+
+A producer that opens windows of its own, such as a browser's drop-down
+lists, sends kind 10 once after `hello`. The host then sends kind 28 with the
+embed's top left corner, two little-endian `f32` values in logical pixels
+from the top left of the primary display, downwards. It repeats it before the
+next pointer press or key after the window moved, and as the embed paints in
+another place. The values are negative on a display to the left or above. A
+host before 0.1.0-alpha.8 closes the connection on kind 10, as on any kind it
+doesn't know, so send it only to a host you ship.
 
 For kind 8, the host registers a Mach receiver named `dev.netko.toasti.`
 followed by the token in lowercase hex. It replies on the socket with kind

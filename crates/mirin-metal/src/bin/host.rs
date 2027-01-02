@@ -991,6 +991,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     {
         protocol["windowSharing"] = true.into();
+        protocol["popupMenu"] = true.into();
     }
     write_line(&protocol);
     // `MIRIN_METAL_DEFERRED=1`: start GPUI now, open the window when the

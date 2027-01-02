@@ -72,6 +72,9 @@ struct Embed {
     focus: FocusHandle,
     /// The size and scale last told to the producer.
     told: Cell<Option<(u32, u32, u32)>>,
+    /// The place on the desktop last told to a producer that asked for it.
+    #[cfg(target_os = "macos")]
+    told_place: Cell<Option<(f32, f32)>>,
     /// Where the embed was painted, for the pointer's position in it.
     bounds: Cell<Bounds<Pixels>>,
     /// The buffer painted last, and one to release on the next paint.
@@ -140,6 +143,8 @@ impl Embeds {
             link,
             focus: cx.focus_handle(),
             told: Cell::new(None),
+            #[cfg(target_os = "macos")]
+            told_place: Cell::default(),
             bounds: Cell::new(Bounds::default()),
             painted: Cell::new(None),
             releasing: Cell::new(None),
@@ -343,6 +348,24 @@ impl Embed {
         )
     }
 
+    /// Tells a producer that asked where it is on the desktop, once per place.
+    /// A window moves without painting, so a press and a key say it first.
+    #[cfg(target_os = "macos")]
+    fn place(&self, window: &Window) {
+        if !self.link.watches_place() {
+            return;
+        }
+        let place = super::place::on_desktop(window, self.bounds.get().origin);
+        if place.is_some() && self.told_place.replace(place) != place {
+            if let Some((x, y)) = place {
+                self.link.send(&ToProducer::Place { x, y });
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn place(&self, _window: &Window) {}
+
     fn pointer(
         &self,
         action: PointerAction,
@@ -503,8 +526,10 @@ impl Embed {
         #[cfg(target_os = "macos")]
         if self.link.new_peer() {
             self.told.set(None);
+            self.told_place.set(None);
             self.painted.set(None);
         }
+        self.place(window);
         if self.link.is_connected() && self.told.get() != Some(size) {
             #[cfg(target_os = "linux")]
             if self.told.get().is_none() {
@@ -727,6 +752,7 @@ pub(super) fn render(
         .on_any_mouse_down(move |event, window, cx| {
             window.focus(&focus.focus, cx);
             focus.tell_focused(true);
+            down.place(window);
             if let Some(button) = button_number(event.button) {
                 down.pointer(
                     PointerAction::Down,
@@ -775,7 +801,7 @@ pub(super) fn render(
                 modifiers,
             });
         })
-        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
             let keystroke = &event.keystroke;
             if passes(
                 &pass_down,
@@ -789,6 +815,7 @@ pub(super) fn render(
             } else {
                 KeyAction::Down
             };
+            pressed.place(window);
             pressed.key(action, &event.keystroke, event.key_code);
             cx.stop_propagation();
         })

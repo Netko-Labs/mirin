@@ -21,11 +21,14 @@ const MAX_PIXELS: u32 = 16 * 1024 * 1024;
 const JPEG_FRAME: u32 = 6;
 const CLEAR: u32 = 7;
 const REMOTE_LAYER: u32 = 9;
+const WATCH_PLACE: u32 = 10;
 
 #[derive(Default)]
 struct State {
     stopped: bool,
     new_peer: bool,
+    /// The producer asked where it is on the desktop.
+    watches_place: bool,
     stream: Option<UnixStream>,
     sender: Option<mpsc::SyncSender<Vec<u8>>>,
     frame: Option<Frame>,
@@ -86,6 +89,10 @@ impl Link {
     // A background window may not paint between disconnect and reconnect.
     pub(crate) fn new_peer(&self) -> bool {
         std::mem::take(&mut self.state.lock().unwrap().new_peer)
+    }
+
+    pub(crate) fn watches_place(&self) -> bool {
+        self.state.lock().unwrap().watches_place
     }
 
     pub(crate) fn is_connected(&self) -> bool {
@@ -203,6 +210,7 @@ fn serve(mut stream: UnixStream, state: &Arc<Mutex<State>>, wake: &Wake) -> io::
         let mut current = state.lock().unwrap();
         current.sender = Some(sender);
         current.new_peer = true;
+        current.watches_place = false;
     }
     wake();
     loop {
@@ -211,6 +219,8 @@ fn serve(mut stream: UnixStream, state: &Arc<Mutex<State>>, wake: &Wake) -> io::
             let mut current = state.lock().unwrap();
             current.cast = None;
             current.frame = None;
+        } else if data == WATCH_PLACE.to_le_bytes() {
+            state.lock().unwrap().watches_place = true;
         } else if data.starts_with(&iosurface::START.to_le_bytes()) {
             start_cast(&data[4..], state, wake)?;
         } else if data.starts_with(&JPEG_FRAME.to_le_bytes())

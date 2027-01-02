@@ -1319,6 +1319,8 @@ export type NativeEvent =
       desktop?: 1;
       /** This host supports native application menu commands. */
       applicationMenu?: boolean;
+      /** This host shows native menus at a point of its window (`desktop.popupMenu`, macOS). */
+      popupMenu?: boolean;
       /** The host understands window bounds and always-on-top requests. */
       windowPlacement?: boolean;
       /** The host can report display changes and system sleep and wake events. */

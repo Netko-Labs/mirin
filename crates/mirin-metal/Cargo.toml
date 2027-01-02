@@ -2,7 +2,7 @@
 # examples and offline source archive can all build from this manifest.
 [package]
 name = "mirin-metal"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -59,7 +59,7 @@ objc2-io-surface = { version = "0.3.2", default-features = false, features = ["I
 objc2 = "0.6"
 block2 = "0.6"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "std"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFRunLoop", "block2", "std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSBundle", "NSString", "NSGeometry", "NSObject", "NSArray", "NSDictionary", "NSValue", "NSData", "NSURL", "std",
 ] }
@@ -68,7 +68,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "NSPasteboardItem", "NSWorkspace",
     "NSApplication", "NSButton", "NSCell", "NSControl", "NSDockTile", "NSEvent", "NSImage",
     "NSImageView", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder",
-    "NSWindow", "NSScreen", "NSGraphics", "NSGlassEffectView", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "objc2-core-foundation",
+    "NSWindow", "NSScreen", "NSGraphics", "NSGraphicsContext", "NSGlassEffectView", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "objc2-core-foundation",
 ] }
 
 # Use sumi's Win32 bindings for the host's UI-thread message loop and taskbar.
