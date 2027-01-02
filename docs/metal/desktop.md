@@ -101,6 +101,7 @@ methods, which return an unsubscribe function.
 | `withIdleSleepPrevented(job)` | Hold an idle guard while the job runs and release it when all jobs finish. |
 | `powerMode()`, `preventIdleSleep(enabled)` | Query unknown, lowPower, balanced or highPower. Request idle inhibition for a running task. Release it in a finally block. The guard belongs to the host. |
 | `setApplicationMenu(menus)`, `onApplicationMenu(listener)` | Replace this host’s menu and keyboard shortcuts. The listener gets the selected command ID. Pass an empty array to restore the original menu. |
+| `popupMenu(items, {x, y})` | Show a native menu at a point of the window on macOS. See [Native menus at a point](#native-menus-at-a-point). |
 | `setTray({title, icon, tooltip, menu})`, `onTray(listener)`, `onTrayQuit(listener)` | On Linux supply a theme icon for [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest-single/) using the [KDE watcher](https://raw.githubusercontent.com/KDE/kstatusnotifieritem/master/src/kstatusnotifieritem.cpp). On macOS supply an SF Symbol such as `doc.text`. Unknown symbols show the title. Windows uses a stock icon and tooltip. Activation emits a click. Pass null to remove. Use `menu: true` to offer [Show and Quit](tray.md). |
 | `setGlobalShortcuts(keys)`, `onGlobalShortcut(listener)` | Replace up to 64 shortcuts with unique IDs and descriptions. Activation delivers the ID. Pass an empty array to unregister. Linux uses the GlobalShortcuts portal. macOS and Windows require explicit triggers. |
 | `setBadge(count)` | Display an integer count on the macOS Dock or Linux Unity launcher. Pass null to clear. Other desktops return an error. |
@@ -226,6 +227,38 @@ in-window controls available. Call `unsubscribe()` to detach the handler.
 In React, send a menu that follows state from `useLayoutEffect`. `useEffect`
 runs after the commit, and a shortcut pressed in between still meets the old
 menu's `disabled` and is lost.
+
+### Native menus at a point
+
+```tsx
+<View
+  onContextMenu={async ({ x, y }) => {
+    const menu = desktop.popupMenu(
+      [
+        { type: "command", id: "open", label: "Open", shortcut: "Cmd+O" },
+        { type: "separator" },
+        { type: "submenu", label: "Move to", items: [{ type: "command", id: "work", label: "Work" }] },
+      ],
+      { x, y },
+    );
+    const id = await menu.chosen;
+  }}
+/>
+```
+
+`chosen` is the ID of the chosen command, or null when the menu closed
+without one. `update(items)` replaces the rows while the menu shows, for
+what arrives late. `close()` puts it away. A newer menu closes an older one.
+
+Items are commands, separators, headers and submenus, at most 512 in all and
+four levels deep. IDs follow the application menu's rules and are unique in
+the whole menu. A shortcut is one printable character after any of `Cmd+`,
+`Ctrl+`, `Alt+` and `Shift+`, in that order. It is shown beside the label and
+works only while the menu is open.
+
+The window keeps drawing while a menu is open. Requires a macOS host that
+announces `popupMenu`. Elsewhere `chosen` rejects with `unsupported`, and the
+app draws a menu of its own.
 
 ### Availability and cancellation
 

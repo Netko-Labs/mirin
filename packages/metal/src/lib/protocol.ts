@@ -19,6 +19,7 @@ export function isHostVersion(value: unknown): value is string {
 // A newer host may also send flags this driver doesn't understand.
 const CAPABILITIES = Object.keys({
   applicationMenu: true,
+  popupMenu: true,
   windowPlacement: true,
   desktopEvents: true,
   clipboardFormats: true,

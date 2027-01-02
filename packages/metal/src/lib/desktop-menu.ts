@@ -7,7 +7,11 @@ export interface MenuGroup {
   items: Required<ApplicationMenuItem>[];
 }
 
-function labelIsValid(value: unknown): value is string {
+export function idIsValid(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
+export function labelIsValid(value: unknown): value is string {
   return (
     isText(value) &&
     !!value.trim() &&
@@ -36,8 +40,7 @@ export function parseMenus(input: unknown): { menus: MenuGroup[]; enabled: Set<s
       const { type, id, label, shortcut, checked = false, disabled = false } = entry;
       if (
         type !== "command" ||
-        typeof id !== "string" ||
-        !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
+        !idIsValid(id) ||
         ids.has(id) ||
         !labelIsValid(label) ||
         typeof checked !== "boolean" ||

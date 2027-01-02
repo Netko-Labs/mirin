@@ -177,6 +177,13 @@ pub(crate) enum ToProducer {
     /// producer's offer couldn't be published (no input to take it with):
     /// the producer keeps it to itself.
     Selection { selection: u32, state: u32 },
+    /// `28`: where the embed's top left corner is on the desktop, in logical
+    /// pixels from the top left of the primary display, for what the producer
+    /// opens in a window of its own (a page's drop-down). Only to a macOS
+    /// producer that asked for it (`watchPlace`, `macos.rs`), before the press
+    /// or the key that could open something.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Place { x: f32, y: f32 },
 }
 
 /// `clipboard` flags.
@@ -471,6 +478,11 @@ pub(crate) fn encode(message: &ToProducer) -> Vec<u8> {
             u32(&mut out, 27);
             u32(&mut out, selection);
             u32(&mut out, state);
+        }
+        ToProducer::Place { x, y } => {
+            u32(&mut out, 28);
+            u32(&mut out, x.to_bits());
+            u32(&mut out, y.to_bits());
         }
     }
     out

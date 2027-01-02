@@ -11,11 +11,13 @@ import {
 } from "../desktop.ts";
 import { type ClipboardCommand, clipboardServices } from "./desktop-clipboard.ts";
 import type { MenuGroup } from "./desktop-menu.ts";
+import { type PopupMenuCommand, popupMenuServices } from "./desktop-popup-menu.ts";
 import { type SharingCommand, sharingServices } from "./desktop-sharing.ts";
 
 export type DesktopCommand =
   | ClipboardCommand
   | SharingCommand
+  | PopupMenuCommand
   | {
       op:
         | "readText"
@@ -164,6 +166,7 @@ export function desktopServices(request: DesktopRequest, events: EventServices):
     ...events,
     ...clipboardServices(request),
     ...sharingServices(request),
+    ...popupMenuServices(request),
     readText: () => request({ op: "readText" }, (value) => value === null || isText(value)),
     writeText: (text) => (isText(text) ? acknowledge({ op: "writeText", text }) : invalid()),
     openExternal(link) {

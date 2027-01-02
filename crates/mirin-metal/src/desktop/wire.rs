@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::display::Display;
 use super::placement::Frame;
-use super::{menu, shortcuts, tray::TrayOptions};
+use super::{menu, popup_menu, shortcuts, tray::TrayOptions};
 
 pub(super) const MAX_ID: u64 = (1 << 53) - 1;
 
@@ -89,6 +89,22 @@ pub(super) enum Operation {
         #[serde(deserialize_with = "records")]
         menus: Vec<menu::Group>,
     },
+    PopupMenu {
+        /// The driver's name for it, in the update and close it may send.
+        menu: u64,
+        #[serde(deserialize_with = "records")]
+        items: Vec<popup_menu::Row>,
+        #[serde(deserialize_with = "popup_place")]
+        at: popup_menu::At,
+    },
+    UpdatePopupMenu {
+        menu: u64,
+        #[serde(deserialize_with = "records")]
+        items: Vec<popup_menu::Row>,
+    },
+    ClosePopupMenu {
+        menu: u64,
+    },
     SetGlobalShortcuts {
         #[serde(deserialize_with = "records")]
         shortcuts: Vec<shortcuts::Shortcut>,
@@ -145,6 +161,10 @@ pub(super) fn records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 
 fn window_bounds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Frame, D::Error> {
     Ok(Record::<Frame>::deserialize(d)?.0)
+}
+
+fn popup_place<'de, D: serde::Deserializer<'de>>(d: D) -> Result<popup_menu::At, D::Error> {
+    Ok(Record::<popup_menu::At>::deserialize(d)?.0)
 }
 
 fn tray_options<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<TrayOptions>, D::Error> {
@@ -245,6 +265,8 @@ impl Operation {
             Self::SetWindowBounds { bounds } => bounds.valid(),
             Self::SetTray { tray } => tray.as_ref().is_none_or(TrayOptions::valid),
             Self::SetApplicationMenu { menus } => menu::valid(menus),
+            Self::PopupMenu { items, at, .. } => popup_menu::valid(items) && at.valid(),
+            Self::UpdatePopupMenu { items, .. } => popup_menu::valid(items),
             Self::SetGlobalShortcuts { shortcuts } => shortcuts::valid(shortcuts),
             Self::SetProgress { value } => value.is_none_or(|n| (0.0..=1.0).contains(&n)),
             _ => true,

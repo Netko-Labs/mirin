@@ -466,15 +466,11 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
             }
 
             if !control && !command && !function {
-                let mut mods = NO_MOD;
-                if shift {
-                    mods |= SHIFT_MOD;
-                }
-                if alt {
-                    mods |= OPTION_MOD;
-                }
-
-                key_char = Some(chars_for_modified_key(native_event.keyCode(), mods));
+                // mirin: Caps Lock types too, not only Shift and Option.
+                key_char = Some(chars_for_modified_key(
+                    native_event.keyCode(),
+                    typing_modifiers(modifiers),
+                ));
             }
 
             if shift
@@ -517,6 +513,22 @@ const NO_MOD: u32 = 0;
 const CMD_MOD: u32 = 1;
 const SHIFT_MOD: u32 = 2;
 const OPTION_MOD: u32 = 8;
+// mirin: Carbon's `alphaLock`, shifted as the others.
+const CAPS_LOCK_MOD: u32 = 4;
+
+/// mirin: what of `flags` changes the character a key types, for
+/// `chars_for_modified_key`. The layout decides what each does: Caps Lock
+/// capitalizes letters and leaves digits alone.
+fn typing_modifiers(flags: NSEventModifierFlags) -> u32 {
+    [
+        (NSEventModifierFlags::Shift, SHIFT_MOD),
+        (NSEventModifierFlags::Option, OPTION_MOD),
+        (NSEventModifierFlags::CapsLock, CAPS_LOCK_MOD),
+    ]
+    .into_iter()
+    .filter(|&(flag, _)| flags.contains(flag))
+    .fold(NO_MOD, |mods, (_, bit)| mods | bit)
+}
 
 fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
     // Values from: https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX10.6.sdk/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/Headers/Events.h#L126
@@ -580,4 +592,20 @@ fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
         let _: () = msg_send![keyboard, release];
     }
     String::from_utf16(&buffer[..buffer_size]).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caps_lock_shift_and_option_change_what_a_key_types() {
+        let flags = NSEventModifierFlags::CapsLock;
+        assert_eq!(typing_modifiers(flags), CAPS_LOCK_MOD);
+        assert_eq!(
+            typing_modifiers(flags | NSEventModifierFlags::Shift | NSEventModifierFlags::Option),
+            CAPS_LOCK_MOD | SHIFT_MOD | OPTION_MOD
+        );
+        assert_eq!(typing_modifiers(NSEventModifierFlags::Command), NO_MOD);
+    }
 }

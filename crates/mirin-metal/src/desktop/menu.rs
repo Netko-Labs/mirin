@@ -131,7 +131,14 @@ enum Item {
     },
 }
 
-fn label_ok(label: &str) -> bool {
+pub(super) fn id_ok(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || matches!(v, b'_' | b'-'))
+}
+
+pub(super) fn label_ok(label: &str) -> bool {
     !label.trim().is_empty() && label.len() <= 256 && !label.chars().any(char::is_control)
 }
 
@@ -161,10 +168,7 @@ pub(super) fn valid(groups: &[Group]) -> bool {
                         shortcut,
                         ..
                     } => {
-                        (1..=64).contains(&id.len())
-                            && id
-                                .bytes()
-                                .all(|v| v.is_ascii_alphanumeric() || matches!(v, b'_' | b'-'))
+                        id_ok(id)
                             && ids.insert(id)
                             && label_ok(label)
                             && (shortcut.is_empty()

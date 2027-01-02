@@ -39,6 +39,8 @@ export {
   type DesktopWindowBounds,
   type GlobalShortcut,
   type OpenDialogOptions,
+  type PopupMenu,
+  type PopupMenuItem,
   type PowerMode,
   type SaveDialogOptions,
   type TrayOptions,

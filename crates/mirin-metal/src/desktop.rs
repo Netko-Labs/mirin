@@ -17,6 +17,7 @@ mod linux;
 mod menu;
 mod notify;
 mod placement;
+mod popup_menu;
 #[cfg(target_os = "macos")]
 pub(crate) use placement::appkit_window;
 mod prompts;
@@ -66,6 +67,8 @@ pub(crate) struct Desktop {
     launcher: launcher::Launcher,
     #[cfg(target_os = "macos")]
     dock: dock::Progress,
+    #[cfg(target_os = "macos")]
+    popups: popup_menu::PopupMenus,
 }
 
 impl Desktop {
@@ -141,6 +144,24 @@ impl Desktop {
                     cx,
                 )
                 .map(|_| Payload::Done),
+            #[cfg(target_os = "macos")]
+            Operation::PopupMenu { menu, items, at } => {
+                let Some(window) = window else {
+                    return answer(Err(DesktopError::Unavailable));
+                };
+                let popups = self.popups.clone();
+                cx.spawn(async move |cx| answer(popups.show(menu, items, at, window, cx).await))
+                    .detach();
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            Operation::UpdatePopupMenu { menu, items } => self.popups.update(menu, &items),
+            #[cfg(target_os = "macos")]
+            Operation::ClosePopupMenu { menu } => self.popups.close(menu),
+            #[cfg(not(target_os = "macos"))]
+            Operation::PopupMenu { .. }
+            | Operation::UpdatePopupMenu { .. }
+            | Operation::ClosePopupMenu { .. } => Err(DesktopError::Unsupported),
             Operation::SetGlobalShortcuts { shortcuts } => {
                 self.shortcuts.set(shortcuts, events, cx, answer);
                 return;

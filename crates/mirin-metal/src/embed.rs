@@ -46,6 +46,8 @@ mod link;
 #[cfg(target_os = "windows")]
 #[path = "embed/windows.rs"]
 mod link;
+#[cfg(target_os = "macos")]
+mod place;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod protocol;
 #[cfg(target_os = "macos")]

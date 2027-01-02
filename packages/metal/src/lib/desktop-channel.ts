@@ -13,6 +13,7 @@ interface Pending {
 type DesktopCapabilities = Pick<
   Extract<NativeEvent, { type: "protocol" }>,
   | "applicationMenu"
+  | "popupMenu"
   | "windowPlacement"
   | "desktopEvents"
   | "clipboardFormats"
@@ -48,6 +49,7 @@ export function desktopChannel(
   let closed = false;
   let supported: boolean | undefined;
   let menus = false;
+  let popups = false;
   let placement = false;
   let notifications = false;
   let formats = false;
@@ -81,6 +83,7 @@ export function desktopChannel(
     clearTimeout(handshake);
     supported = version === 1;
     menus = capabilities.applicationMenu === true;
+    popups = capabilities.popupMenu === true;
     placement = capabilities.windowPlacement === true;
     sharing = capabilities.windowSharing === true;
     actions = supported && capabilities.desktopActions === true;
@@ -99,6 +102,7 @@ export function desktopChannel(
       return formats;
     if (op === "shareWindow" || op === "shareFrame" || op === "stopSharing") return sharing;
     if (op === "setApplicationMenu") return menus;
+    if (op === "popupMenu" || op === "updatePopupMenu" || op === "closePopupMenu") return popups;
     if (op === "windowBounds" || op === "setWindowBounds" || op === "setAlwaysOnTop")
       return placement;
     return true;
@@ -133,6 +137,7 @@ export function desktopChannel(
         const dialog =
           command.op === "shareWindow" ||
           command.op === "confirm" ||
+          command.op === "popupMenu" ||
           command.op === "openDialog" ||
           command.op === "saveDialog" ||
           command.op === "captureScreenshot" ||
